@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.sp
 fun LibrariumTheme(dark: Boolean, content: @Composable () -> Unit) {
     val scheme = if (dark) darkColorScheme(
         primary = Color(0xFFDEC18B), onPrimary = Color(0xFF26352C),
+        primaryContainer = Color(0xFF345648), onPrimaryContainer = Color(0xFFECE7D7),
         secondary = Color(0xFFC5D3C9), onSecondary = Color(0xFF1C3029),
         background = Color(0xFF101A18), onBackground = Color(0xFFF1F0E8),
         surface = Color(0xFF192822), onSurface = Color(0xFFF1F0E8),
@@ -25,6 +26,7 @@ fun LibrariumTheme(dark: Boolean, content: @Composable () -> Unit) {
         outlineVariant = Color(0xFF3B4C42)
     ) else lightColorScheme(
         primary = Color(0xFF24463D), onPrimary = Color.White,
+        primaryContainer = Color(0xFFDEE9DE), onPrimaryContainer = Color(0xFF193A31),
         secondary = Color(0xFFA27B47), onSecondary = Color.White,
         background = Color(0xFFF7F5EF), onBackground = Color(0xFF172D2C),
         surface = Color(0xFFFEFDF9), onSurface = Color(0xFF172D2C),
