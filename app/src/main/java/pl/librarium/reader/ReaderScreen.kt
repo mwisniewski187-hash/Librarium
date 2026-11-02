@@ -72,11 +72,14 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
     var innerPadding by remember(book.id) { mutableFloatStateOf(storedInt("innerPadding", 28).toFloat()) }
     var lineHeight by remember(book.id) { mutableFloatStateOf(storedInt("lineHeight", 172).toFloat() / 100f) }
     var fontChoice by remember(book.id) { mutableIntStateOf(storedInt("fontChoice", 0)) }
+    var savedPersonalProfile by remember(book.id) { mutableStateOf(prefs.contains("custom.font")) }
     var focusMode by remember(book.id) { mutableStateOf(false) }
     val availableWidthDp = LocalConfiguration.current.screenWidthDp
     var pageMode by remember(book.id) { mutableStateOf(prefs.getBoolean("pageMode", true)) }
     var requestedSpread by remember(book.id) { mutableStateOf(prefs.getBoolean("twoPages", true)) }
-    val columnCount = PageLayout.spreadColumns(availableWidthDp, requestedSpread)
+    // Auto mode derives the spread from the actual window width (including split-screen).
+    var adaptiveSpread by remember(book.id) { mutableStateOf(prefs.getBoolean("adaptiveSpread", true)) }
+    val columnCount = PageLayout.spreadColumns(availableWidthDp, if (adaptiveSpread) true else requestedSpread)
     var pageIndex by remember(book.id) { mutableIntStateOf(prefs.getInt("page_${book.id}", 0)) }
     // Store the fraction of a chapter, not a pixel coordinate or page number: both change on reflow.
     var chapterFraction by remember(book.id) { mutableFloatStateOf(
@@ -751,6 +754,32 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                         }
                     }
                 }
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = {
+                        prefs.edit().putInt("custom.font", fontSize.roundToInt())
+                            .putInt("custom.width", textWidth.roundToInt())
+                            .putInt("custom.margin", innerPadding.roundToInt())
+                            .putInt("custom.line", (lineHeight * 100).roundToInt())
+                            .putInt("custom.family", fontChoice)
+                            .putInt("custom.theme", mode).apply()
+                        savedPersonalProfile = true
+                    }) { Text("Zapisz mój profil", fontSize = 11.sp) }
+                    if (savedPersonalProfile) OutlinedButton(onClick = {
+                        fontSize = prefs.getInt("custom.font", 110).toFloat()
+                        textWidth = prefs.getInt("custom.width", 720).toFloat()
+                        innerPadding = prefs.getInt("custom.margin", 28).toFloat()
+                        lineHeight = prefs.getInt("custom.line", 172) / 100f
+                        fontChoice = prefs.getInt("custom.family", 0)
+                        mode = prefs.getInt("custom.theme", 0)
+                        storeInt("font", fontSize.roundToInt())
+                        storeInt("textWidth", textWidth.roundToInt())
+                        storeInt("innerPadding", innerPadding.roundToInt())
+                        storeInt("lineHeight", (lineHeight * 100).roundToInt())
+                        storeInt("fontChoice", fontChoice)
+                        storeInt("mode", mode)
+                    }) { Text("Wczytaj profil", fontSize = 11.sp) }
+                }
                 Spacer(Modifier.height(12.dp))
                 Text("Tryb czytania", fontWeight = FontWeight.SemiBold)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -763,18 +792,24 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                     }, label = { Text("Przewijanie") })
                 }
                 if (pageMode) {
-                    Text("Rozkładówka na tablecie", fontSize = 13.sp)
+                    Text("Układ książki: ${if (columnCount == 2) "dwie strony" else "jedna strona"}", fontSize = 13.sp)
+                    FilterChip(selected = adaptiveSpread, onClick = {
+                        adaptiveSpread = true
+                        prefs.edit().putBoolean("adaptiveSpread", true).apply()
+                    }, label = { Text("Automatyczny · szerokość okna") })
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(selected = requestedSpread, onClick = {
-                            requestedSpread = true
-                            prefs.edit().putBoolean("twoPages", true).apply()
+                        FilterChip(selected = !adaptiveSpread && requestedSpread, onClick = {
+                            adaptiveSpread = false; requestedSpread = true
+                            prefs.edit().putBoolean("adaptiveSpread", false)
+                                .putBoolean("twoPages", true).apply()
                         }, label = { Text("Dwie strony") })
-                        FilterChip(selected = !requestedSpread, onClick = {
-                            requestedSpread = false
-                            prefs.edit().putBoolean("twoPages", false).apply()
+                        FilterChip(selected = !adaptiveSpread && !requestedSpread, onClick = {
+                            adaptiveSpread = false; requestedSpread = false
+                            prefs.edit().putBoolean("adaptiveSpread", false)
+                                .putBoolean("twoPages", false).apply()
                         }, label = { Text("Jedna strona") })
                     }
-                    if (availableWidthDp < 840) Text("W obecnym oknie widoczna będzie jedna strona.", fontSize = 11.sp)
+                    if (availableWidthDp < 840) Text("Przy wąskim oknie czytnik chroni czytelność i pokazuje jedną stronę.", fontSize = 11.sp)
                 }
                 Spacer(Modifier.height(12.dp))
                 Text("Rozmiar czcionki: ${fontSize.roundToInt()}%")
