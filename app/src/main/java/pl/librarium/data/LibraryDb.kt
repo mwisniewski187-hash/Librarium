@@ -137,6 +137,8 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
             put("last_read_at", System.currentTimeMillis())
         }
         writableDatabase.update("books", v, "id=?", arrayOf(bookId))
+        writableDatabase.execSQL("UPDATE books SET reading_status='READING' WHERE id=? AND reading_status='PLANNED'",
+            arrayOf(bookId))
     }
 
     fun updatePdfPage(bookId: String, page: Int) {
@@ -144,6 +146,8 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
             put("pdf_page", page.coerceAtLeast(0)); put("last_read_at", System.currentTimeMillis())
         }
         writableDatabase.update("books", v, "id=?", arrayOf(bookId))
+        writableDatabase.execSQL("UPDATE books SET reading_status='READING' WHERE id=? AND reading_status='PLANNED'",
+            arrayOf(bookId))
     }
 
     fun addBookmark(bookId: String, chapter: Int, scroll: Int, label: String, fraction: Float? = null) {
@@ -285,9 +289,7 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
         "SELECT id,reading_status,last_read_at FROM books", null
     ).use { c -> buildMap {
         while (c.moveToNext()) {
-            val status = ReadingStatus.parse(c.getString(1))
-            put(c.getString(0), if (status == ReadingStatus.PLANNED && c.getLong(2) > 0L)
-                ReadingStatus.READING else status)
+            put(c.getString(0), ReadingStatus.parse(c.getString(1)))
         }
     } }
 
