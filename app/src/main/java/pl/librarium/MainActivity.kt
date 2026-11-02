@@ -246,6 +246,7 @@ private fun LibrariumApp(db: LibraryDb, darkMode: Boolean, onDarkMode: (Boolean)
             }
         }
     }
+    }
 }
 
 @Composable
