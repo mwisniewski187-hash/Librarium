@@ -11,12 +11,11 @@ permissions:
 
 jobs:
   screenshots:
-    name: Roborazzi screenshots (Compose JVM)
+    name: Six approved native Compose screenshots
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
       - name: JDK 17
         uses: actions/setup-java@v4
         with:
@@ -26,21 +25,19 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
-      - name: Verify approved screenshot references exist
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p app/build/outputs/roborazzi build-logs
-          for name in reader_studio_tablet reader_studio_phone reader_studio_night paper_themes_tablet; do
-            test -s "app/src/test/snapshots/$name.png" || { echo "::error::Missing approved reference $name"; exit 1; }
-            cp "app/src/test/snapshots/$name.png" "app/build/outputs/roborazzi/$name.png"
-          done
-      - name: Verify native Compose screenshots against approved references
+      - name: Render six actual Jetpack Compose screens
         shell: bash
         run: |
           set -o pipefail
-          gradle --no-daemon --stacktrace :app:verifyRoborazziDebug 2>&1 | tee build-logs/roborazzi-verify.log
-      - name: Upload approved references and visual diff diagnostics
+          mkdir -p build-logs
+          gradle --no-daemon --stacktrace :app:recordRoborazziDebug 2>&1 | tee build-logs/roborazzi-record.log
+      - name: Pixel-perfect comparison with committed references
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check pillow==11.3.0
+          python scripts/verify_visual.py
+      - name: Upload screenshots, references and visual differences
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -48,7 +45,7 @@ jobs:
           path: |
             app/src/test/snapshots/*.png
             app/build/outputs/roborazzi/*.png
-            app/build/reports/roborazzi/
-            build-logs/roborazzi-verify.log
+            app/build/outputs/roborazzi/diffs/*.png
+            build-logs/roborazzi-record.log
           if-no-files-found: warn
           retention-days: 30
