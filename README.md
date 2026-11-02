@@ -1,3 +1,13 @@
+# Librarium 0.10 — Reader Experience (Android)
+
+Nowości: responsywne rozkładówki EPUB, własny profil typografii, przypisy bieżącego rozdziału w panelu bocznym, lokalne notatki z cytatami, słownik i tłumaczenie przez świadomie otwieraną zewnętrzną przeglądarkę oraz ręczne przycinanie marginesów PDF. Zachowano tryb skupienia i animacje stron.
+
+Szczegółowy zakres, bezpieczeństwo danych i ograniczenia: [READER_EXPERIENCE_010.md](READER_EXPERIENCE_010.md).
+
+Ostrzeżenie: build APK i testy JVM nie zastępują sprawdzenia działania WebView, PDF i migracji SQLite na rzeczywistym tablecie.
+
+---
+
 # Librarium 0.8 — Atelier UI (projekt źródłowy Android)
 
 **Nowości:** odnowiony interfejs biblioteki i tryb ciemny, półka z filtrowaniem EPUB/PDF, siatka/lista, wyróżniona aktualnie czytana książka, nowe okładki zastępcze i system typografii. Podgląd stylistyki: `preview/atelier.html` — otwórz w przeglądarce. **Podgląd HTML nie jest aplikacją Android ani dowodem działania APK.**
