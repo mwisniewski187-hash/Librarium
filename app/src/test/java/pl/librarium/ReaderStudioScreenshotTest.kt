@@ -1,6 +1,5 @@
 package pl.librarium
 
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
@@ -27,7 +26,7 @@ class ReaderStudioScreenshotTest {
 
     @Test fun tabletReadingSettings() {
         rule.setContent {
-            MaterialTheme {
+            LibrariumTheme(dark = false) {
                 Surface {
                     SettingsStudio(
                         zDomain = "", onZDomain = {},
@@ -55,7 +54,7 @@ class ReaderStudioPhoneScreenshotTest {
 
     @Test fun phoneReadingSettings() {
         rule.setContent {
-            MaterialTheme {
+            LibrariumTheme(dark = false) {
                 Surface {
                     SettingsStudio(
                         zDomain = "", onZDomain = {},
