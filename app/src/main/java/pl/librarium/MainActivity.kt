@@ -1,11 +1,6 @@
 package pl.librarium
 
 import android.os.Bundle
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.pdf.PdfRenderer
-import android.os.ParcelFileDescriptor
-import android.util.LruCache
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -32,7 +27,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -43,7 +37,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import pl.librarium.reader.EpubArchive
 import kotlinx.coroutines.launch
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
@@ -582,53 +575,32 @@ private fun LibraryScreen(
     )
 }
 
-/** Shared cache: avoids repeated EPUB ZIP/PDF rasterization while scrolling a large tablet shelf. */
-private object CoverBitmapCache {
-    private val cache = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
-    }
-    fun get(key: String): Bitmap? = cache.get(key)
-    fun put(key: String, bitmap: Bitmap) { cache.put(key, bitmap) }
-}
-
+/** Smooth, asynchronous, offline covers with Coil's image memory cache. */
 @Composable
 private fun LocalBookCover(book: LocalBook, modifier: Modifier) {
-    val bitmap by produceState<Bitmap?>(initialValue = null, book.filePath) {
-        value = withContext(Dispatchers.IO) {
-            val file = java.io.File(book.filePath)
-            val key = "${book.filePath}:${file.length()}:${file.lastModified()}"
-            CoverBitmapCache.get(key) ?: runCatching {
-                if (book.format == "epub") {
-                    val bytes = EpubArchive(file).use { it.coverBytes() }
-                    bytes?.let {
-                        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                        BitmapFactory.decodeByteArray(it, 0, it.size, opts)
-                        val sample = (opts.outWidth / 500).coerceAtLeast(1)
-                        BitmapFactory.decodeByteArray(it, 0, it.size,
-                            BitmapFactory.Options().apply { inSampleSize = sample })
-                    }
-                } else {
-                    ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { d ->
-                        PdfRenderer(d).use { renderer ->
-                            renderer.openPage(0).use { page ->
-                                val factor = (430f / page.width).coerceAtMost(1.5f)
-                                val bmp = Bitmap.createBitmap(
-                                    (page.width * factor).toInt().coerceAtLeast(1),
-                                    (page.height * factor).toInt().coerceAtLeast(1),
-                                    Bitmap.Config.ARGB_8888)
-                                android.graphics.Canvas(bmp).drawColor(android.graphics.Color.WHITE)
-                                page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                                bmp
-                            }
-                        }
-                    }
-                }
-            }.getOrNull()?.also { CoverBitmapCache.put(key, it) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val lastModified = remember(book.filePath) { java.io.File(book.filePath).lastModified() }
+    val cachedCover by produceState<java.io.File?>(
+        initialValue = null, book.filePath, book.format, lastModified
+    ) {
+        value = pl.librarium.data.LocalCoverThumbnails.get(context, book)
+    }
+    Box(modifier.clip(RoundedCornerShape(7.dp))) {
+        // A typeset fallback always exists while the first-page thumbnail loads.
+        BookCover(book.title, book.format, Modifier.fillMaxSize())
+        val cover = cachedCover
+        if (cover != null) {
+            coil3.compose.AsyncImage(
+                model = coil3.request.ImageRequest.Builder(context)
+                    .data(cover)
+                    .crossfade(200)
+                    .build(),
+                contentDescription = "Okładka: " + book.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
         }
     }
-    if (bitmap == null) BookCover(book.title, book.format, modifier)
-    else Image(bitmap!!.asImageBitmap(), contentDescription = "Okładka: ${book.title}",
-        modifier = modifier.clip(RoundedCornerShape(7.dp)), contentScale = ContentScale.Crop)
 }
 
 @Composable
