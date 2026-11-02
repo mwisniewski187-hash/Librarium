@@ -35,7 +35,7 @@ jobs:
           git checkout origin/main -- app/src/test/snapshots .github/workflows/roborazzi-ui.yml VISUAL_TESTING.md
           gradle --no-daemon :app:recordRoborazziDebug
           mkdir -p app/src/test/snapshots
-          for name in reader_studio_tablet reader_studio_phone reader_studio_night paper_themes_tablet custom_paper_tablet; do
+          for name in reader_studio_tablet reader_studio_phone reader_studio_night paper_themes_tablet custom_paper_tablet color_picker_dialog; do
             test -s "app/build/outputs/roborazzi/$name.png"
             cp "app/build/outputs/roborazzi/$name.png" "app/src/test/snapshots/$name.png"
           done
