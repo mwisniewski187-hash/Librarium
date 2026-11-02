@@ -1,0 +1,337 @@
+package pl.librarium
+
+import android.content.Context
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import pl.librarium.reader.ReadingPalettes
+import kotlin.math.roundToInt
+
+private enum class StudioTab(val title: String) {
+    READER("Czytanie"), THEME("Wygląd"), CONTROL("Sterowanie"),
+    LIBRARY("Biblioteka"), STATS("Statystyki")
+}
+
+@Composable
+private fun StudioPanel(
+    title: String, detail: String = "",
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(21.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .6f))
+    ) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(title, fontFamily = FontFamily.Serif, fontSize = 22.sp,
+                color = MaterialTheme.colorScheme.onSurface)
+            if (detail.isNotBlank()) Text(detail, fontSize = 12.sp, lineHeight = 18.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            content()
+        }
+    }
+}
+
+/** Live preview reflects actual saved defaults, not a separate set of demo colors. */
+@Composable
+private fun StudioPagePreview(palette: Int, font: Float, leading: Float, margin: Float, spread: Boolean) {
+    val p = ReadingPalettes.byId(palette)
+    val bg = Color(p.background); val fg = Color(p.foreground)
+    val cols = if (LocalConfiguration.current.screenWidthDp >= 880 && spread) 2 else 1
+    Surface(modifier = Modifier.fillMaxWidth(), color = bg, shape = RoundedCornerShape(15.dp),
+        border = BorderStroke(1.dp, Color(p.accent).copy(alpha = .4f))) {
+        Column(Modifier.padding(15.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("PODGLĄD STRONY", color = Color(p.accent), fontSize = 9.sp,
+                    letterSpacing = 1.6.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.weight(1f))
+                Text(if (cols == 2) "DWIE STRONY" else "JEDNA STRONA",
+                    color = fg.copy(alpha = .7f), fontSize = 9.sp)
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                repeat(cols) { index ->
+                    Column(Modifier.weight(1f).padding(horizontal = (margin / 4f).coerceIn(4f, 15f).dp)) {
+                        Text(if (index == 0) "Rozdział pierwszy" else "Dalszy ciąg",
+                            color = fg, fontFamily = FontFamily.Serif,
+                            fontSize = (font * .18f).coerceIn(16f, 29f).sp)
+                        Spacer(Modifier.height(9.dp))
+                        val size = (font * .135f).coerceIn(12f, 19f)
+                        Text(
+                            if (index == 0) "Książka pozwala na chwilę odłożyć codzienność. Wygodna typografia pomaga zanurzyć się w opowieści."
+                            else "Na dużym ekranie tekst układa się w dwie kolumny. Kolory papieru i liter zawsze pozostają czytelne.",
+                            color = fg, fontFamily = FontFamily.Serif,
+                            fontSize = size.sp, lineHeight = (size * leading / 100f).sp
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Text("— " + (index + 1) + " —", fontSize = 10.sp,
+                            color = fg.copy(alpha = .6f), textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SettingsStudio(
+    zDomain: String, onZDomain: (String) -> Unit,
+    darkMode: Boolean, onDarkMode: (Boolean) -> Unit,
+    readingSeconds: Long, dailySeconds: List<Long>, onImport: () -> Unit
+) {
+    val ctx = LocalContext.current
+    val prefs = remember(ctx) { ctx.getSharedPreferences("reader_settings", Context.MODE_PRIVATE) }
+    val goals = remember(ctx) { ctx.getSharedPreferences("reading_goals", Context.MODE_PRIVATE) }
+    val wide = LocalConfiguration.current.screenWidthDp >= 880
+    var tab by remember { mutableStateOf(StudioTab.READER) }
+    var palette by remember { mutableIntStateOf(prefs.getInt("mode", 0).coerceIn(0, 5)) }
+    var font by remember { mutableFloatStateOf(prefs.getInt("font", 110).toFloat().coerceIn(80f, 180f)) }
+    var leading by remember { mutableFloatStateOf(prefs.getInt("lineHeight", 172).toFloat().coerceIn(130f, 210f)) }
+    var margin by remember { mutableFloatStateOf(prefs.getInt("innerPadding", 28).toFloat().coerceIn(12f, 64f)) }
+    var textWidth by remember { mutableFloatStateOf(prefs.getInt("textWidth", 720).toFloat().coerceIn(480f, 1000f)) }
+    var fontFamily by remember { mutableIntStateOf(prefs.getInt("fontChoice", 0).coerceIn(0, 2)) }
+    var paginated by remember { mutableStateOf(prefs.getBoolean("pageMode", true)) }
+    var adaptive by remember { mutableStateOf(prefs.getBoolean("adaptiveSpread", true)) }
+    var spread by remember { mutableStateOf(prefs.getBoolean("twoPages", true)) }
+    var pdfSpread by remember { mutableStateOf(prefs.getBoolean("pdfSpread", true)) }
+    var animation by remember { mutableIntStateOf(prefs.getInt("turnAnimation", 1).coerceIn(0, 2)) }
+    var brightness by remember { mutableFloatStateOf(prefs.getInt("brightness", -1).toFloat()) }
+    var goal by remember { mutableIntStateOf(goals.getInt("daily_minutes", 30).coerceIn(5, 180)) }
+
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier.fillMaxSize().widthIn(max = 1310.dp).verticalScroll(rememberScrollState())
+                .padding(horizontal = if (wide) 35.dp else 18.dp, vertical = 22.dp)
+        ) {
+            Text("PERSONALIZACJA", fontSize = 10.sp, letterSpacing = 2.sp,
+                fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
+            Spacer(Modifier.height(6.dp))
+            Text("Reader Studio", style = MaterialTheme.typography.headlineLarge,
+                color = MaterialTheme.colorScheme.onBackground)
+            Text("Dopasuj każdą stronę do swojego sposobu czytania.",
+                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(22.dp))
+            if (!wide) {
+                Row(Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    StudioTab.entries.forEach { t ->
+                        FilterChip(selected = t == tab, onClick = { tab = t }, label = { Text(t.title) })
+                    }
+                }
+                Spacer(Modifier.height(15.dp))
+            }
+            Row(verticalAlignment = Alignment.Top) {
+                if (wide) {
+                    Column(Modifier.width(212.dp).padding(end = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        StudioTab.entries.forEach { t ->
+                            Surface(onClick = { tab = t },
+                                color = if (tab == t) MaterialTheme.colorScheme.primaryContainer
+                                    else Color.Transparent, shape = RoundedCornerShape(12.dp)) {
+                                Text(t.title, modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                    color = if (tab == t) MaterialTheme.colorScheme.onPrimaryContainer
+                                        else MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = if (tab == t) FontWeight.Bold else FontWeight.Normal)
+                            }
+                        }
+                    }
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(15.dp)) {
+                    when (tab) {
+                        StudioTab.READER -> {
+                            StudioPanel("Twoja idealna strona",
+                                "Podgląd reaguje na zmiany. Ustawienia będą domyślne dla nowych książek; istniejące zachowują własne profile.") {
+                                StudioPagePreview(palette, font, leading, margin, adaptive || spread)
+                                Text("Wielkość pisma: " + font.roundToInt() + "%")
+                                Slider(value = font, onValueChange = {
+                                    font = it; prefs.edit().putInt("font", it.roundToInt()).apply()
+                                }, valueRange = 80f..180f)
+                                Text("Interlinia: " + leading.roundToInt() + "%")
+                                Slider(value = leading, onValueChange = {
+                                    leading = it; prefs.edit().putInt("lineHeight", it.roundToInt()).apply()
+                                }, valueRange = 130f..210f)
+                                Text("Marginesy: " + margin.roundToInt() + " dp")
+                                Slider(value = margin, onValueChange = {
+                                    margin = it; prefs.edit().putInt("innerPadding", it.roundToInt()).apply()
+                                }, valueRange = 12f..64f)
+                                Text("Szerokość tekstu: " + textWidth.roundToInt() + " dp")
+                                Slider(value = textWidth, onValueChange = {
+                                    textWidth = it; prefs.edit().putInt("textWidth", it.roundToInt()).apply()
+                                }, valueRange = 480f..1000f)
+                                Text("Krój liter", fontWeight = FontWeight.Medium)
+                                Row(Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    listOf("Georgia", "Serif", "Sans").forEachIndexed { i, n ->
+                                        FilterChip(selected = fontFamily == i, onClick = {
+                                            fontFamily = i; prefs.edit().putInt("fontChoice", i).apply()
+                                        }, label = { Text(n) })
+                                    }
+                                }
+                            }
+                        }
+                        StudioTab.THEME -> {
+                            StudioPanel("Interfejs aplikacji") {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Rounded.DarkMode, null)
+                                    Spacer(Modifier.width(10.dp))
+                                    Text("Tryb ciemny", modifier = Modifier.weight(1f))
+                                    Switch(checked = darkMode, onCheckedChange = onDarkMode)
+                                }
+                            }
+                            StudioPanel("Papier i atrament",
+                                "Sześć motywów o dobranym kontraście. Motyw czytnika jest niezależny od motywu aplikacji.") {
+                                val columns = if (wide) 3 else 2
+                                ReadingPalettes.choices.chunked(columns).forEachIndexed { row, colors ->
+                                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                                        colors.forEachIndexed { col, option ->
+                                            val idx = row * columns + col
+                                            Surface(
+                                                modifier = Modifier.weight(1f).height(108.dp),
+                                                onClick = {
+                                                    palette = idx; prefs.edit().putInt("mode", idx).apply()
+                                                },
+                                                color = Color(option.background),
+                                                shape = RoundedCornerShape(12.dp),
+                                                border = BorderStroke(if (palette == idx) 3.dp else 1.dp,
+                                                    if (palette == idx) MaterialTheme.colorScheme.secondary
+                                                    else Color(option.accent).copy(alpha = .4f))
+                                            ) {
+                                                Column(Modifier.padding(11.dp),
+                                                    verticalArrangement = Arrangement.SpaceBetween) {
+                                                    Text("Aa", color = Color(option.foreground),
+                                                        fontFamily = FontFamily.Serif, fontSize = 25.sp)
+                                                    Text(option.name, color = Color(option.foreground), fontSize = 11.sp)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                StudioPagePreview(palette, font, leading, margin, adaptive || spread)
+                            }
+                        }
+                        StudioTab.CONTROL -> {
+                            StudioPanel("Strony i rozkładówki",
+                                "Automatyczny układ opiera się na szerokości okna, również w trybie podzielonego ekranu.") {
+                                @Composable fun option(label: String, checked: Boolean, enabled: Boolean = true,
+                                                       changed: (Boolean) -> Unit) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(label, modifier = Modifier.weight(1f), fontSize = 13.sp)
+                                        Switch(checked = checked, enabled = enabled, onCheckedChange = changed)
+                                    }
+                                }
+                                option("Stronicowanie EPUB", paginated) {
+                                    paginated = it; prefs.edit().putBoolean("pageMode", it).apply()
+                                }
+                                option("Inteligentny układ na tablet", adaptive) {
+                                    adaptive = it; prefs.edit().putBoolean("adaptiveSpread", it).apply()
+                                }
+                                option("Wymuś dwie strony", spread, !adaptive) {
+                                    spread = it; prefs.edit().putBoolean("twoPages", it).apply()
+                                }
+                                option("Rozkładówka PDF", pdfSpread) {
+                                    pdfSpread = it; prefs.edit().putBoolean("pdfSpread", it).apply()
+                                }
+                            }
+                            StudioPanel("Animacja i jasność") {
+                                Text("Przewracanie strony", fontSize = 13.sp)
+                                Row(Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    listOf("Brak", "Przesuwanie", "Kartka").forEachIndexed { i, n ->
+                                        FilterChip(selected = animation == i, onClick = {
+                                            animation = i; prefs.edit().putInt("turnAnimation", i).apply()
+                                        }, label = { Text(n) })
+                                    }
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Własna jasność czytnika", modifier = Modifier.weight(1f), fontSize = 13.sp)
+                                    Switch(checked = brightness >= 0, onCheckedChange = {
+                                        brightness = if (it) 45f else -1f
+                                        prefs.edit().putInt("brightness", brightness.toInt()).apply()
+                                    })
+                                }
+                                if (brightness >= 0) Slider(value = brightness, onValueChange = {
+                                    brightness = it; prefs.edit().putInt("brightness", it.roundToInt()).apply()
+                                }, valueRange = 5f..100f)
+                                Text("Tryb skupienia aktywujesz w otwartej książce przyciskiem pełnego ekranu.",
+                                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        StudioTab.LIBRARY -> {
+                            StudioPanel("Lokalna biblioteka",
+                                "Import książek EPUB i PDF bez połączenia z siecią.") {
+                                Button(onClick = onImport) {
+                                    Icon(Icons.Rounded.FileOpen, null)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Importuj książki")
+                                }
+                            }
+                            StudioPanel("Źródła online",
+                                "Z-Library jest integracją eksperymentalną. Nie wpisuj loginu ani hasła.") {
+                                OutlinedTextField(
+                                    value = zDomain, onValueChange = onZDomain,
+                                    label = { Text("Zaufana domena Z-Library") },
+                                    singleLine = true, modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                        StudioTab.STATS -> {
+                            val minutes = (dailySeconds.lastOrNull() ?: 0L) / 60L
+                            StudioPanel("Twój dzienny cel", "Statystyki pozostają na urządzeniu.") {
+                                Text(minutes.toString() + " / " + goal + " min",
+                                    fontFamily = FontFamily.Serif, fontSize = 28.sp)
+                                LinearProgressIndicator(progress = { (minutes.toFloat() / goal).coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth())
+                                Row(Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    listOf(15, 30, 45, 60).forEach { g ->
+                                        FilterChip(selected = goal == g, onClick = {
+                                            goal = g; goals.edit().putInt("daily_minutes", g).apply()
+                                        }, label = { Text(g.toString() + " min") })
+                                    }
+                                }
+                            }
+                            StudioPanel("Ostatni tydzień") {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                    verticalAlignment = Alignment.Bottom) {
+                                    dailySeconds.takeLast(7).forEachIndexed { i, seconds ->
+                                        val spent = (seconds / 60).toInt()
+                                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text(spent.toString(), fontSize = 10.sp)
+                                            Spacer(Modifier.height(6.dp))
+                                            Box(Modifier.fillMaxWidth()
+                                                .height((8 + spent.coerceAtMost(120) * .55f).dp)
+                                                .background(MaterialTheme.colorScheme.primary.copy(alpha = .45f),
+                                                    RoundedCornerShape(5.dp)))
+                                            Text(if (i == 6) "Dziś" else "-" + (6-i), fontSize = 10.sp)
+                                        }
+                                    }
+                                }
+                                Text("Łącznie: " + (readingSeconds / 3600) + " h " +
+                                    ((readingSeconds % 3600) / 60) + " min",
+                                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    Text("Librarium 0.11 · Native UI Studio", fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
