@@ -401,7 +401,7 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                                         val url = request?.url ?: return null
                                         if (url.scheme != "https" || url.host != "librarium.local")
                                             return WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0)))
-                                        val path = URLDecoder.decode(url.encodedPath.orEmpty().removePrefix('/'), "UTF-8")
+                                        val path = URLDecoder.decode(url.encodedPath.orEmpty().removePrefix("/"), "UTF-8")
                                         if (path.isBlank()) return null
                                         return try {
                                             val bytes = archive.readEntry(path)
