@@ -44,9 +44,13 @@ class ReaderStudioScreenshotTest {
         rule.onNodeWithText("Wygląd").performClick()
         rule.waitForIdle()
         rule.onRoot().captureRoboImage("build/outputs/roborazzi/paper_themes_tablet.png", roborazziOptions = RoborazziOptions(captureType = RoborazziOptions.CaptureType.Screenshot()))
-        rule.onNodeWithText("Mój papier — własne kolory").performScrollTo()
+        rule.onNodeWithText("Litery").performScrollTo()
         rule.waitForIdle()
         rule.onRoot().captureRoboImage("build/outputs/roborazzi/custom_paper_tablet.png",
+            roborazziOptions = RoborazziOptions(captureType = RoborazziOptions.CaptureType.Screenshot()))
+        rule.onNodeWithText("Litery").performClick()
+        rule.waitForIdle()
+        rule.onRoot().captureRoboImage("build/outputs/roborazzi/color_picker_dialog.png",
             roborazziOptions = RoborazziOptions(captureType = RoborazziOptions.CaptureType.Screenshot()))
     }
 
