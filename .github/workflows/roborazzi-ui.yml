@@ -31,7 +31,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p app/build/outputs/roborazzi build-logs
-          for name in reader_studio_tablet reader_studio_phone reader_studio_night paper_themes_tablet; do
+          for name in reader_studio_tablet reader_studio_phone reader_studio_night paper_themes_tablet custom_paper_tablet color_picker_dialog; do
             test -s "app/src/test/snapshots/$name.png" || { echo "::error::Missing approved reference $name"; exit 1; }
             cp "app/src/test/snapshots/$name.png" "app/build/outputs/roborazzi/$name.png"
           done
