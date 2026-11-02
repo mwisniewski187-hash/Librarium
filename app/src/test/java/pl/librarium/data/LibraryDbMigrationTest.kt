@@ -16,7 +16,7 @@ class LibraryDbMigrationTest {
     @Test fun migrationFromV4PreservesBooksAndReadingHistory() {
         val context = RuntimeEnvironment.getApplication()
         context.deleteDatabase("librarium.db")
-        val oldDb = SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath("librarium.db"), null)
+        val oldDb = context.openOrCreateDatabase("librarium.db", Context.MODE_PRIVATE, null)
         oldDb.execSQL("""CREATE TABLE books (
             id TEXT PRIMARY KEY, title TEXT NOT NULL, author TEXT NOT NULL,
             path TEXT NOT NULL, format TEXT NOT NULL, added_at INTEGER NOT NULL,
