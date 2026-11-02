@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.RoborazziOptions
 import org.junit.Rule
@@ -43,6 +44,14 @@ class ReaderStudioScreenshotTest {
         rule.onNodeWithText("Wygląd").performClick()
         rule.waitForIdle()
         rule.onRoot().captureRoboImage("build/outputs/roborazzi/paper_themes_tablet.png", roborazziOptions = RoborazziOptions(captureType = RoborazziOptions.CaptureType.Screenshot()))
+        rule.onNodeWithText("Litery").performScrollTo()
+        rule.waitForIdle()
+        rule.onRoot().captureRoboImage("build/outputs/roborazzi/custom_paper_tablet.png",
+            roborazziOptions = RoborazziOptions(captureType = RoborazziOptions.CaptureType.Screenshot()))
+        rule.onNodeWithText("Litery").performClick()
+        rule.waitForIdle()
+        rule.onRoot().captureRoboImage("build/outputs/roborazzi/color_picker_dialog.png",
+            roborazziOptions = RoborazziOptions(captureType = RoborazziOptions.CaptureType.Screenshot()))
     }
 
     @Test fun tabletDarkTheme() {

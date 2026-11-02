@@ -88,7 +88,7 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
     ) }
     var pageCount by remember(book.id) { mutableIntStateOf(1) }
     var jumpToEnd by remember(book.id) { mutableStateOf(false) }
-    var mode by remember(book.id) { mutableIntStateOf(storedInt("mode", 0).coerceIn(0, 5)) }
+    var mode by remember(book.id) { mutableIntStateOf(storedInt("mode", 0).coerceIn(0, 6)) }
     var turnAnimation by remember(book.id) { mutableIntStateOf(storedInt("turnAnimation", 1).coerceIn(0, 2)) } // 0 none, 1 slide, 2 leaf
     var brightnessPercent by remember(book.id) { mutableFloatStateOf(storedInt("brightness", -1).toFloat()) }
     var chapter by remember(book.id) { mutableIntStateOf(book.chapter) }
@@ -166,7 +166,12 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
         }
     }
 
-    val palette = ReadingPalettes.byId(mode)
+    val customPalette = ReadingPalettes.custom(
+        prefs.getInt("customBg", 0xFFFCFBF7.toInt()),
+        prefs.getInt("customInk", 0xFF242A26.toInt()),
+        prefs.getInt("customAccent", 0xFF88693C.toInt())
+    )
+    val palette = if (mode == 6) customPalette else ReadingPalettes.byId(mode)
     val background = Color(palette.background)
     val foreground = Color(palette.foreground)
     val readerAccent = Color(palette.accent)
@@ -338,7 +343,7 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                 "epub" -> if (archive != null) {
                     if (chapter >= archive.chapters.size) chapter = 0
                     val chapterPath = archive.chapters[chapter]
-                    val marker = "$chapter:$fontSize:$mode:$restoreScroll:$textWidth:$innerPadding:$lineHeight:$fontChoice:$pageMode:$columnCount:$availableWidthDp"
+                    val marker = "$chapter:$fontSize:$mode:$restoreScroll:$textWidth:$innerPadding:$lineHeight:$fontChoice:$pageMode:$columnCount:$availableWidthDp:${palette.background}:${palette.foreground}:${palette.accent}"
                     AndroidView(
                         factory = { ctx ->
                             WebView(ctx).apply {
@@ -498,7 +503,7 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                                 val content = archive.html(
                                     chapter, fontSize.toInt(), mode == 1, mode == 2,
                                     textWidth.toInt(), innerPadding.toInt(), lineHeight, fontChoice,
-                                    pageMode, columnCount, mode
+                                    pageMode, columnCount, mode, if (mode == 6) palette else null
                                 )
                                 view.loadDataWithBaseURL(
                                     "https://librarium.local/${chapterPath}", content,
@@ -880,6 +885,11 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                         }
                     }
                 }
+                FilterChip(selected = mode == 6,
+                    onClick = { mode = 6; storeInt("mode", 6) },
+                    label = { Text("Mój papier", fontSize = 11.sp) })
+                Text("Kolory własnego papieru edytujesz w Reader Studio → Wygląd. Tekst zawsze zachowuje wysoki kontrast.",
+                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("Kontrast tekstu automatycznie dopasowany do wybranego tła.",
                     fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(10.dp))

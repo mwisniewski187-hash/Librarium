@@ -11,6 +11,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import com.github.skydoves.colorpicker.compose.HsvColorPicker
+import com.github.skydoves.colorpicker.compose.rememberColorPickerController
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -49,8 +52,10 @@ private fun StudioPanel(
 
 /** Live preview reflects actual saved defaults, not a separate set of demo colors. */
 @Composable
-private fun StudioPagePreview(palette: Int, font: Float, leading: Float, margin: Float, spread: Boolean) {
-    val p = ReadingPalettes.byId(palette)
+private fun StudioPagePreview(palette: Int, font: Float, leading: Float, margin: Float, spread: Boolean,
+    custom: pl.librarium.reader.ReadingPalette = ReadingPalettes.byId(0)
+) {
+    val p = if (palette == 6) custom else ReadingPalettes.byId(palette)
     val bg = Color(p.background); val fg = Color(p.foreground)
     val cols = if (LocalConfiguration.current.screenWidthDp >= 880 && spread) 2 else 1
     Surface(modifier = Modifier.fillMaxWidth(), color = bg, shape = RoundedCornerShape(15.dp),
@@ -100,7 +105,13 @@ fun SettingsStudio(
     val goals = remember(ctx) { ctx.getSharedPreferences("reading_goals", Context.MODE_PRIVATE) }
     val wide = LocalConfiguration.current.screenWidthDp >= 880
     var tab by remember { mutableStateOf(StudioTab.READER) }
-    var palette by remember { mutableIntStateOf(prefs.getInt("mode", 0).coerceIn(0, 5)) }
+    var palette by remember { mutableIntStateOf(prefs.getInt("mode", 0).coerceIn(0, 6)) }
+    var customBg by remember { mutableIntStateOf(prefs.getInt("customBg", 0xFFFCFBF7.toInt())) }
+    var customInk by remember { mutableIntStateOf(prefs.getInt("customInk", 0xFF242A26.toInt())) }
+    var customAccent by remember { mutableIntStateOf(prefs.getInt("customAccent", 0xFF88693C.toInt())) }
+    val customPalette = ReadingPalettes.custom(customBg, customInk, customAccent)
+    var editingColor by remember { mutableStateOf<String?>(null) }
+    var candidate by remember { mutableStateOf(Color(customBg)) }
     var font by remember { mutableFloatStateOf(prefs.getInt("font", 110).toFloat().coerceIn(80f, 180f)) }
     var leading by remember { mutableFloatStateOf(prefs.getInt("lineHeight", 172).toFloat().coerceIn(130f, 210f)) }
     var margin by remember { mutableFloatStateOf(prefs.getInt("innerPadding", 28).toFloat().coerceIn(12f, 64f)) }
@@ -157,7 +168,7 @@ fun SettingsStudio(
                         StudioTab.READER -> {
                             StudioPanel("Twoja idealna strona",
                                 "Podgląd reaguje na zmiany. Ustawienia będą domyślne dla nowych książek; istniejące zachowują własne profile.") {
-                                StudioPagePreview(palette, font, leading, margin, adaptive || spread)
+                                StudioPagePreview(palette, font, leading, margin, adaptive || spread, customPalette)
                                 Text("Wielkość pisma: " + font.roundToInt() + "%")
                                 Slider(value = font, onValueChange = {
                                     font = it; prefs.edit().putInt("font", it.roundToInt()).apply()
@@ -222,7 +233,39 @@ fun SettingsStudio(
                                         }
                                     }
                                 }
-                                StudioPagePreview(palette, font, leading, margin, adaptive || spread)
+                                Spacer(Modifier.height(8.dp))
+                                Text("Mój papier — własne kolory", fontFamily = FontFamily.Serif, fontSize = 19.sp)
+                                Surface(
+                                    onClick = { palette = 6; prefs.edit().putInt("mode", 6).apply() },
+                                    color = Color(customPalette.background),
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(if (palette == 6) 3.dp else 1.dp,
+                                        MaterialTheme.colorScheme.secondary),
+                                    modifier = Modifier.fillMaxWidth().height(85.dp)
+                                ) {
+                                    Row(Modifier.padding(17.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text("Aa", color = Color(customPalette.foreground), fontSize = 28.sp,
+                                            fontFamily = FontFamily.Serif)
+                                        Spacer(Modifier.width(12.dp))
+                                        Text("Wysoki kontrast: ${"%.1f".format(ReadingPalettes.contrast(customPalette))}:1",
+                                            color = Color(customPalette.foreground), fontSize = 12.sp)
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf("bg" to "Papier", "ink" to "Litery", "accent" to "Linki").forEach { (key, name) ->
+                                        OutlinedButton(onClick = {
+                                            candidate = Color(when (key) {
+                                                "ink" -> customInk
+                                                "accent" -> customAccent
+                                                else -> customBg
+                                            })
+                                            editingColor = key
+                                        }, modifier = Modifier.weight(1f)) { Text(name, fontSize = 11.sp) }
+                                    }
+                                }
+                                Text("Jeśli wybierzesz zbyt podobne kolory, Librarium automatycznie zapewni czytelny tekst.",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                                StudioPagePreview(palette, font, leading, margin, adaptive || spread, customPalette)
                             }
                         }
                         StudioTab.CONTROL -> {
@@ -333,5 +376,46 @@ fun SettingsStudio(
                 }
             }
         }
+    }
+    val role = editingColor
+    if (role != null) {
+        val picker = rememberColorPickerController()
+        val preview = ReadingPalettes.custom(
+            if (role == "bg") candidate.toArgb() else customBg,
+            if (role == "ink") candidate.toArgb() else customInk,
+            if (role == "accent") candidate.toArgb() else customAccent
+        )
+        AlertDialog(
+            onDismissRequest = { editingColor = null },
+            title = { Text(when(role) {"bg" -> "Kolor papieru";"ink" -> "Kolor liter";else -> "Kolor linków"}) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    HsvColorPicker(
+                        modifier = Modifier.fillMaxWidth().height(220.dp),
+                        controller = picker,
+                        onColorChanged = { value -> if (value.fromUser) candidate = value.color }
+                    )
+                    Surface(color = Color(preview.background), shape = RoundedCornerShape(12.dp)) {
+                        Text("Aa • Przykładowy tekst książki", color = Color(preview.foreground),
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                            fontFamily = FontFamily.Serif)
+                    }
+                    Text("Tekst o zbyt niskim kontraście jest automatycznie korygowany.",
+                        fontSize = 11.sp)
+                }
+            },
+            confirmButton = { TextButton(onClick = {
+                when(role) {
+                    "bg" -> customBg = candidate.toArgb() or 0xFF000000.toInt()
+                    "ink" -> customInk = candidate.toArgb() or 0xFF000000.toInt()
+                    else -> customAccent = candidate.toArgb() or 0xFF000000.toInt()
+                }
+                prefs.edit().putInt("customBg", customBg).putInt("customInk", customInk)
+                    .putInt("customAccent", customAccent).putInt("mode", 6).apply()
+                palette = 6
+                editingColor = null
+            }) { Text("Zapisz") } },
+            dismissButton = { TextButton(onClick = { editingColor = null }) { Text("Anuluj") } }
+        )
     }
 }
