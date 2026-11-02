@@ -36,8 +36,8 @@ jobs:
         with:
           name: Librarium-natywne-UI-Roborazzi
           path: |
-            app/build/outputs/roborazzi/
-            app/build/reports/roborazzi/
+            app/build/outputs/roborazzi/*.png
+            app/build/outputs/roborazzi/*.json
             build-logs/roborazzi.log
           if-no-files-found: warn
           retention-days: 14
