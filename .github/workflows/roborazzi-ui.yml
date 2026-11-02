@@ -26,20 +26,29 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
-      - name: Capture native Compose layouts without Android emulator
+      - name: Verify approved screenshot references exist
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p app/build/outputs/roborazzi build-logs
+          for name in reader_studio_tablet reader_studio_phone reader_studio_night paper_themes_tablet; do
+            test -s "app/src/test/snapshots/$name.png" || { echo "::error::Missing approved reference $name"; exit 1; }
+            cp "app/src/test/snapshots/$name.png" "app/build/outputs/roborazzi/$name.png"
+          done
+      - name: Verify native Compose screenshots against approved references
         shell: bash
         run: |
           set -o pipefail
-          mkdir -p build-logs
-          gradle --no-daemon --stacktrace :app:recordRoborazziDebug 2>&1 | tee build-logs/roborazzi.log
-      - name: Upload screenshots and UI tree
+          gradle --no-daemon --stacktrace :app:verifyRoborazziDebug 2>&1 | tee build-logs/roborazzi-verify.log
+      - name: Upload approved references and visual diff diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: Librarium-natywne-UI-Roborazzi
           path: |
+            app/src/test/snapshots/*.png
             app/build/outputs/roborazzi/*.png
-            app/build/outputs/roborazzi/*.json
-            build-logs/roborazzi.log
+            app/build/reports/roborazzi/
+            build-logs/roborazzi-verify.log
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 30
