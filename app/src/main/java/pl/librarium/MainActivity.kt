@@ -46,6 +46,11 @@ import pl.librarium.network.BookDownloadWorker
 import pl.librarium.data.BookImporter
 import pl.librarium.data.LibraryDb
 import pl.librarium.data.LocalBook
+import pl.librarium.data.ReadingStatus
+import pl.librarium.data.BookCollection
+import pl.librarium.data.BookShelfEntry
+import pl.librarium.data.ReadingNoteExport
+import android.content.Intent
 import pl.librarium.network.CatalogBook
 import pl.librarium.network.RemoteCatalog
 import pl.librarium.reader.ReaderScreen
@@ -188,7 +193,7 @@ private fun LibrariumApp(db: LibraryDb, darkMode: Boolean, onDarkMode: (Boolean)
         ) { padding ->
             Box(Modifier.fillMaxSize().padding(padding)) {
                 when (tab) {
-                    Tab.LIBRARY -> LibraryScreen(books,
+                    Tab.LIBRARY -> LibraryScreen(books, db,
                         todaySeconds = db.dailyReadingSeconds().lastOrNull() ?: 0L,
                         dailyGoalMinutes = context.getSharedPreferences("reading_goals", android.content.Context.MODE_PRIVATE).getInt("daily_minutes", 30),
                         onOpen = { reading = it },
@@ -308,7 +313,8 @@ private fun ContinueReadingCard(book: LocalBook, onClick: () -> Unit, wide: Bool
 
 @Composable
 private fun LibraryScreen(
-    books: List<LocalBook>, todaySeconds: Long, dailyGoalMinutes: Int,
+    books: List<LocalBook>, db: LibraryDb,
+    todaySeconds: Long, dailyGoalMinutes: Int,
     onOpen: (LocalBook) -> Unit, onImport: () -> Unit, remove: (LocalBook) -> Unit
 ) {
     val wide = LocalConfiguration.current.screenWidthDp >= 840
@@ -319,6 +325,17 @@ private fun LibraryScreen(
     var gridMode by remember { mutableStateOf(true) }
     var menuFor by remember { mutableStateOf<LocalBook?>(null) }
     var confirmDelete by remember { mutableStateOf<LocalBook?>(null) }
+    var showCollections by remember { mutableStateOf(false) }
+    var showJournal by remember { mutableStateOf(false) }
+    var collectionFilter by remember { mutableStateOf<Long?>(null) }
+    var collections by remember { mutableStateOf(db.collections()) }
+    var memberships by remember { mutableStateOf(db.collectionMemberships()) }
+    var readingStatuses by remember { mutableStateOf(db.readingStatuses()) }
+    fun reloadOrganizer() {
+        collections = db.collections()
+        memberships = db.collectionMemberships()
+        readingStatuses = db.readingStatuses()
+    }
     val context = androidx.compose.ui.platform.LocalContext.current
     val shelfPrefs = remember(context) { context.getSharedPreferences("library_shelf", android.content.Context.MODE_PRIVATE) }
     var favoriteIds by remember { mutableStateOf(shelfPrefs.getStringSet("favorites", emptySet())?.toSet() ?: emptySet<String>()) }
@@ -329,11 +346,37 @@ private fun LibraryScreen(
     val recent = books.filter { it.lastReadAt > 0L }.maxByOrNull { it.lastReadAt } ?: books.firstOrNull()
     val minutes = (todaySeconds / 60L).toInt()
     val goal = dailyGoalMinutes.coerceAtLeast(1)
-    val filtered = remember(books, filter, sort, category, favoriteIds) {
-        LibraryShelf.arrange(books, filter, if (category == "Ulubione") "Wszystkie" else category, sort,
+    val filtered = remember(books, filter, sort, category, favoriteIds, collectionFilter, memberships, readingStatuses) {
+        val underlying = when (category) {
+            "Ulubione", "Do przeczytania", "Czytam", "Przeczytane" -> "Wszystkie"
+            else -> category
+        }
+        LibraryShelf.arrange(books, filter, underlying, sort,
             title = { it.title }, author = { it.author }, format = { it.format },
             lastReadAt = { it.lastReadAt }, addedAt = { it.addedAt })
-            .filter { category != "Ulubione" || it.id in favoriteIds }
+            .filter { book ->
+                val hasCollection = collectionFilter == null ||
+                    memberships.any { it.bookId == book.id && it.collectionId == collectionFilter }
+                val hasStatus = when (category) {
+                    "Ulubione" -> book.id in favoriteIds
+                    "Do przeczytania" -> readingStatuses[book.id] == ReadingStatus.PLANNED
+                    "Czytam" -> readingStatuses[book.id] == ReadingStatus.READING
+                    "Przeczytane" -> readingStatuses[book.id] == ReadingStatus.FINISHED
+                    else -> true
+                }
+                hasCollection && hasStatus
+            }
+    }
+    fun shareNotes(bookId: String? = null) {
+        val list = if (bookId == null) db.allReaderNotes() else db.readerNotes(bookId)
+        if (list.isEmpty()) return
+        val body = ReadingNoteExport.format(list, books)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "Librarium — notatki")
+            putExtra(Intent.EXTRA_TEXT, body)
+        }
+        context.startActivity(Intent.createChooser(intent, "Eksportuj notatki"))
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyVerticalGrid(
@@ -396,9 +439,32 @@ private fun LibraryScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                        listOf("Wszystkie", "Ulubione", "Czytane", "EPUB", "PDF").forEach { option ->
+                        listOf("Wszystkie", "Czytam", "Do przeczytania", "Przeczytane", "Ulubione", "EPUB", "PDF").forEach { option ->
                             FilterChip(selected = category == option,
                                 onClick = { category = option }, label = { Text(option, fontSize = 11.sp) })
+                        }
+                    }
+                    Spacer(Modifier.height(5.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        FilterChip(selected = collectionFilter == null,
+                            onClick = { collectionFilter = null },
+                            label = { Text("Wszystkie półki", fontSize = 11.sp) })
+                        collections.forEach { shelf ->
+                            FilterChip(selected = collectionFilter == shelf.id,
+                                onClick = { collectionFilter = shelf.id },
+                                label = { Text("${shelf.name} (${shelf.bookCount})", fontSize = 11.sp) })
+                        }
+                        OutlinedButton(onClick = { showCollections = true }) {
+                            Icon(Icons.Rounded.CreateNewFolder, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Zarządzaj", fontSize = 11.sp)
+                        }
+                        OutlinedButton(onClick = { showJournal = true }) {
+                            Icon(Icons.Rounded.StickyNote2, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Dziennik notatek", fontSize = 11.sp)
                         }
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -471,8 +537,14 @@ private fun LibraryScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Spacer(Modifier.height(5.dp))
-                            Text(book.format.uppercase(), fontSize = 9.sp, letterSpacing = 1.5.sp,
-                                color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(book.format.uppercase(), fontSize = 9.sp, letterSpacing = 1.5.sp,
+                                    color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
+                                Spacer(Modifier.width(7.dp))
+                                Text((readingStatuses[book.id] ?: ReadingStatus.PLANNED).label,
+                                    fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1)
+                            }
                         }
                     } else {
                         Surface(
@@ -487,7 +559,9 @@ private fun LibraryScreen(
                                         fontFamily = FontFamily.Serif, fontSize = 17.sp, maxLines = 2)
                                     Text(book.author, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                                     Spacer(Modifier.height(5.dp))
-                                    Text(book.format.uppercase(), color = MaterialTheme.colorScheme.secondary, fontSize = 9.sp)
+                                    Text(book.format.uppercase() + " · " +
+                                        (readingStatuses[book.id] ?: ReadingStatus.PLANNED).label,
+                                        color = MaterialTheme.colorScheme.secondary, fontSize = 10.sp)
                                 }
                                 IconButton(onClick = { toggleFavorite(book.id) }) {
                                     Icon(if (book.id in favoriteIds) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
@@ -503,16 +577,45 @@ private fun LibraryScreen(
         }
     }
     val chosen = menuFor
-    if (chosen != null) AlertDialog(
-        onDismissRequest = { menuFor = null },
-        title = { Text(chosen.title) },
-        text = { Text("Co chcesz zrobić z tą książką?") },
-        confirmButton = { TextButton(onClick = { menuFor = null; onOpen(chosen) }) { Text("Otwórz") } },
-        dismissButton = {
-            TextButton(onClick = { menuFor = null; confirmDelete = chosen }) {
-                Text("Usuń", color = MaterialTheme.colorScheme.error)
-            }
-        }
+    if (chosen != null) BookOrganizerDialog(
+        book = chosen,
+        status = readingStatuses[chosen.id] ?: ReadingStatus.PLANNED,
+        collections = collections,
+        membership = memberships.filter { it.bookId == chosen.id }.map { it.collectionId }.toSet(),
+        notes = remember(chosen.id) { db.readerNotes(chosen.id) },
+        readingSeconds = remember(chosen.id) { db.bookReadingSeconds(chosen.id) },
+        onStatusChange = { db.setReadingStatus(chosen.id, it); reloadOrganizer() },
+        onMembership = { collectionId, include ->
+            db.setBookInCollection(chosen.id, collectionId, include); reloadOrganizer()
+        },
+        onOpen = { menuFor = null; onOpen(chosen) },
+        onRemove = { menuFor = null; confirmDelete = chosen },
+        onExport = { shareNotes(chosen.id) },
+        onDismiss = { menuFor = null }
+    )
+    if (showCollections) CollectionManagementDialog(
+        collections = collections,
+        onCreate = { name ->
+            val success = runCatching { db.createCollection(name) }.isSuccess
+            if (success) reloadOrganizer()
+            success
+        },
+        onRename = { id, name ->
+            val success = runCatching { db.renameCollection(id, name) }.isSuccess
+            if (success) reloadOrganizer()
+            success
+        },
+        onDelete = { id ->
+            db.deleteCollection(id)
+            if (collectionFilter == id) collectionFilter = null
+            reloadOrganizer()
+        },
+        onDismiss = { showCollections = false }
+    )
+    if (showJournal) NotesJournalDialog(
+        notes = remember(showJournal) { db.allReaderNotes() },
+        books = books, onExport = { shareNotes() },
+        onDismiss = { showJournal = false }
     )
     val deleting = confirmDelete
     if (deleting != null) AlertDialog(
@@ -521,7 +624,7 @@ private fun LibraryScreen(
         text = { Text("Książka „${deleting.title}” wraz z lokalnym plikiem zostanie trwale usunięta.") },
         confirmButton = { TextButton(onClick = {
             if (deleting.id in favoriteIds) toggleFavorite(deleting.id)
-            remove(deleting); confirmDelete = null
+            remove(deleting); reloadOrganizer(); confirmDelete = null
         }) {
             Text("Usuń", color = MaterialTheme.colorScheme.error)
         } },
