@@ -21,7 +21,13 @@ data class LocalBook(
 
 data class Bookmark(val id: Long, val bookId: String, val chapter: Int, val scrollY: Int, val label: String, val fraction: Float? = null)
 
-class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", null, 3) {
+/** EPUB marginal notes are stored locally with reflow-safe chapter fractions. */
+data class ReaderNote(
+    val id: Long, val bookId: String, val chapter: Int, val fraction: Float,
+    val quote: String, val comment: String, val createdAt: Long
+)
+
+class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", null, 4) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE books (
             id TEXT PRIMARY KEY, title TEXT NOT NULL, author TEXT NOT NULL,
@@ -36,6 +42,9 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
         db.execSQL("CREATE UNIQUE INDEX idx_books_checksum ON books(checksum)")
         db.execSQL("""CREATE TABLE reading_sessions (id INTEGER PRIMARY KEY AUTOINCREMENT,
             book_id TEXT NOT NULL, seconds INTEGER NOT NULL, started_at INTEGER NOT NULL)""")
+        db.execSQL("""CREATE TABLE reader_notes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, book_id TEXT NOT NULL, chapter INTEGER NOT NULL,
+            fraction REAL NOT NULL, quote TEXT NOT NULL, comment TEXT NOT NULL, created_at INTEGER NOT NULL)""")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -48,6 +57,11 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
             db.execSQL("""CREATE TABLE IF NOT EXISTS reading_sessions (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, book_id TEXT NOT NULL,
                 seconds INTEGER NOT NULL, started_at INTEGER NOT NULL)""")
+        }
+        if (oldVersion < 4) {
+            db.execSQL("""CREATE TABLE IF NOT EXISTS reader_notes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, book_id TEXT NOT NULL, chapter INTEGER NOT NULL,
+                fraction REAL NOT NULL, quote TEXT NOT NULL, comment TEXT NOT NULL, created_at INTEGER NOT NULL)""")
         }
     }
 
@@ -117,6 +131,33 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
         }
     }
 
+    fun addReaderNote(bookId: String, chapter: Int, fraction: Float, quote: String, comment: String) {
+        if (quote.isBlank() && comment.isBlank()) return
+        val values = ContentValues().apply {
+            put("book_id", bookId)
+            put("chapter", chapter.coerceAtLeast(0))
+            put("fraction", fraction.coerceIn(0f, 1f))
+            put("quote", quote.take(2000))
+            put("comment", comment.take(4000))
+            put("created_at", System.currentTimeMillis())
+        }
+        writableDatabase.insertOrThrow("reader_notes", null, values)
+    }
+
+    fun readerNotes(bookId: String): List<ReaderNote> = readableDatabase.rawQuery(
+        "SELECT id, book_id, chapter, fraction, quote, comment, created_at FROM reader_notes WHERE book_id=? ORDER BY created_at DESC",
+        arrayOf(bookId)
+    ).use { c ->
+        buildList {
+            while (c.moveToNext()) add(ReaderNote(c.getLong(0), c.getString(1),
+                c.getInt(2), c.getFloat(3), c.getString(4), c.getString(5), c.getLong(6)))
+        }
+    }
+
+    fun deleteReaderNote(noteId: Long) {
+        writableDatabase.delete("reader_notes", "id=?", arrayOf(noteId.toString()))
+    }
+
     fun logReadingSession(bookId: String, seconds: Int) {
         // Ignore accidental opens lasting less than five seconds.
         if (seconds < 5) return
@@ -154,6 +195,7 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
     fun deleteBook(book: LocalBook) {
         writableDatabase.delete("books", "id=?", arrayOf(book.id))
         writableDatabase.delete("bookmarks", "book_id=?", arrayOf(book.id))
+        writableDatabase.delete("reader_notes", "book_id=?", arrayOf(book.id))
         writableDatabase.delete("reading_sessions", "book_id=?", arrayOf(book.id))
         java.io.File(book.filePath).delete()
     }
