@@ -47,6 +47,13 @@ jobs:
           mkdir -p build-logs
           gradle --no-daemon --stacktrace :app:assembleDebug 2>&1 | tee build-logs/gradle.log
 
+      - name: Run JVM unit tests
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p build-logs
+          gradle --no-daemon --stacktrace :app:testDebugUnitTest 2>&1 | tee build-logs/unit-tests.log
+
       - name: Upload debug APK
         if: success()
         uses: actions/upload-artifact@v4
