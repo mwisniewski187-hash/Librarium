@@ -26,7 +26,7 @@ for name in NAMES:
             errors.append(f"{name}: dimensions {expected.size} != {actual.size}")
             continue
         delta = ImageChops.difference(expected, actual)
-        if delta.getbbox() is None:
+        if not any(channel.getbbox() for channel in delta.split()):
             print(f"PASS: {name} ({expected.width}x{expected.height}, pixel-perfect)")
             continue
         delta.save(DIFF / (name + "_diff.png"))
