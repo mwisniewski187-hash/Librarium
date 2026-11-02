@@ -12,7 +12,7 @@ permissions:
 jobs:
   build:
     name: Assemble Android debug APK
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
 
     steps:
@@ -25,12 +25,15 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK packages
+      - name: Verify preinstalled Android SDK
+        shell: bash
         run: |
-          sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
+          set -euo pipefail
+          echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
+          test -n "${ANDROID_HOME:-}" || { echo "::error::ANDROID_HOME is not set"; exit 1; }
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar" || { echo "::error::Android SDK platform 35 not installed on runner"; exit 1; }
+          test -d "$ANDROID_HOME/build-tools/35.0.0" || { echo "::error::Android build-tools 35.0.0 not installed on runner"; exit 1; }
+          echo "Android SDK 35 verified."
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
