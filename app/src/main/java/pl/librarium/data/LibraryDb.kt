@@ -1,0 +1,160 @@
+package pl.librarium.data
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+
+data class LocalBook(
+    val id: String,
+    val title: String,
+    val author: String,
+    val filePath: String,
+    val format: String,
+    val addedAt: Long = System.currentTimeMillis(),
+    val chapter: Int = 0,
+    val scrollY: Int = 0,
+    val pdfPage: Int = 0,
+    val lastReadAt: Long = 0L,
+    val checksum: String? = null
+)
+
+data class Bookmark(val id: Long, val bookId: String, val chapter: Int, val scrollY: Int, val label: String, val fraction: Float? = null)
+
+class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", null, 3) {
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE books (
+            id TEXT PRIMARY KEY, title TEXT NOT NULL, author TEXT NOT NULL,
+            path TEXT NOT NULL, format TEXT NOT NULL, added_at INTEGER NOT NULL,
+            chapter INTEGER NOT NULL DEFAULT 0, scroll_y INTEGER NOT NULL DEFAULT 0,
+            pdf_page INTEGER NOT NULL DEFAULT 0, last_read_at INTEGER NOT NULL DEFAULT 0,
+            checksum TEXT)""")
+        db.execSQL("""CREATE TABLE bookmarks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, book_id TEXT NOT NULL,
+            chapter INTEGER NOT NULL, scroll_y INTEGER NOT NULL, label TEXT NOT NULL,
+            fraction REAL)""")
+        db.execSQL("CREATE UNIQUE INDEX idx_books_checksum ON books(checksum)")
+        db.execSQL("""CREATE TABLE reading_sessions (id INTEGER PRIMARY KEY AUTOINCREMENT,
+            book_id TEXT NOT NULL, seconds INTEGER NOT NULL, started_at INTEGER NOT NULL)""")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE books ADD COLUMN checksum TEXT")
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_books_checksum ON books(checksum)")
+        }
+        if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE bookmarks ADD COLUMN fraction REAL")
+            db.execSQL("""CREATE TABLE IF NOT EXISTS reading_sessions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, book_id TEXT NOT NULL,
+                seconds INTEGER NOT NULL, started_at INTEGER NOT NULL)""")
+        }
+    }
+
+    fun allBooks(): List<LocalBook> = readableDatabase.rawQuery(
+        "SELECT * FROM books ORDER BY CASE WHEN last_read_at > 0 THEN 0 ELSE 1 END, last_read_at DESC, added_at DESC", null
+    ).use { c ->
+        buildList {
+            while (c.moveToNext()) add(LocalBook(
+                c.getString(c.getColumnIndexOrThrow("id")),
+                c.getString(c.getColumnIndexOrThrow("title")),
+                c.getString(c.getColumnIndexOrThrow("author")),
+                c.getString(c.getColumnIndexOrThrow("path")),
+                c.getString(c.getColumnIndexOrThrow("format")),
+                c.getLong(c.getColumnIndexOrThrow("added_at")),
+                c.getInt(c.getColumnIndexOrThrow("chapter")),
+                c.getInt(c.getColumnIndexOrThrow("scroll_y")),
+                c.getInt(c.getColumnIndexOrThrow("pdf_page")),
+                c.getLong(c.getColumnIndexOrThrow("last_read_at")),
+                c.getString(c.getColumnIndexOrThrow("checksum"))
+            ))
+        }
+    }
+
+    fun hasChecksum(sha256: String): Boolean = readableDatabase.rawQuery(
+        "SELECT 1 FROM books WHERE checksum=? LIMIT 1", arrayOf(sha256)
+    ).use { it.moveToFirst() }
+
+    fun insert(book: LocalBook) {
+        val v = ContentValues().apply {
+            put("id", book.id); put("title", book.title); put("author", book.author)
+            put("path", book.filePath); put("format", book.format)
+            put("added_at", book.addedAt); put("chapter", book.chapter)
+            put("scroll_y", book.scrollY); put("pdf_page", book.pdfPage)
+            put("last_read_at", book.lastReadAt); put("checksum", book.checksum)
+        }
+        writableDatabase.insertOrThrow("books", null, v)
+    }
+
+    fun updateEpubPosition(bookId: String, chapter: Int, scroll: Int) {
+        val v = ContentValues().apply {
+            put("chapter", chapter); put("scroll_y", scroll.coerceAtLeast(0))
+            put("last_read_at", System.currentTimeMillis())
+        }
+        writableDatabase.update("books", v, "id=?", arrayOf(bookId))
+    }
+
+    fun updatePdfPage(bookId: String, page: Int) {
+        val v = ContentValues().apply {
+            put("pdf_page", page.coerceAtLeast(0)); put("last_read_at", System.currentTimeMillis())
+        }
+        writableDatabase.update("books", v, "id=?", arrayOf(bookId))
+    }
+
+    fun addBookmark(bookId: String, chapter: Int, scroll: Int, label: String, fraction: Float? = null) {
+        val v = ContentValues().apply {
+            put("book_id", bookId); put("chapter", chapter)
+            put("scroll_y", scroll); put("label", label); put("fraction", fraction)
+        }
+        writableDatabase.insert("bookmarks", null, v)
+    }
+
+    fun bookmarks(bookId: String): List<Bookmark> = readableDatabase.rawQuery(
+        "SELECT id, book_id, chapter, scroll_y, label, fraction FROM bookmarks WHERE book_id=? ORDER BY id DESC", arrayOf(bookId)
+    ).use { c ->
+        buildList {
+            while (c.moveToNext()) add(Bookmark(c.getLong(0), c.getString(1), c.getInt(2), c.getInt(3), c.getString(4), if (c.isNull(5)) null else c.getFloat(5)))
+        }
+    }
+
+    fun logReadingSession(bookId: String, seconds: Int) {
+        // Ignore accidental opens lasting less than five seconds.
+        if (seconds < 5) return
+        val values = ContentValues().apply {
+            put("book_id", bookId); put("seconds", seconds.coerceAtMost(12 * 60 * 60))
+            put("started_at", System.currentTimeMillis())
+        }
+        writableDatabase.insert("reading_sessions", null, values)
+    }
+
+    fun readingTimeSeconds(): Long = readableDatabase.rawQuery(
+        "SELECT COALESCE(SUM(seconds),0) FROM reading_sessions", null
+    ).use { c -> if (c.moveToFirst()) c.getLong(0) else 0L }
+
+    /** Recent reading in local calendar days, including days without activity. */
+    fun dailyReadingSeconds(days: Int = 7, nowMillis: Long = System.currentTimeMillis()): List<Long> {
+        val count = days.coerceIn(1, 31)
+        val zone = java.time.ZoneId.systemDefault()
+        val today = java.time.Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+        val dates = (count - 1 downTo 0).map { today.minusDays(it.toLong()) }
+        val result = dates.associateWith { 0L }.toMutableMap()
+        val start = dates.first().atStartOfDay(zone).toInstant().toEpochMilli()
+        readableDatabase.rawQuery(
+            "SELECT started_at,seconds FROM reading_sessions WHERE started_at >= ? AND started_at <= ?",
+            arrayOf(start.toString(), nowMillis.toString())
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val date = java.time.Instant.ofEpochMilli(cursor.getLong(0)).atZone(zone).toLocalDate()
+                if (result.containsKey(date)) result[date] = (result[date] ?: 0L) + cursor.getLong(1).coerceAtLeast(0L)
+            }
+        }
+        return dates.map { result[it] ?: 0L }
+    }
+
+    fun deleteBook(book: LocalBook) {
+        writableDatabase.delete("books", "id=?", arrayOf(book.id))
+        writableDatabase.delete("bookmarks", "book_id=?", arrayOf(book.id))
+        writableDatabase.delete("reading_sessions", "book_id=?", arrayOf(book.id))
+        java.io.File(book.filePath).delete()
+    }
+}

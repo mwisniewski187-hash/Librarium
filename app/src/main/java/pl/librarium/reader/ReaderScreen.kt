@@ -1,0 +1,853 @@
+package pl.librarium.reader
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color as AndroidColor
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
+import androidx.activity.compose.BackHandler
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.os.Handler
+import android.os.Looper
+import android.text.Html
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.foundation.*
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import android.app.Activity
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import pl.librarium.data.Bookmark
+import pl.librarium.data.LibraryDb
+import pl.librarium.data.LocalBook
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.net.URLDecoder
+import kotlin.math.roundToInt
+
+private val Gold = Color(0xFFC4A46D)
+
+@Composable
+fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("reader_settings", android.content.Context.MODE_PRIVATE) }
+    fun storedInt(key: String, default: Int): Int = prefs.getInt("${book.id}.$key", prefs.getInt(key, default))
+    fun storeInt(key: String, value: Int) { prefs.edit().putInt("${book.id}.$key", value).apply() }
+    var fontSize by remember(book.id) { mutableFloatStateOf(storedInt("font", 110).toFloat()) }
+    // Tablet-first typography: limit line length instead of stretching text edge to edge.
+    var textWidth by remember(book.id) { mutableFloatStateOf(storedInt("textWidth", 720).toFloat()) }
+    var innerPadding by remember(book.id) { mutableFloatStateOf(storedInt("innerPadding", 28).toFloat()) }
+    var lineHeight by remember(book.id) { mutableFloatStateOf(storedInt("lineHeight", 172).toFloat() / 100f) }
+    var fontChoice by remember(book.id) { mutableIntStateOf(storedInt("fontChoice", 0)) }
+    var focusMode by remember(book.id) { mutableStateOf(false) }
+    val availableWidthDp = LocalConfiguration.current.screenWidthDp
+    var pageMode by remember(book.id) { mutableStateOf(prefs.getBoolean("pageMode", true)) }
+    var requestedSpread by remember(book.id) { mutableStateOf(prefs.getBoolean("twoPages", true)) }
+    val columnCount = PageLayout.spreadColumns(availableWidthDp, requestedSpread)
+    var pageIndex by remember(book.id) { mutableIntStateOf(prefs.getInt("page_${book.id}", 0)) }
+    // Store the fraction of a chapter, not a pixel coordinate or page number: both change on reflow.
+    var chapterFraction by remember(book.id) { mutableFloatStateOf(
+        if (prefs.getInt("fraction_chapter_${book.id}", -1) == book.chapter)
+            prefs.getFloat("fraction_${book.id}", 0f).coerceIn(0f, 1f) else 0f
+    ) }
+    var pageCount by remember(book.id) { mutableIntStateOf(1) }
+    var jumpToEnd by remember(book.id) { mutableStateOf(false) }
+    var mode by remember(book.id) { mutableIntStateOf(storedInt("mode", 0).coerceIn(0, 5)) }
+    var turnAnimation by remember(book.id) { mutableIntStateOf(storedInt("turnAnimation", 1).coerceIn(0, 2)) } // 0 none, 1 slide, 2 leaf
+    var brightnessPercent by remember(book.id) { mutableFloatStateOf(storedInt("brightness", -1).toFloat()) }
+    var chapter by remember(book.id) { mutableIntStateOf(book.chapter) }
+    var scroll by remember(book.id) { mutableIntStateOf(book.scrollY) }
+    var restoreScroll by remember(book.id) { mutableIntStateOf(book.scrollY) }
+    var pdfPage by remember(book.id) { mutableIntStateOf(book.pdfPage) }
+    var showPdfJump by remember(book.id) { mutableStateOf(false) }
+    var pdfSpread by remember(book.id) { mutableStateOf(prefs.getBoolean("pdfSpread", true)) }
+    val pdfColumns = PageLayout.spreadColumns(availableWidthDp, pdfSpread)
+    var showAppearance by remember { mutableStateOf(false) }
+    var showSearch by remember { mutableStateOf(false) }
+    var searchText by remember(book.id) { mutableStateOf("") }
+    var searchMatches by remember(book.id) { mutableIntStateOf(0) }
+    var searchCurrent by remember(book.id) { mutableIntStateOf(0) }
+    var showBookmarks by remember { mutableStateOf(false) }
+    var showToc by remember { mutableStateOf(false) }
+    var bookmarks by remember { mutableStateOf(db.bookmarks(book.id)) }
+    var webView by remember { mutableStateOf<WebView?>(null) }
+    val archive = remember(book.id) { if (book.format == "epub") runCatching { EpubArchive(File(book.filePath)) }.getOrNull() else null }
+    DisposableEffect(archive) { onDispose { archive?.close() } }
+    val pdfCount = remember(book.id) { if (book.format == "pdf") pdfPages(File(book.filePath)) else 0 }
+    val displayedPdfPage = PdfSpread.start(pdfPage, pdfCount, pdfColumns == 2)
+    val chapterWords = remember(archive) { archive?.chapterWordCounts.orEmpty() }
+
+    // Android system back should preserve the current reading location.
+    BackHandler {
+        if (focusMode) focusMode = false
+        else {
+            if (book.format == "epub") {
+                prefs.edit().putFloat("fraction_${book.id}", chapterFraction)
+                    .putInt("fraction_chapter_${book.id}", chapter).apply()
+                db.updateEpubPosition(book.id, chapter, webView?.scrollY ?: scroll)
+            } else db.updatePdfPage(book.id, pdfPage)
+            onClose()
+        }
+    }
+
+    var tts by remember { mutableStateOf<TextToSpeech?>(null) }
+    var speaking by remember { mutableStateOf(false) }
+    DisposableEffect(book.id) {
+        val engine = TextToSpeech(context) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                // Android chooses an installed voice appropriate for the system language.
+            }
+        }
+        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {}
+            override fun onDone(utteranceId: String?) {
+                if (utteranceId?.endsWith("-final") == true) {
+                    Handler(Looper.getMainLooper()).post { speaking = false }
+                }
+            }
+            override fun onError(utteranceId: String?) {
+                Handler(Looper.getMainLooper()).post { speaking = false }
+            }
+        })
+        tts = engine
+        onDispose { engine.stop(); engine.shutdown(); tts = null }
+    }
+
+    DisposableEffect(book.id) {
+        val began = android.os.SystemClock.elapsedRealtime()
+        onDispose {
+            val seconds = ((android.os.SystemClock.elapsedRealtime() - began) / 1000L).toInt()
+            db.logReadingSession(book.id, seconds)
+        }
+    }
+
+    val palette = ReadingPalettes.byId(mode)
+    val background = Color(palette.background)
+    val foreground = Color(palette.foreground)
+    val readerAccent = Color(palette.accent)
+    // Hide system bars in the distraction-free reading mode, restore upon exit.
+    val activity = context as? Activity
+    val originalBrightness = remember(activity) { activity?.window?.attributes?.screenBrightness ?: -1f }
+    LaunchedEffect(brightnessPercent, activity) {
+        activity?.window?.let { window ->
+            window.attributes = window.attributes.apply {
+                screenBrightness = if (brightnessPercent < 0f) originalBrightness
+                    else (brightnessPercent / 100f).coerceIn(0.05f, 1f)
+            }
+        }
+    }
+    DisposableEffect(activity) {
+        onDispose {
+            activity?.window?.let { window ->
+                window.attributes = window.attributes.apply { screenBrightness = originalBrightness }
+            }
+        }
+    }
+    DisposableEffect(focusMode, activity) {
+        val window = activity?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+        if (focusMode) {
+            controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller?.hide(WindowInsetsCompat.Type.systemBars())
+        } else controller?.show(WindowInsetsCompat.Type.systemBars())
+        onDispose { controller?.show(WindowInsetsCompat.Type.systemBars()) }
+    }
+
+    fun persistFraction() {
+        prefs.edit().putFloat("fraction_${book.id}", chapterFraction)
+            .putInt("fraction_chapter_${book.id}", chapter).apply()
+    }
+    fun save() {
+        if (book.format == "epub") {
+            if (pageMode) prefs.edit().putInt("page_${book.id}", pageIndex).apply()
+            persistFraction()
+            db.updateEpubPosition(book.id, chapter, if (pageMode) scroll else webView?.scrollY ?: scroll)
+        }
+        else db.updatePdfPage(book.id, pdfPage)
+    }
+    fun changeChapter(newChapter: Int, position: Int = 0, lastPage: Boolean = false) {
+        if (chapter == newChapter) return
+        tts?.stop()
+        speaking = false
+        save()
+        chapter = newChapter; restoreScroll = position; scroll = position
+        pageIndex = 0; pageCount = 1; jumpToEnd = lastPage
+        chapterFraction = if (lastPage) 1f else 0f
+        persistFraction()
+        prefs.edit().putInt("page_${book.id}", 0).apply()
+        db.updateEpubPosition(book.id, chapter, position)
+    }
+    fun turnPage(direction: Int) {
+        val epub = archive ?: return
+        if (pageMode) {
+            val target = pageIndex + direction
+            if (target in 0 until pageCount) {
+                pageIndex = target
+                chapterFraction = ReadingPosition.fraction(target, pageCount)
+                persistFraction()
+                prefs.edit().putInt("page_${book.id}", target).apply()
+                webView?.evaluateJavascript(
+                    if (turnAnimation == 0) "window.scrollTo($target * window.innerWidth, 0);"
+                    else if (turnAnimation == 1) "window.scrollTo({left:$target * window.innerWidth,top:0,behavior:'smooth'});"
+                    else "(function(){document.body.classList.remove('librarium-leaf');void document.body.offsetWidth;document.body.classList.add('librarium-leaf');window.scrollTo({left:$target * window.innerWidth,top:0,behavior:'smooth'});setTimeout(function(){document.body.classList.remove('librarium-leaf')},400)})()",
+                    null
+                )
+            } else if (direction > 0 && chapter < epub.chapters.lastIndex) {
+                changeChapter(chapter + 1)
+            } else if (direction < 0 && chapter > 0) {
+                changeChapter(chapter - 1, lastPage = true)
+            }
+        } else if (direction > 0 && chapter < epub.chapters.lastIndex) {
+            changeChapter(chapter + 1)
+        } else if (direction < 0 && chapter > 0) {
+            changeChapter(chapter - 1)
+        }
+    }
+    fun readAloud() {
+        val source = archive ?: return
+        if (speaking) { tts?.stop(); speaking = false; return }
+        try {
+            val html = String(source.readEntry(source.chapters[chapter]))
+            val plain = Html.fromHtml(html, Html.FROM_HTML_MODE_COMPACT).toString()
+            val chunks = SpeechChunks.fromText(plain,
+                (TextToSpeech.getMaxSpeechInputLength() - 128).coerceAtMost(3000))
+            if (chunks.isEmpty()) return
+            chunks.forEachIndexed { index, text ->
+                val id = "librarium-${book.id}-$index" + if (index == chunks.lastIndex) "-final" else ""
+                tts?.speak(text, if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, id)
+            }
+            speaking = true
+        } catch (_: Exception) { speaking = false }
+    }
+
+    Column(Modifier.fillMaxSize().background(background)) {
+        if (!focusMode) Row(
+            Modifier.fillMaxWidth().height(55.dp).padding(horizontal = 5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = { save(); onClose() }) { Icon(Icons.Rounded.ArrowBack, "Wróć", tint = foreground) }
+            Text(book.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                fontFamily = FontFamily.Serif, fontSize = 17.sp, color = foreground,
+                modifier = Modifier.weight(1f))
+            if (book.format == "pdf") {
+                IconButton(onClick = { showPdfJump = true }) {
+                    Icon(Icons.Rounded.FindInPage, "Przejdź do strony PDF", tint = foreground)
+                }
+                if (availableWidthDp >= 840) IconButton(onClick = {
+                    pdfSpread = !pdfSpread
+                    if (pdfSpread) pdfPage = PdfSpread.start(pdfPage, pdfCount, true)
+                    prefs.edit().putBoolean("pdfSpread", pdfSpread).apply()
+                }) {
+                    Icon(Icons.Rounded.AutoStories, "Przełącz rozkładówkę PDF", tint = foreground)
+                }
+            }
+            if (book.format == "epub") {
+                IconButton(onClick = { readAloud() }) {
+                    Icon(if (speaking) Icons.Rounded.StopCircle else Icons.Rounded.RecordVoiceOver,
+                        "Czytaj na głos", tint = foreground)
+                }
+                IconButton(onClick = {
+                    // Negative bookmark offsets encode a specific page (-1 = page 1).
+                    // Non-negative offsets preserve legacy scrolling bookmarks.
+                    val place = if (pageMode) -(pageIndex + 1) else (webView?.scrollY ?: scroll)
+                    val label = if (pageMode) "Rozdział ${chapter + 1}, strona ${pageIndex + 1}" else "Rozdział ${chapter + 1}"
+                    db.addBookmark(book.id, chapter, place, label,
+                        if (pageMode) ReadingPosition.fraction(pageIndex, pageCount) else chapterFraction)
+                    bookmarks = db.bookmarks(book.id)
+                }) { Icon(Icons.Rounded.BookmarkAdd, "Dodaj zakładkę", tint = foreground) }
+                IconButton(onClick = { showSearch = true }) {
+                    Icon(Icons.Rounded.Search, "Znajdź tekst w rozdziale", tint = foreground)
+                }
+                IconButton(onClick = { showToc = true }) {
+                    Icon(Icons.Rounded.FormatListBulleted, "Spis treści", tint = foreground)
+                }
+                IconButton(onClick = { showBookmarks = true }) {
+                    Icon(Icons.Rounded.Bookmarks, "Zakładki", tint = foreground)
+                }
+                IconButton(onClick = { showAppearance = true }) {
+                    Icon(Icons.Rounded.TextFields, "Wygląd tekstu", tint = foreground)
+                }
+            }
+            IconButton(onClick = { focusMode = true }) {
+                Icon(Icons.Rounded.Fullscreen, "Tryb skupienia", tint = foreground)
+            }
+        }
+        if (focusMode) Row(
+            Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 10.dp),
+            horizontalArrangement = Arrangement.End
+        ) {
+            TextButton(onClick = { focusMode = false }) {
+                Icon(Icons.Rounded.FullscreenExit, "Pokaż sterowanie", tint = foreground)
+                Text("Pokaż menu", fontSize = 11.sp, color = foreground)
+            }
+        }
+        if (!focusMode) HorizontalDivider(color = foreground.copy(alpha = .09f))
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            when (book.format) {
+                "epub" -> if (archive != null) {
+                    if (chapter >= archive.chapters.size) chapter = 0
+                    val chapterPath = archive.chapters[chapter]
+                    val marker = "$chapter:$fontSize:$mode:$restoreScroll:$textWidth:$innerPadding:$lineHeight:$fontChoice:$pageMode:$columnCount:$availableWidthDp"
+                    AndroidView(
+                        factory = { ctx ->
+                            WebView(ctx).apply {
+                                setBackgroundColor(AndroidColor.TRANSPARENT)
+                                // Only app-authored evaluateJavascript drives page turns. EPUB
+                                // HTML receives a restrictive CSP forbidding document scripts.
+                                settings.javaScriptEnabled = true
+                                settings.allowFileAccess = false
+                                settings.allowContentAccess = false
+                                settings.domStorageEnabled = false
+                                settings.setSupportZoom(false)
+                                settings.loadsImagesAutomatically = true
+                                settings.javaScriptCanOpenWindowsAutomatically = false
+                                settings.setSupportMultipleWindows(false)
+                                settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                // Built-in page turning for tablets with a keyboard.
+                                setOnKeyListener { _, code, event ->
+                                    if (event.action == KeyEvent.ACTION_DOWN && pageMode &&
+                                        code in listOf(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_PAGE_UP)) {
+                                        turnPage(if (code == KeyEvent.KEYCODE_DPAD_RIGHT || code == KeyEvent.KEYCODE_PAGE_DOWN) 1 else -1)
+                                        true
+                                    } else false
+                                }
+                                var downX = 0f
+                                var downY = 0f
+                                var downTime = 0L
+                                setOnTouchListener { view, event ->
+                                    when (event.actionMasked) {
+                                        MotionEvent.ACTION_DOWN -> {
+                                            downX = event.x; downY = event.y; downTime = android.os.SystemClock.uptimeMillis()
+                                        }
+                                        MotionEvent.ACTION_UP -> {
+                                            val dx = event.x - downX
+                                            val dy = event.y - downY
+                                            val elapsed = android.os.SystemClock.uptimeMillis() - downTime
+                                            // Tap edges to turn, swipe horizontally to turn. Preserve long-press
+                                            // selection and scroll gestures; never consume the WebView event.
+                                            if (pageMode && elapsed < 480 && kotlin.math.abs(dy) < 75) {
+                                                if (kotlin.math.abs(dx) > 90f) turnPage(if (dx < 0) 1 else -1)
+                                                else if (kotlin.math.abs(dx) < 22f && event.x > view.width * .87f) turnPage(1)
+                                                else if (kotlin.math.abs(dx) < 22f && event.x < view.width * .13f) turnPage(-1)
+                                            }
+                                        }
+                                    }
+                                    false
+                                }
+                                var lastSaved = 0L
+                                setOnScrollChangeListener { _, newX, newY, _, _ ->
+                                    scroll = newY
+                                    if (pageMode && width > 0 && pageCount > 1) {
+                                        val newPage = PageLayout.clampPage((newX.toFloat() / width).roundToInt(), pageCount)
+                                        if (newPage != pageIndex) {
+                                            pageIndex = newPage
+                                            chapterFraction = ReadingPosition.fraction(newPage, pageCount)
+                                            persistFraction()
+                                        }
+                                    }
+                                    val now = android.os.SystemClock.elapsedRealtime()
+                                    if (now - lastSaved >= 1200L) {
+                                        lastSaved = now
+                                        val expectedChapter = chapter
+                                        if (!pageMode) {
+                                            // WebView's scroll range is not a public, stable API.
+                                            // Use the actual DOM dimensions to store a reflow-safe fraction.
+                                            evaluateJavascript("(function(){var d=document.scrollingElement||document.documentElement;return Math.max(0,Math.min(1,window.scrollY/Math.max(1,d.scrollHeight-window.innerHeight)));})()") { result ->
+                                                if (expectedChapter == chapter) {
+                                                    chapterFraction = result.trim('\"').toFloatOrNull()?.coerceIn(0f, 1f) ?: chapterFraction
+                                                    persistFraction()
+                                                }
+                                            }
+                                        }
+                                        db.updateEpubPosition(book.id, expectedChapter, newY)
+                                    }
+                                }
+                                setFindListener { active, total, _ ->
+                                    searchCurrent = active + 1
+                                    searchMatches = total
+                                }
+                                webViewClient = object : WebViewClient() {
+                                    override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = true
+                                    override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                                        val url = request?.url ?: return null
+                                        if (url.scheme != "https" || url.host != "librarium.local")
+                                            return WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+                                        val path = URLDecoder.decode(url.encodedPath.orEmpty().removePrefix('/'), "UTF-8")
+                                        if (path.isBlank()) return null
+                                        return try {
+                                            val bytes = archive.readEntry(path)
+                                            WebResourceResponse(archive.mime(path), null, ByteArrayInputStream(bytes))
+                                        } catch (_: Exception) {
+                                            WebResourceResponse("text/plain", "UTF-8", 404, "Not found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+                                        }
+                                    }
+                                    override fun onPageFinished(view: WebView?, url: String?) {
+                                        if (pageMode) {
+                                            view?.postDelayed({
+                                                view.evaluateJavascript("(function(){return Math.max(1, Math.ceil(document.documentElement.scrollWidth / window.innerWidth));})()") { result ->
+                                                    pageCount = result.trim('"').toIntOrNull()?.coerceIn(1, 100000) ?: 1
+                                                    pageIndex = if (jumpToEnd) pageCount - 1
+                                                        else ReadingPosition.page(chapterFraction, pageCount)
+                                                    chapterFraction = ReadingPosition.fraction(pageIndex, pageCount)
+                                                    persistFraction()
+                                                    jumpToEnd = false
+                                                    view.evaluateJavascript("window.scrollTo($pageIndex * window.innerWidth, 0);", null)
+                                                    prefs.edit().putInt("page_${book.id}", pageIndex).apply()
+                                                }
+                                            }, 200)
+                                        } else view?.postDelayed({
+                                            // Restore by chapter fraction after resizing/reflow. Legacy books
+                                            // with only a pixel offset still open at their saved offset.
+                                            if (chapterFraction > 0f || restoreScroll == 0) {
+                                                val fraction = chapterFraction.coerceIn(0f, 1f)
+                                                view.evaluateJavascript("(function(){var d=document.scrollingElement||document.documentElement;window.scrollTo(0,Math.round($fraction*Math.max(0,d.scrollHeight-window.innerHeight)));})()", null)
+                                            } else view.scrollTo(0, restoreScroll)
+                                        }, 180)
+                                    }
+                                }
+                            }.also { webView = it }
+                        },
+                        update = { view ->
+                            if (view.tag != marker) {
+                                view.tag = marker
+                                val content = archive.html(
+                                    chapter, fontSize.toInt(), mode == 1, mode == 2,
+                                    textWidth.toInt(), innerPadding.toInt(), lineHeight, fontChoice,
+                                    pageMode, columnCount, mode
+                                )
+                                view.loadDataWithBaseURL(
+                                    "https://librarium.local/${chapterPath}", content,
+                                    "text/html", "UTF-8", null
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Text("Nie udało się otworzyć EPUB. Plik może być uszkodzony lub zabezpieczony DRM.",
+                        modifier = Modifier.padding(25.dp), color = foreground)
+                }
+                "pdf" -> if (pdfCount > 0) {
+                    if (pdfColumns == 2) {
+                        // In landscape the cover is a single right-hand page.
+                        // Later pairs read as physical left/right facing pages.
+                        val (left, right) = PdfSpread.pages(pdfPage, pdfCount, true)
+                        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                                if (left != null) PdfCanvas(book, left, background, 1350)
+                            }
+                            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                                if (right != null) PdfCanvas(book, right, background, 1350)
+                            }
+                        }
+                    } else PdfCanvas(book, pdfPage, background, 2000)
+                } else Text("PDF jest uszkodzony lub zabezpieczony.", modifier = Modifier.padding(24.dp), color = foreground)
+            }
+        }
+        HorizontalDivider(color = foreground.copy(alpha = .09f))
+        if (!focusMode && book.format == "epub" && archive != null) {
+            Row(
+                Modifier.fillMaxWidth().height(61.dp).padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = { turnPage(-1) }, enabled = chapter > 0 || (pageMode && pageIndex > 0)) {
+                    Icon(Icons.Rounded.ChevronLeft, null, tint = readerAccent)
+                    Text(if (pageMode) "Strona" else "Poprzedni", color = readerAccent, fontSize = 12.sp)
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(if (pageMode) "${pageIndex + 1} / $pageCount · ${(ReadingPosition.bookProgress(chapter, archive.chapters.size, chapterFraction) * 100).roundToInt()}%" else "${chapter + 1} / ${archive.chapters.size}",
+                        color = foreground.copy(alpha = .65f), fontSize = 12.sp)
+                    val minutes = ReadingTime.remainingMinutes(chapterWords, chapter, chapterFraction)
+                    if (minutes > 0) Text("~${minutes} min do końca", color = foreground.copy(alpha = .5f), fontSize = 10.sp)
+                }
+                TextButton(onClick = {
+                    turnPage(1)
+                }, enabled = chapter < archive.chapters.lastIndex || (pageMode && pageIndex < pageCount - 1)) {
+                    Text(if (pageMode) "Strona" else "Następny", color = readerAccent, fontSize = 12.sp)
+                    Icon(Icons.Rounded.ChevronRight, null, tint = readerAccent)
+                }
+            }
+        }
+        if (!focusMode && book.format == "pdf") {
+            val count = pdfCount
+            Row(
+                Modifier.fillMaxWidth().height(61.dp).padding(horizontal = 15.dp),
+                horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = { pdfPage = PdfSpread.previous(pdfPage, pdfCount, pdfColumns == 2); db.updatePdfPage(book.id, pdfPage) }, enabled = displayedPdfPage > 0) {
+                    Icon(Icons.Rounded.ChevronLeft, null); Text("Poprzednia")
+                }
+                TextButton(onClick = { showPdfJump = true }) {
+                    Text(if (pdfColumns == 2 && displayedPdfPage == 0) "Okładka · 1 / $count"
+                        else if (pdfColumns == 2 && displayedPdfPage + 1 < count)
+                        "${displayedPdfPage + 1}–${displayedPdfPage + 2} / $count"
+                        else "${displayedPdfPage + 1} / $count",
+                        color = foreground, fontSize = 12.sp)
+                }
+                TextButton(onClick = { pdfPage = PdfSpread.next(pdfPage, pdfCount, pdfColumns == 2); db.updatePdfPage(book.id, pdfPage) }, enabled = PdfSpread.next(pdfPage, count, pdfColumns == 2) > displayedPdfPage) {
+                    Text("Następna"); Icon(Icons.Rounded.ChevronRight, null)
+                }
+            }
+        }
+    }
+
+    if (showPdfJump && pdfCount > 0) {
+        var selectedPage by remember(showPdfJump) { mutableFloatStateOf((pdfPage + 1).toFloat()) }
+        AlertDialog(onDismissRequest = { showPdfJump = false },
+            title = { Text("Przejdź do strony") },
+            text = {
+                Column {
+                    Text("Strona ${selectedPage.roundToInt()} z $pdfCount")
+                    if (pdfCount > 1) Slider(value = selectedPage, onValueChange = { selectedPage = it },
+                        valueRange = 1f..pdfCount.toFloat())
+                    Text("Dotknij numeru strony w pasku czytnika, aby ponownie otworzyć ten suwak.", fontSize = 11.sp)
+                }
+            },
+            confirmButton = { TextButton(onClick = {
+                val destination = (selectedPage.roundToInt() - 1).coerceIn(0, pdfCount - 1)
+                pdfPage = PdfSpread.start(destination, pdfCount, pdfColumns == 2)
+                db.updatePdfPage(book.id, pdfPage)
+                showPdfJump = false
+            }) { Text("Przejdź") } },
+            dismissButton = { TextButton(onClick = { showPdfJump = false }) { Text("Anuluj") } }
+        )
+    }
+    if (showAppearance) AlertDialog(
+        onDismissRequest = { showAppearance = false },
+        title = {
+            Column {
+                Text("Twoja idealna strona", fontFamily = FontFamily.Serif,
+                    fontSize = 25.sp, color = MaterialTheme.colorScheme.onSurface)
+                Text("TYPOGRAFIA I UKŁAD", fontSize = 10.sp, color = Gold, letterSpacing = 1.5.sp)
+            }
+        },
+        text = {
+            Column(Modifier.heightIn(max = 540.dp).verticalScroll(rememberScrollState())) {
+                Text("Szybkie profile czytania", fontWeight = FontWeight.SemiBold)
+                Text("Dopasowane do 13-calowego tabletu; zmiany zapisują się osobno dla książki.",
+                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                ReadingPresets.presets.chunked(2).forEach { pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        pair.forEach { preset ->
+                            OutlinedButton(
+                                onClick = {
+                                    fontSize = preset.fontPercent.toFloat()
+                                    textWidth = preset.textWidthDp.toFloat()
+                                    innerPadding = preset.marginDp.toFloat()
+                                    lineHeight = preset.lineHeightPercent / 100f
+                                    mode = preset.theme
+                                    fontChoice = preset.fontFamily
+                                    storeInt("font", preset.fontPercent)
+                                    storeInt("textWidth", preset.textWidthDp)
+                                    storeInt("innerPadding", preset.marginDp)
+                                    storeInt("lineHeight", preset.lineHeightPercent)
+                                    storeInt("mode", preset.theme)
+                                    storeInt("fontChoice", preset.fontFamily)
+                                }, modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                            ) { Text(preset.title, fontSize = 10.sp, maxLines = 2) }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text("Tryb czytania", fontWeight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = pageMode, onClick = {
+                        pageMode = true
+                        prefs.edit().putBoolean("pageMode", true).apply()
+                    }, label = { Text("Strony") })
+                    FilterChip(selected = !pageMode, onClick = {
+                        pageMode = false; prefs.edit().putBoolean("pageMode", false).apply()
+                    }, label = { Text("Przewijanie") })
+                }
+                if (pageMode) {
+                    Text("Rozkładówka na tablecie", fontSize = 13.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(selected = requestedSpread, onClick = {
+                            requestedSpread = true
+                            prefs.edit().putBoolean("twoPages", true).apply()
+                        }, label = { Text("Dwie strony") })
+                        FilterChip(selected = !requestedSpread, onClick = {
+                            requestedSpread = false
+                            prefs.edit().putBoolean("twoPages", false).apply()
+                        }, label = { Text("Jedna strona") })
+                    }
+                    if (availableWidthDp < 840) Text("W obecnym oknie widoczna będzie jedna strona.", fontSize = 11.sp)
+                }
+                Spacer(Modifier.height(12.dp))
+                Text("Rozmiar czcionki: ${fontSize.roundToInt()}%")
+                Slider(value = fontSize, onValueChange = {
+                    restoreScroll = webView?.scrollY ?: scroll
+                    fontSize = it
+                    storeInt("font", fontSize.toInt())
+                }, valueRange = 80f..180f)
+                Spacer(Modifier.height(12.dp))
+                Text("Szerokość tekstu: ${textWidth.roundToInt()} dp", fontSize = 13.sp)
+                Slider(value = textWidth, onValueChange = {
+                    restoreScroll = webView?.scrollY ?: scroll
+                    textWidth = it
+                    storeInt("textWidth", it.toInt())
+                }, valueRange = 480f..1000f)
+                Text("Marginesy wewnętrzne: ${innerPadding.roundToInt()} dp", fontSize = 13.sp)
+                Slider(value = innerPadding, onValueChange = {
+                    restoreScroll = webView?.scrollY ?: scroll
+                    innerPadding = it
+                    storeInt("innerPadding", it.toInt())
+                }, valueRange = 12f..64f)
+                Text("Interlinia: ${(lineHeight * 100).roundToInt()}%", fontSize = 13.sp)
+                Slider(value = lineHeight, onValueChange = {
+                    restoreScroll = webView?.scrollY ?: scroll
+                    lineHeight = it
+                    storeInt("lineHeight", (it * 100).roundToInt())
+                }, valueRange = 1.3f..2.1f)
+                Spacer(Modifier.height(8.dp))
+                Text("Krój czcionki", fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf("Georgia", "Serif", "Sans").forEachIndexed { index, label ->
+                        FilterChip(selected = fontChoice == index, onClick = {
+                            restoreScroll = webView?.scrollY ?: scroll
+                            fontChoice = index
+                            storeInt("fontChoice", index)
+                        }, label = { Text(label, fontSize = 11.sp) })
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text("Jasność ekranu tabletu", fontWeight = FontWeight.SemiBold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Własna jasność w czytniku", fontSize = 12.sp,
+                        modifier = Modifier.weight(1f))
+                    Switch(checked = brightnessPercent >= 0f, onCheckedChange = { enabled ->
+                        brightnessPercent = if (enabled) 45f else -1f
+                        storeInt("brightness", brightnessPercent.toInt())
+                    })
+                }
+                if (brightnessPercent >= 0f) {
+                    Text("${brightnessPercent.roundToInt()}%", fontSize = 11.sp)
+                    Slider(value = brightnessPercent.coerceIn(5f, 100f),
+                        onValueChange = { brightnessPercent = it; storeInt("brightness", it.roundToInt()) },
+                        valueRange = 5f..100f)
+                } else Text("Jasność sterowana przez system Android", fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(12.dp))
+                Text("Kolor papieru i tekstu")
+                ReadingPalettes.choices.chunked(3).forEachIndexed { rowIndex, choices ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                        choices.forEachIndexed { column, p ->
+                            val index = rowIndex * 3 + column
+                            FilterChip(
+                                selected = mode == index,
+                                onClick = { mode = index; storeInt("mode", mode) },
+                                label = { Text(p.name, fontSize = 10.sp) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+                Text("Kontrast tekstu automatycznie dopasowany do wybranego tła.",
+                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(10.dp))
+                Text("Animacja przewracania stron", fontWeight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf("Bez animacji", "Przesuwanie", "Kartka").forEachIndexed { index, label ->
+                        FilterChip(selected = turnAnimation == index,
+                            onClick = { turnAnimation = index; storeInt("turnAnimation", index) },
+                            label = { Text(label, fontSize = 10.sp) })
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { showAppearance = false }) { Text("Gotowe") } }
+    )
+    if (showSearch && archive != null) {
+        val hits by produceState(initialValue = emptyList<EpubSearchHit>(), searchText, archive) {
+            value = if (searchText.trim().length < 2) emptyList()
+                else withContext(Dispatchers.IO) { archive.searchText(searchText) }
+        }
+        AlertDialog(
+            onDismissRequest = { showSearch = false; webView?.clearMatches() },
+            title = { Text("Szukaj w całej książce") },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = searchText,
+                        onValueChange = { searchText = it; webView?.findAllAsync(it) },
+                        label = { Text("Słowo lub fragment") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("${hits.size} wyników (maks. 60)", fontSize = 11.sp,
+                        modifier = Modifier.padding(top = 8.dp, bottom = 6.dp))
+                    Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                        hits.forEach { hit ->
+                            TextButton(onClick = {
+                                if (hit.chapterIndex != chapter) changeChapter(hit.chapterIndex)
+                                chapterFraction = hit.approximateFraction.coerceIn(0f, 1f)
+                                persistFraction()
+                                if (pageMode) {
+                                    pageIndex = ReadingPosition.page(chapterFraction, pageCount)
+                                    webView?.evaluateJavascript("window.scrollTo($pageIndex * window.innerWidth,0)", null)
+                                } else {
+                                    val fraction = chapterFraction
+                                    webView?.evaluateJavascript("(function(){var d=document.scrollingElement||document.documentElement;window.scrollTo(0,Math.round($fraction*Math.max(0,d.scrollHeight-window.innerHeight)));})()", null)
+                                }
+                                showSearch = false
+                                // WebView provides visual highlighting after the target chapter loads.
+                                webView?.postDelayed({ webView?.findAllAsync(searchText) }, 350)
+                            }, modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.fillMaxWidth()) {
+                                    Text("Rozdział ${hit.chapterIndex + 1}", fontSize = 11.sp, color = Gold)
+                                    Text(hit.excerpt, fontSize = 12.sp, lineHeight = 17.sp)
+                                }
+                            }
+                            HorizontalDivider()
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showSearch = false; webView?.clearMatches() }) { Text("Zamknij") } }
+        )
+    }
+    if (showToc && archive != null) AlertDialog(
+        onDismissRequest = { showToc = false },
+        title = { Text("Spis treści") },
+        text = {
+            Column(Modifier.heightIn(max = 490.dp).verticalScroll(rememberScrollState())) {
+                archive.tableOfContents().forEach { entry ->
+                    TextButton(onClick = {
+                        if (entry.chapterIndex != chapter) changeChapter(entry.chapterIndex)
+                        else {
+                            pageIndex = 0; restoreScroll = 0
+                            webView?.evaluateJavascript("window.scrollTo(0,0)", null)
+                        }
+                        showToc = false
+                    }, modifier = Modifier.fillMaxWidth()) {
+                        Text(entry.title, modifier = Modifier.fillMaxWidth(), color = if (entry.chapterIndex == chapter) Gold else MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { showToc = false }) { Text("Zamknij") } }
+    )
+    if (showBookmarks) AlertDialog(
+        onDismissRequest = { showBookmarks = false },
+        title = { Text("Zakładki") },
+        text = {
+            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                if (bookmarks.isEmpty()) Text("Nie masz jeszcze zakładek")
+                bookmarks.forEach { b ->
+                    TextButton(onClick = {
+                        if (b.scrollY < 0) {
+                            if (!pageMode) {
+                                pageMode = true
+                                prefs.edit().putBoolean("pageMode", true).apply()
+                            }
+                            if (chapter != b.chapter) changeChapter(b.chapter)
+                            chapterFraction = b.fraction ?: ReadingPosition.fraction(-(b.scrollY + 1), pageCount)
+                            pageIndex = ReadingPosition.page(chapterFraction, pageCount)
+                            persistFraction()
+                            prefs.edit().putInt("page_${book.id}", pageIndex).apply()
+                            webView?.evaluateJavascript("window.scrollTo($pageIndex * window.innerWidth, 0);", null)
+                        } else {
+                            // Scrolling bookmarks can also remember a relative position,
+                            // which survives font changes and rotation.
+                            if (chapter != b.chapter) changeChapter(b.chapter, b.scrollY)
+                            if (b.fraction != null) {
+                                chapterFraction = b.fraction.coerceIn(0f, 1f)
+                                persistFraction()
+                                if (chapter == b.chapter && !pageMode) {
+                                    val value = chapterFraction
+                                    webView?.evaluateJavascript("(function(){var d=document.scrollingElement||document.documentElement;window.scrollTo(0,Math.round($value*Math.max(0,d.scrollHeight-window.innerHeight)));})()", null)
+                                }
+                            } else if (chapter == b.chapter) {
+                                restoreScroll = b.scrollY
+                                webView?.scrollTo(0, b.scrollY)
+                            }
+                        }
+                        showBookmarks = false
+                    }) { Text(b.label + if (b.scrollY >= 0) " • pozycja ${b.scrollY}" else "") }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { showBookmarks = false }) { Text("Zamknij") } }
+    )
+}
+
+private fun pdfPages(file: File): Int = runCatching {
+    ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
+        PdfRenderer(descriptor).use { it.pageCount }
+    }
+}.getOrDefault(0)
+
+@Composable
+private fun PdfCanvas(book: LocalBook, page: Int, background: Color, renderWidth: Int) {
+    val bitmap by produceState<Bitmap?>(initialValue = null, book.id, page, renderWidth) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                ParcelFileDescriptor.open(File(book.filePath), ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
+                    PdfRenderer(descriptor).use { renderer ->
+                        if (page !in 0 until renderer.pageCount) null
+                        else renderer.openPage(page).use { p ->
+                            val factor = (renderWidth.toFloat() / p.width).coerceAtMost(3.5f)
+                            val width = (p.width * factor).toInt().coerceAtLeast(1)
+                            val height = (p.height * factor).toInt().coerceAtLeast(1)
+                            val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                            Canvas(bmp).drawColor(AndroidColor.WHITE)
+                            p.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            bmp
+                        }
+                    }
+                }
+            }.getOrNull()
+        }
+    }
+    var scale by remember(page) { mutableFloatStateOf(1f) }
+    var offset by remember(page) { mutableStateOf(Offset.Zero) }
+    Box(Modifier.fillMaxSize().background(background), contentAlignment = Alignment.Center) {
+        val rendered = bitmap
+        if (rendered == null) CircularProgressIndicator()
+        else Image(
+            bitmap = rendered.asImageBitmap(), contentDescription = "Strona ${page + 1}",
+            modifier = Modifier.fillMaxSize().pointerInput(page) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    scale = (scale * zoom).coerceIn(1f, 4f)
+                    val maxX = size.width * (scale - 1f) / 2f
+                    val maxY = size.height * (scale - 1f) / 2f
+                    offset = if (scale > 1f) Offset(
+                        (offset.x + pan.x).coerceIn(-maxX, maxX),
+                        (offset.y + pan.y).coerceIn(-maxY, maxY)
+                    ) else Offset.Zero
+                }
+            }.graphicsLayer(scaleX = scale, scaleY = scale,
+                translationX = offset.x, translationY = offset.y),
+            contentScale = ContentScale.Fit
+        )
+    }
+}

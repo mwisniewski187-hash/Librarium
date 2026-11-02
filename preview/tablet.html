@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Librarium Tablet — czytnik 13 cali</title>
+<style>
+:root { font-family:system-ui,-apple-system,Segoe UI,sans-serif; color:#e8eee8; background:#182421; }
+*{box-sizing:border-box}button,input,select{font:inherit}button{cursor:pointer}button:focus-visible,input:focus-visible{outline:2px solid #d8bd88;outline-offset:2px}
+body{margin:0;background:radial-gradient(ellipse at 50% 0%,#32493c 0,#182421 60%);min-height:100vh}
+button{border:0}button:disabled{opacity:.32;cursor:not-allowed}
+main{max-width:1450px;margin:auto;padding:25px 24px 42px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:23px;flex-wrap:wrap}
+.brand{letter-spacing:3px;font-weight:750;font-size:14px}.brand strong{font:38px Georgia,serif;color:#d1b783;vertical-align:-7px;margin-right:7px}.description{font-size:13px;color:#a5b7ad;margin-top:5px;line-height:1.4}
+.top-actions{display:flex;gap:7px;flex-wrap:wrap}.tabbtn{padding:10px 14px;border:1px solid #5a7166;background:#243a31;color:#dce9e0;border-radius:12px;font-size:12px}.tabbtn.active{background:#cbb183;border-color:#cbb183;color:#172921;font-weight:800}
+.frame{display:grid;grid-template-columns:250px minmax(0,1fr);gap:20px;align-items:start}
+.sidebar{border:1px solid #405648;background:#23352e;border-radius:22px;padding:22px 18px;min-height:400px}.side-caption{letter-spacing:1.9px;color:#ceb689;font-size:10px;font-weight:800;margin:15px 0 11px}.side-caption:first-child{margin-top:2px}
+label{display:block;font-size:11px;color:#b0c1b8;margin:12px 0 7px}.setting{display:flex;justify-content:space-between;align-items:center;gap:8px}.setting strong{font-size:12px}.setting output{font-size:11px;color:#d4bc8a}
+.slider{width:100%;accent-color:#dfbe83;margin:8px 0 12px}.toggle-row{display:flex;flex-wrap:wrap;gap:5px;margin:10px 0 18px}
+.toggle{color:#b7c9bc;background:#34483d;padding:9px 10px;font-size:11px;border-radius:8px}.toggle.active{background:#e2ccaa;color:#17231c;font-weight:800}
+.notice{font-size:11px;line-height:1.7;color:#a3b4aa;border-top:1px solid #405648;padding-top:15px;margin-top:18px}
+.tablet-shell{background:#151d1b;border-radius:29px;padding:13px;box-shadow:0 28px 80px #0007;border:2px solid #405046;position:relative;min-width:0}
+.hardware{position:absolute;top:50%;left:3px;width:4px;height:35px;border-radius:5px;background:#71897b;transform:translateY(-50%)}
+.tablet{--paper:#f5f0e5;--ink:#38352e;--muted:#807c72;--page:#fcf9f1;--line:#ded7c7;--accent:#997746;--reader-font:18px;--leading:1.75;--pad:36px;--textwidth:490px;--brightness:1;background:var(--paper);color:var(--ink);border-radius:18px;overflow:hidden;position:relative;height:660px;display:flex;flex-direction:column;filter:brightness(var(--brightness))}
+.tablet.snow{--paper:#f7f7f4;--ink:#232923;--muted:#7f8781;--page:#fff;--line:#e6ebe5;--accent:#78917d}
+.tablet.sepia{--paper:#f1e7d4;--ink:#493a28;--muted:#8c7a60;--page:#f8f0df;--line:#dfcfaf;--accent:#ad8357}
+.tablet.night{--paper:#131c1a;--ink:#d7dad1;--muted:#9ca8a0;--page:#1e2925;--line:#34443d;--accent:#d3b884}
+.t-head{height:54px;display:flex;align-items:center;justify-content:space-between;padding:0 27px;flex:none;border-bottom:1px solid var(--line);color:var(--muted);font-size:11px}
+.t-head .t-book{font-family:Georgia,serif;font-size:16px;color:var(--ink)}.t-head .time{display:flex;gap:17px}.t-head button{background:transparent;color:var(--ink);font-size:12px}
+.reading-area{flex:1;min-height:0;display:flex;align-items:stretch;padding:20px 25px;gap:0;background:var(--paper);overflow:hidden}
+.page{min-width:0;flex:1;background:var(--page);padding:var(--pad);overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent;display:flex;flex-direction:column;box-shadow:0 2px 8px #00000005}
+.page:first-child{border-radius:7px 0 0 7px}.page:last-child{border-radius:0 7px 7px 0}
+.page:only-child{max-width:760px;margin:auto;border-radius:8px;width:100%}
+.page-gutter{flex:none;width:15px;background:linear-gradient(90deg,#00000006,transparent 55%,#00000009);border-left:1px solid var(--line);border-right:1px solid var(--line)}
+.page-body{max-width:var(--textwidth);margin:0 auto;width:100%;font:var(--reader-font)/var(--leading) Georgia,'Times New Roman',serif;min-height:0}
+.page-body.sans{font-family:Arial,sans-serif}.page-body.system{font-family:Cambria,Georgia,serif}
+.page-body h2{font:500 1.6em/1.2 Georgia,serif;margin:3px 0 29px}.page-body p{margin:0 0 1em;text-align:justify;hyphens:auto;overflow-wrap:break-word}
+.page-number{margin-top:auto;text-align:center;font-size:10px;color:var(--muted);padding-top:15px}
+.t-foot{height:56px;display:flex;align-items:center;gap:15px;padding:0 25px;flex:none;border-top:1px solid var(--line);color:var(--muted);font-size:11px}
+.t-foot button{background:transparent;color:var(--ink);font-size:18px;padding:8px}.progress{height:4px;background:var(--line);border-radius:10px;flex:1;overflow:hidden}.progress i{height:100%;display:block;background:var(--accent);border-radius:10px}
+.tablet.focus .t-head,.tablet.focus .t-foot{display:none}.tablet.focus .reading-area{padding:10px}.focus-exit{display:none;position:absolute;right:19px;top:17px;z-index:2;background:var(--page);color:var(--ink);padding:9px 12px;border-radius:8px;box-shadow:0 1px 8px #0002;font-size:12px}.tablet.focus .focus-exit{display:block}
+.t-portrait{max-width:665px;margin:auto}.t-portrait .tablet{height:760px}.t-portrait .reading-area{padding:22px 30px}
+.t-portrait .page{max-width:100%!important}
+.below{margin-top:14px;display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;font-size:12px;color:#aabfb1;line-height:1.5}
+.below b{color:#d6bd8c}
+@media(max-width:1080px){main{padding:15px}.frame{grid-template-columns:1fr}.sidebar{display:grid;grid-template-columns:repeat(3,1fr);gap:4px 17px;min-height:0}.sidebar .notice{grid-column:1 / -1}.side-caption{grid-column:1 / -1}.tablet{height:620px}}
+@media(max-width:740px){.sidebar{display:block}.tablet-shell{padding:5px;border-radius:14px}.tablet{height:620px;border-radius:9px}.reading-area{padding:8px;gap:0}.page{padding:21px!important}.page-gutter{width:5px}.t-head,.t-foot{padding:0 13px}.t-head .t-book{font-size:12px}.tablet:not(.t-portrait) .page-body{font-size:min(var(--reader-font),16px)}.page-body p{text-align:left}.top{display:block}.top-actions{margin-top:12px}}
+</style>
+</head>
+<body><main>
+  <header class="top">
+    <div><div class="brand"><strong>L</strong>LIBRARIUM <span style="color:#b9a17a;font-size:11px;letter-spacing:1px">TABLET EDITION</span></div><div class="description">Prototyp trybu czytania na tablecie 13-calowym. Zmień ustawienia i sprawdź, jak wygląda rozkład stron.</div></div>
+    <div class="top-actions"><button class="tabbtn active" id="landscape">▣ Poziomo</button><button class="tabbtn" id="portrait">▯ Pionowo</button><button class="tabbtn" id="focus">◻ Bez rozpraszaczy</button></div>
+  </header>
+  <div class="frame">
+  <aside class="sidebar">
+    <div class="side-caption">UKŁAD STRONY</div>
+    <label>Stronicowanie na dużym ekranie</label><div class="toggle-row"><button class="toggle active" data-layout="auto">Automatycznie</button><button class="toggle" data-layout="one">1 strona</button><button class="toggle" data-layout="two">2 strony</button></div>
+    <div class="setting"><strong>Wielkość pisma</strong><output id="fontVal">18 px</output></div><input class="slider" id="font" aria-label="Wielkość pisma" type="range" min="13" max="26" value="18">
+    <div class="setting"><strong>Interlinia</strong><output id="leadingVal">175%</output></div><input class="slider" id="leading" aria-label="Interlinia" type="range" min="130" max="220" value="175" step="5">
+    <div class="setting"><strong>Marginesy</strong><output id="marginVal">36 px</output></div><input class="slider" id="margin" aria-label="Marginesy" type="range" min="14" max="70" value="36">
+    <div class="setting"><strong>Jasność symulowana</strong><output id="brightVal">100%</output></div><input class="slider" id="brightness" aria-label="Jasność" type="range" min="65" max="110" value="100">
+    <label>Font</label><div class="toggle-row"><button class="toggle active" data-font="serif">Georgia</button><button class="toggle" data-font="system">Cambria</button><button class="toggle" data-font="sans">Bezszeryfowa</button></div>
+    <div class="side-caption">PAPIER</div><div class="toggle-row"><button class="toggle" data-theme="snow">Biały</button><button class="toggle active" data-theme="sepia">Sepia</button><button class="toggle" data-theme="night">Nocny</button></div>
+    <div class="notice">Przyciski i klawisze ← → zmieniają strony. To demonstracja webowa z przykładowym tekstem — nie otwiera rzeczywistych EPUB i nie jest jeszcze natywnym, dwustronicowym silnikiem Android.</div>
+  </aside>
+  <section>
+    <div class="tablet-shell" id="shell"><div class="hardware"></div>
+      <div class="tablet sepia" id="tablet">
+        <button class="focus-exit" id="exitfocus">Pokaż sterowanie</button>
+        <div class="t-head"><div><span style="font-size:15px;color:var(--accent);margin-right:8px">✦</span> LIBRARIUM</div><div class="t-book">Witaj w Librarium</div><div class="time"><span id="clock">21:37</span><span>Wi-Fi ◕ 86%</span><button id="headfocus">⛶</button></div></div>
+        <div class="reading-area" id="pages"></div>
+        <div class="t-foot"><button id="prev" aria-label="Poprzednia strona">‹</button><span id="pageNum">2 / 24</span><div class="progress"><i id="bar" style="width:8%"></i></div><span id="remain">Pozostało 18 min</span><button id="next" aria-label="Następna strona">›</button></div>
+      </div>
+    </div>
+    <div class="below"><span><b>Tryb książkowy:</b> dwie strony w poziomie, jedna w pionie</span><span><b>Plan Android:</b> automatyczne rozpoznawanie dostępnej szerokości, nie samej przekątnej ekranu</span></div>
+  </section>
+  </div>
+</main>
+<script>
+(()=>{
+ const $=x=>document.querySelector(x), $$=x=>[...document.querySelectorAll(x)];
+ const state={orientation:'landscape',layout:'auto',font:18,leading:175,margin:36,brightness:100,fontFamily:'serif',theme:'sepia',index:0,focus:false};
+ const texts=[
+ 'Czytanie na dużym ekranie może być tak samo komfortowe jak na klasycznym czytniku. Najważniejsze jest to, by wzrok nie musiał pokonywać zbyt długich wierszy. Dlatego w trybie poziomym Librarium rozkłada tekst na dwie spokojne, wąskie strony.',
+ 'Nie potrzeba do tego efektownych animacji ani skomplikowanych ozdobników. Dobre marginesy, odpowiednia interlinia i przewidywalny rytm przewracania stron sprawiają, że uwaga skupia się na treści, a nie na interfejsie.',
+ 'Na tablecie o przekątnej trzynastu cali rozmiar liter powinien pozostawać niezależny od wielkości okna. Gdy obracasz urządzenie, układ przechodzi z dwóch stron do jednej, ale zachowuje wybraną wielkość czcionki, zakładki i miejsce lektury.',
+ 'Przy dłuższym czytaniu szczególnie ważna jest możliwość wyłączenia widocznych przycisków. Jeden dotyk przywraca narzędzia, lecz podczas lektury nic nie odwraca uwagi od książki. Tryb nocny można włączyć osobno dla każdej pozycji.',
+ 'Warto również zadbać o obsługę fizycznych przycisków, klawiatury i rysika. Czytelnik sam wybiera, jak przejść na kolejną stronę: dotknięciem krawędzi, przesunięciem palca lub naciśnięciem strzałki. Mechanika jest prosta i nie wymaga nauki.',
+ 'Książki, które zawierają przypisy, powinny otwierać je w małym okienku zamiast przenosić czytelnika na koniec rozdziału. Podobnie słownik i tłumaczenie najlepiej pokazywać bez zasłaniania całego ekranu.',
+ 'W przyszłości aplikacja może zapamiętywać ulubiony wygląd papieru dla danego gatunku. Inny profil sprawdzi się przy klasycznej powieści, a inny przy podręczniku prawniczym, który wymaga podkreśleń i notatek na szerokim marginesie.',
+ 'Pozostaje jeszcze kwestia odpoczynku oczu. Ekran LCD lub OLED nie staje się ekranem E Ink po zmianie koloru tła. Można jednak ograniczyć jasność, dobrać stonowaną paletę i unikać jaskrawych elementów — bez obiecywania właściwości fizycznego czytnika.',
+ 'Najbardziej przydatna funkcja jest często najmniej widoczna: aplikacja ma pamiętać dokładne miejsce lektury. Po ponownym otwarciu książki użytkownik powinien trafić na to samo zdanie, bez szukania ostatniego rozdziału.',
+ 'Dobrze zaprojektowany czytnik pomaga też utrzymać porządek. Widok książek przeczytanych, rozpoczętych i nowych nie powinien przeszkadzać w samym czytaniu; pozostaje dostępny dopiero wtedy, gdy czytelnik go potrzebuje.',
+ 'Ten prototyp przedstawia główną zasadę Librarium Tablet Edition: najważniejsze jest nie to, ile opcji mieści się na ekranie, ale ile spokoju daje każda przeczytana strona.',
+ 'To przykładowa treść wygenerowana wyłącznie na potrzeby podglądu. W natywnej aplikacji właściwy silnik EPUB musi obsłużyć realny podział tekstu na strony, przypisy, rozdziały, obrazy i zapisywanie dokładnej pozycji.'
+ ];
+ const count=24;
+ const source=Array.from({length:count},(_,i)=>({title:i===0?'Rozdział I. Dobra lektura':null,text:[texts[i%texts.length],texts[(i+1)%texts.length],texts[(i+2)%texts.length]]}));
+ const setGroup=(sel,value)=>$$(sel).forEach(b=>b.classList.toggle('active',b.dataset.layout===value||b.dataset.font===value||b.dataset.theme===value));
+ function isDouble(){return state.orientation==='landscape' && (state.layout==='two'||state.layout==='auto')}
+ function render(){
+  const dbl=isDouble(), limit=dbl?2:1; if(dbl && state.index>count-2)state.index=count-2;
+  $('#shell').classList.toggle('t-portrait',state.orientation==='portrait');
+  $('#tablet').className='tablet '+state.theme+(state.focus?' focus':'');
+  $('#tablet').style.setProperty('--reader-font',state.font+'px');
+  $('#tablet').style.setProperty('--leading',(state.leading/100).toFixed(2));
+  $('#tablet').style.setProperty('--pad',state.margin+'px');
+  $('#tablet').style.setProperty('--brightness',state.brightness/100);
+  $('#pages').innerHTML=Array.from({length:limit},(_,n)=>{const i=state.index+n;const data=source[i];return `<article class="page"><div class="page-body ${state.fontFamily}">${data.title?`<h2>${data.title}</h2>`:''}${data.text.map(p=>`<p>${p}</p>`).join('')}</div><div class="page-number">${i+1}</div></article>`}).join(dbl?'<div class="page-gutter" aria-hidden="true"></div>':'');
+  $('#pageNum').textContent=`${state.index+1}${dbl?'–'+(state.index+2):''} / ${count}`;
+  $('#bar').style.width=`${((state.index+limit)/count*100).toFixed(1)}%`;
+  $('#remain').textContent=`Pozostało ${Math.max(0,Math.round((count-state.index-limit)*.8))} min`;
+  $('#prev').disabled=state.index===0;$('#next').disabled=state.index>=count-limit;
+  $('#landscape').classList.toggle('active',state.orientation==='landscape');$('#portrait').classList.toggle('active',state.orientation==='portrait');
+  $('#focus').classList.toggle('active',state.focus);$('#focus').textContent=state.focus?'☐ Pokaż menu':'◻ Bez rozpraszaczy';
+ }
+ function turn(delta){const step=isDouble()?2:1;state.index=Math.min(Math.max(0,state.index+step*delta),count-step);render()}
+ $('#prev').onclick=()=>turn(-1);$('#next').onclick=()=>turn(1);
+ $('#landscape').onclick=()=>{state.orientation='landscape';render()};$('#portrait').onclick=()=>{state.orientation='portrait';render()};
+ const changeFocus=()=>{state.focus=!state.focus;render()};$('#focus').onclick=changeFocus;$('#headfocus').onclick=changeFocus;$('#exitfocus').onclick=changeFocus;
+ $$('.toggle[data-layout]').forEach(b=>b.onclick=()=>{state.layout=b.dataset.layout;setGroup('[data-layout]',state.layout);render()});
+ $$('.toggle[data-font]').forEach(b=>b.onclick=()=>{state.fontFamily=b.dataset.font;setGroup('[data-font]',state.fontFamily);render()});
+ $$('.toggle[data-theme]').forEach(b=>b.onclick=()=>{state.theme=b.dataset.theme;setGroup('[data-theme]',state.theme);render()});
+ for(const [field,unit,output] of [['font',' px','fontVal'],['leading','%','leadingVal'],['margin',' px','marginVal'],['brightness','%','brightVal']]){
+  $('#'+field).oninput=e=>{state[field]=Number(e.target.value);$('#'+output).value=state[field]+unit;render()};
+ }
+ document.addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;if(e.key==='ArrowRight')turn(1);if(e.key==='ArrowLeft')turn(-1);if(e.key==='Escape'&&state.focus)changeFocus()});
+ render();
+})();
+</script>
+</body></html>
