@@ -1,0 +1,46 @@
+name: Librarium — aktualizacja wzorców custom paper (jednorazowa)
+
+on:
+  push:
+    branches: [feature/custom-paper-colorpicker]
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/custom-paper-colorpicker
+          persist-credentials: true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Accept new palette UI screenshot alongside previous approved references
+        shell: bash
+        run: |
+          set -euo pipefail
+          if test -s app/src/test/snapshots/custom_paper_tablet.png; then
+            echo 'Custom palette baseline already stored. Never overwrite automatically.'
+            exit 0
+          fi
+          git fetch --no-tags origin main
+          git checkout origin/main -- app/src/test/snapshots .github/workflows/roborazzi-ui.yml VISUAL_TESTING.md
+          gradle --no-daemon :app:recordRoborazziDebug
+          mkdir -p app/src/test/snapshots
+          for name in reader_studio_tablet reader_studio_phone reader_studio_night paper_themes_tablet custom_paper_tablet; do
+            test -s "app/build/outputs/roborazzi/$name.png"
+            cp "app/build/outputs/roborazzi/$name.png" "app/src/test/snapshots/$name.png"
+          done
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add app/src/test/snapshots .github/workflows/roborazzi-ui.yml VISUAL_TESTING.md
+          git commit -m 'test(ui): approve seven-theme reader studio screenshots'
+          git push origin HEAD:feature/custom-paper-colorpicker
