@@ -176,10 +176,11 @@ class EpubArchive(file: File) : Closeable {
         index: Int, fontPercent: Int, dark: Boolean, sepia: Boolean,
         contentWidthDp: Int = 720, pagePaddingDp: Int = 26,
         lineHeight: Float = 1.72f, fontFamily: Int = 0,
-        paginated: Boolean = false, spreadColumns: Int = 1, themeMode: Int = if (dark) 1 else if (sepia) 2 else 0
+        paginated: Boolean = false, spreadColumns: Int = 1, themeMode: Int = if (dark) 1 else if (sepia) 2 else 0,
+        overridePalette: ReadingPalette? = null
     ): String {
         val raw = String(readEntry(chapters[index]), StandardCharsets.UTF_8)
-        val palette = ReadingPalettes.byId(themeMode)
+        val palette = overridePalette ?: ReadingPalettes.byId(themeMode)
         val bg = palette.backgroundCss()
         val fg = palette.foregroundCss()
         val family = when (fontFamily) {
