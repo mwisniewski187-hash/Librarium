@@ -251,7 +251,7 @@ private fun LibrariumApp(db: LibraryDb, darkMode: Boolean, onDarkMode: (Boolean)
                     Tab.DISCOVER -> DiscoverScreen(remote, zDomain, ::beginDownload)
                     Tab.DOWNLOADS -> DownloadsScreen(downloadJobs, onLibrary = { tab = Tab.LIBRARY },
                         onCancel = { workManager.cancelWorkById(it) })
-                    Tab.SETTINGS -> SettingsScreen(
+                    Tab.SETTINGS -> SettingsStudio(
                         zDomain = zDomain, onZDomain = {
                             zDomain = it
                             preferences.edit().putString("zDomain", it).apply()
@@ -372,13 +372,21 @@ private fun LibraryScreen(
     var gridMode by remember { mutableStateOf(true) }
     var menuFor by remember { mutableStateOf<LocalBook?>(null) }
     var confirmDelete by remember { mutableStateOf<LocalBook?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val shelfPrefs = remember(context) { context.getSharedPreferences("library_shelf", android.content.Context.MODE_PRIVATE) }
+    var favoriteIds by remember { mutableStateOf(shelfPrefs.getStringSet("favorites", emptySet())?.toSet() ?: emptySet<String>()) }
+    fun toggleFavorite(id: String) {
+        favoriteIds = if (id in favoriteIds) favoriteIds - id else favoriteIds + id
+        shelfPrefs.edit().putStringSet("favorites", favoriteIds).apply()
+    }
     val recent = books.filter { it.lastReadAt > 0L }.maxByOrNull { it.lastReadAt } ?: books.firstOrNull()
     val minutes = (todaySeconds / 60L).toInt()
     val goal = dailyGoalMinutes.coerceAtLeast(1)
-    val filtered = remember(books, filter, sort, category) {
-        LibraryShelf.arrange(books, filter, category, sort,
+    val filtered = remember(books, filter, sort, category, favoriteIds) {
+        LibraryShelf.arrange(books, filter, if (category == "Ulubione") "Wszystkie" else category, sort,
             title = { it.title }, author = { it.author }, format = { it.format },
             lastReadAt = { it.lastReadAt }, addedAt = { it.addedAt })
+            .filter { category != "Ulubione" || it.id in favoriteIds }
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyVerticalGrid(
@@ -441,7 +449,7 @@ private fun LibraryScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                        listOf("Wszystkie", "Czytane", "EPUB", "PDF").forEach { option ->
+                        listOf("Wszystkie", "Ulubione", "Czytane", "EPUB", "PDF").forEach { option ->
                             FilterChip(selected = category == option,
                                 onClick = { category = option }, label = { Text(option, fontSize = 11.sp) })
                         }
@@ -497,6 +505,15 @@ private fun LibraryScreen(
                                     modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(32.dp)
                                         .background(Color(0xCC132521), RoundedCornerShape(10.dp))
                                 ) { Icon(Icons.Rounded.MoreVert, "Opcje książki", tint = Color.White) }
+                                IconButton(
+                                    onClick = { toggleFavorite(book.id) },
+                                    modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).size(35.dp)
+                                        .background(Color(0xD9162D27), RoundedCornerShape(11.dp))
+                                ) {
+                                    Icon(if (book.id in favoriteIds) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                        if (book.id in favoriteIds) "Usuń z ulubionych" else "Dodaj do ulubionych",
+                                        tint = if (book.id in favoriteIds) Color(0xFFFFD49B) else Color.White)
+                                }
                             }
                             Spacer(Modifier.height(10.dp))
                             Text(book.title, color = MaterialTheme.colorScheme.onSurface,
@@ -525,6 +542,11 @@ private fun LibraryScreen(
                                     Spacer(Modifier.height(5.dp))
                                     Text(book.format.uppercase(), color = MaterialTheme.colorScheme.secondary, fontSize = 9.sp)
                                 }
+                                IconButton(onClick = { toggleFavorite(book.id) }) {
+                                    Icon(if (book.id in favoriteIds) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                        if (book.id in favoriteIds) "Usuń z ulubionych" else "Dodaj do ulubionych",
+                                        tint = MaterialTheme.colorScheme.secondary)
+                                }
                                 IconButton(onClick = { menuFor = book }) { Icon(Icons.Rounded.MoreVert, "Opcje") }
                             }
                         }
@@ -550,7 +572,10 @@ private fun LibraryScreen(
         onDismissRequest = { confirmDelete = null },
         title = { Text("Usunąć książkę i plik?") },
         text = { Text("Książka „${deleting.title}” wraz z lokalnym plikiem zostanie trwale usunięta.") },
-        confirmButton = { TextButton(onClick = { remove(deleting); confirmDelete = null }) {
+        confirmButton = { TextButton(onClick = {
+            if (deleting.id in favoriteIds) toggleFavorite(deleting.id)
+            remove(deleting); confirmDelete = null
+        }) {
             Text("Usuń", color = MaterialTheme.colorScheme.error)
         } },
         dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Anuluj") } }
@@ -784,176 +809,3 @@ private fun DownloadsScreen(downloads: List<WorkInfo>, onLibrary: () -> Unit,
     }
 }
 
-@Composable
-private fun SettingsScreen(zDomain: String, onZDomain: (String) -> Unit,
-                           darkMode: Boolean, onDarkMode: (Boolean) -> Unit,
-                           readingSeconds: Long, dailySeconds: List<Long>, onImport: () -> Unit) {
-    val appContext = androidx.compose.ui.platform.LocalContext.current
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 30.dp)) {
-        Box(Modifier.padding(horizontal = 22.dp)) {
-            PageHeading("Personalizacja", "Ustawienia", "Czytanie na Twoich zasadach.")
-        }
-        Surface(
-            shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp)
-        ) {
-          Column {
-            ListItem(
-            headlineContent = { Text("Ciemny interfejs") },
-            supportingContent = { Text("Wybór motywu aplikacji") },
-            trailingContent = { Switch(checked = darkMode, onCheckedChange = onDarkMode) },
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-            )
-          }
-        }
-        Spacer(Modifier.height(18.dp))
-        Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp)) {
-            Column(Modifier.padding(18.dp)) {
-                Text("Czytnik EPUB · 13-calowy tablet", style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(7.dp))
-                Text("Otwórz książkę i dotknij ikony Aa, aby skonfigurować jej własne motywy, animacje kartki, dwie strony, marginesy, interlinię, jasność i krój pisma.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    listOf("Papier", "Sepia", "AMOLED", "Szałwia").forEach { name ->
-                        Text(name, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp,
-                            modifier = Modifier.padding(end = 6.dp))
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(18.dp))
-        val readerPrefs = remember(appContext) {
-            appContext.getSharedPreferences("reader_settings", android.content.Context.MODE_PRIVATE)
-        }
-        var defaultPalette by remember { mutableIntStateOf(readerPrefs.getInt("mode", 0).coerceIn(0, 5)) }
-        var defaultAnimation by remember { mutableIntStateOf(readerPrefs.getInt("turnAnimation", 1).coerceIn(0, 2)) }
-        var defaultFont by remember { mutableFloatStateOf(readerPrefs.getInt("font", 110).toFloat()) }
-        var defaultLeading by remember { mutableFloatStateOf(readerPrefs.getInt("lineHeight", 172).toFloat()) }
-        var defaultMargins by remember { mutableFloatStateOf(readerPrefs.getInt("innerPadding", 28).toFloat()) }
-        var defaultSpread by remember { mutableStateOf(readerPrefs.getBoolean("twoPages", true)) }
-        Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp)) {
-            Column(Modifier.padding(18.dp)) {
-                Text("Domyślne ustawienia nowych książek", style = MaterialTheme.typography.titleLarge)
-                Text("Własne ustawienia istniejącej książki mają pierwszeństwo. Zmienisz je ikoną Aa w czytniku.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                Spacer(Modifier.height(14.dp))
-                Text("Kolory papieru i tekstu", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                pl.librarium.reader.ReadingPalettes.choices.chunked(3).forEachIndexed { row, themes ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                        themes.forEachIndexed { column, palette ->
-                            val index = row * 3 + column
-                            FilterChip(selected = defaultPalette == index,
-                                onClick = { defaultPalette = index; readerPrefs.edit().putInt("mode", index).apply() },
-                                label = { Text(palette.name, fontSize = 10.sp) }, modifier = Modifier.weight(1f))
-                        }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                Text("Animacja przewracania stron", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf("Brak", "Przesuwanie", "Kartka").forEachIndexed { index, label ->
-                        FilterChip(selected = defaultAnimation == index, onClick = {
-                            defaultAnimation = index; readerPrefs.edit().putInt("turnAnimation", index).apply()
-                        }, label = { Text(label, fontSize = 10.sp) })
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Dwie strony w poziomie (tablet)", fontSize = 12.sp, modifier = Modifier.weight(1f))
-                    Switch(checked = defaultSpread, onCheckedChange = {
-                        defaultSpread = it; readerPrefs.edit().putBoolean("twoPages", it).apply()
-                    })
-                }
-                Text("Domyślny rozmiar tekstu: ${defaultFont.toInt()}%", fontSize = 12.sp)
-                Slider(value = defaultFont, onValueChange = {
-                    defaultFont = it; readerPrefs.edit().putInt("font", it.toInt()).apply()
-                }, valueRange = 80f..180f)
-                Text("Interlinia: ${defaultLeading.toInt()}%", fontSize = 12.sp)
-                Slider(value = defaultLeading, onValueChange = {
-                    defaultLeading = it; readerPrefs.edit().putInt("lineHeight", it.toInt()).apply()
-                }, valueRange = 130f..210f)
-                Text("Marginesy: ${defaultMargins.toInt()} dp", fontSize = 12.sp)
-                Slider(value = defaultMargins, onValueChange = {
-                    defaultMargins = it; readerPrefs.edit().putInt("innerPadding", it.toInt()).apply()
-                }, valueRange = 12f..64f)
-            }
-        }
-        Spacer(Modifier.height(22.dp))
-        Text("ŹRÓDŁA ONLINE", color = MaterialTheme.colorScheme.secondary, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-            letterSpacing = 2.sp, modifier = Modifier.padding(horizontal = 22.dp))
-        Spacer(Modifier.height(12.dp))
-        OutlinedTextField(
-            zDomain, onZDomain, label = { Text("Domena Z-Library (opcjonalnie)") },
-            placeholder = { Text("twoja-domena.example") },
-            supportingText = { Text("Wpisz wyłącznie zaufaną domenę. Nie wpisuj loginu ani hasła. Dostawca eksperymentalny.") },
-            singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp),
-            shape = RoundedCornerShape(14.dp)
-        )
-        Spacer(Modifier.height(20.dp))
-        OutlinedButton(onClick = onImport, modifier = Modifier.padding(horizontal = 22.dp)) {
-            Icon(Icons.Rounded.FileOpen, null)
-            Spacer(Modifier.width(9.dp))
-            Text("Importuj książki z telefonu")
-        }
-        Spacer(Modifier.height(25.dp))
-        Text("STATYSTYKI CZYTANIA", color = MaterialTheme.colorScheme.secondary, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-            letterSpacing = 2.sp, modifier = Modifier.padding(horizontal = 22.dp))
-        ListItem(headlineContent = { Text("Łączny czas czytania") },
-            supportingContent = { Text("${readingSeconds / 3600} godz. ${(readingSeconds % 3600) / 60} min") },
-            leadingContent = { Icon(Icons.Rounded.Timer, null) },
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent))
-        val goalPrefs = remember(appContext) { appContext.getSharedPreferences("reading_goals", android.content.Context.MODE_PRIVATE) }
-        var dailyGoal by remember { mutableIntStateOf(goalPrefs.getInt("daily_minutes", 30).coerceIn(5, 180)) }
-        val todayMinutes = (dailySeconds.lastOrNull() ?: 0L) / 60L
-        val fraction = (todayMinutes.toFloat() / dailyGoal).coerceIn(0f, 1f)
-        Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp)) {
-            Text("Dzienny cel: $todayMinutes / $dailyGoal min", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(9.dp))
-            LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(8.dp))
-            Text(if (fraction >= 1f) "Cel na dziś osiągnięty" else "Pozostało ${(dailyGoal - todayMinutes).coerceAtLeast(0)} min", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(15, 30, 45, 60).forEach { minutes ->
-                    FilterChip(selected = dailyGoal == minutes, onClick = {
-                        dailyGoal = minutes
-                        goalPrefs.edit().putInt("daily_minutes", minutes).apply()
-                    }, label = { Text("$minutes min") })
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            Text("Ostatnie 7 dni", style = MaterialTheme.typography.titleSmall)
-            Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.Bottom) {
-                dailySeconds.takeLast(7).forEachIndexed { day, seconds ->
-                    val minutes = (seconds / 60L).toInt()
-                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("${minutes}m", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
-                        Spacer(Modifier.height(4.dp))
-                        Box(Modifier.fillMaxWidth().height((8 + (minutes.coerceAtMost(120) * 0.5f)).dp)
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(if (minutes >= dailyGoal) Brass else MaterialTheme.colorScheme.primary.copy(alpha = .32f)))
-                        Text(if (day == dailySeconds.takeLast(7).lastIndex) "Dziś" else "-${dailySeconds.takeLast(7).lastIndex-day}", fontSize = 10.sp)
-                    }
-                }
-            }
-            Spacer(Modifier.height(5.dp))
-            Text("Statystyki są zapisywane wyłącznie lokalnie. Sesja jest liczona po wyjściu z czytnika.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-        }
-        Spacer(Modifier.height(15.dp))
-        Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(19.dp),
-            modifier = Modifier.padding(horizontal = 22.dp)) {
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.AutoStories, null, tint = MaterialTheme.colorScheme.secondary)
-                Spacer(Modifier.width(12.dp))
-                Column {
-                    Text("Librarium Atelier", fontFamily = FontFamily.Serif, fontSize = 19.sp)
-                    Text("Wersja 0.8.0 • Projektowana do czytania", fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-    }
-}
