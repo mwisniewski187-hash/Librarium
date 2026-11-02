@@ -44,6 +44,25 @@ class ReaderStudioScreenshotTest {
         rule.waitForIdle()
         rule.onRoot().captureRoboImage("build/outputs/roborazzi/paper_themes_tablet.png", roborazziOptions = RoborazziOptions(captureType = RoborazziOptions.CaptureType.Screenshot()))
     }
+
+    @Test fun tabletDarkTheme() {
+        rule.setContent {
+            LibrariumTheme(dark = true) {
+                Surface {
+                    SettingsStudio(
+                        zDomain = "", onZDomain = {},
+                        darkMode = true, onDarkMode = {},
+                        readingSeconds = 5400L,
+                        dailySeconds = listOf(600L, 1200L, 0L, 400L, 1800L, 700L, 2100L),
+                        onImport = {}
+                    )
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.onRoot().captureRoboImage("build/outputs/roborazzi/reader_studio_night.png",
+            roborazziOptions = RoborazziOptions(captureType = RoborazziOptions.CaptureType.Screenshot()))
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)
