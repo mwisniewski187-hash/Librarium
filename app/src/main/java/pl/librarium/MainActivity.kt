@@ -62,34 +62,7 @@ class MainActivity : ComponentActivity() {
         val db = LibraryDb(this)
         setContent {
             val dark = remember { mutableStateOf(getSharedPreferences("settings", MODE_PRIVATE).getBoolean("darkUi", false)) }
-            val scheme = if (dark.value) darkColorScheme(
-                primary = Color(0xFFDEC18B), onPrimary = Color(0xFF26352C),
-                secondary = Color(0xFFC5D3C9), onSecondary = Color(0xFF1C3029),
-                background = Color(0xFF101A18), onBackground = Color(0xFFF1F0E8),
-                surface = Color(0xFF192822), onSurface = Color(0xFFF1F0E8),
-                surfaceVariant = Color(0xFF293D33), onSurfaceVariant = Color(0xFFADBDB0),
-                outlineVariant = Color(0xFF3B4C42)
-            ) else lightColorScheme(
-                primary = Forest, onPrimary = Color.White,
-                secondary = Color(0xFFA27B47), onSecondary = Color.White,
-                background = Paper, onBackground = Ink,
-                surface = Color(0xFFFEFDF9), onSurface = Ink,
-                surfaceVariant = Color(0xFFEDECE5), onSurfaceVariant = Color(0xFF66756B),
-                outlineVariant = Color(0xFFD9DED3)
-            )
-            MaterialTheme(
-                colorScheme = scheme,
-                shapes = Shapes(
-                    small = RoundedCornerShape(10.dp),
-                    medium = RoundedCornerShape(16.dp),
-                    large = RoundedCornerShape(26.dp)
-                ),
-                typography = Typography(
-                    headlineLarge = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.Serif, fontSize = 38.sp, lineHeight = 43.sp),
-                    headlineMedium = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.Serif, fontSize = 29.sp, lineHeight = 35.sp),
-                    titleLarge = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.Serif, fontSize = 22.sp, lineHeight = 29.sp)
-                )
-            ) {
+            LibrariumTheme(dark.value) {
                 LibrariumApp(db, dark.value) {
                     dark.value = it
                     getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean("darkUi", it).apply()
