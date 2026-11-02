@@ -17,6 +17,25 @@ object ReadingPalettes {
         ReadingPalette("Łupek",    0xFF263640, 0xFFF2F5F5, 0xFFB7CED8)
     )
     fun byId(id: Int): ReadingPalette = choices.getOrElse(id) { choices[0] }
+
+    /**
+     * Opaque user palette. Invalid low-contrast ink or links are replaced with
+     * high-contrast colors rather than producing unreadable white-on-white EPUB.
+     */
+    fun custom(background: Int, ink: Int, accent: Int): ReadingPalette {
+        fun opaque(value: Int) = 0xFF000000L or (value.toLong() and 0xFFFFFFL)
+        val bg = opaque(background)
+        val requestedInk = opaque(ink)
+        val safestInk = listOf(0xFF171E1BL, 0xFFFAF8F1L).maxByOrNull {
+            contrast(ReadingPalette("check", bg, it, it))
+        } ?: 0xFF171E1BL
+        val fg = if (contrast(ReadingPalette("check", bg, requestedInk, requestedInk)) >= 7.0)
+            requestedInk else safestInk
+        val link = opaque(accent)
+        val safeAccent = if (contrast(ReadingPalette("check", bg, link, link)) >= 4.5)
+            link else fg
+        return ReadingPalette("Mój papier", bg, fg, safeAccent)
+    }
     /** WCAG contrast ratio between palette ink and paper. */
     fun contrast(palette: ReadingPalette): Double {
         fun luminance(argb: Long): Double {
