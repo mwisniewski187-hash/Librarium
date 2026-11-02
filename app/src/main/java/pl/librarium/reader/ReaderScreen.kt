@@ -2,6 +2,9 @@ package pl.librarium.reader
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Matrix
+import android.content.Intent
+import android.net.Uri
 import android.graphics.Color as AndroidColor
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
@@ -49,6 +52,7 @@ import kotlinx.coroutines.withContext
 import pl.librarium.data.Bookmark
 import pl.librarium.data.LibraryDb
 import pl.librarium.data.LocalBook
+import pl.librarium.data.ReaderNote
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.net.URLDecoder
@@ -89,6 +93,8 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
     var restoreScroll by remember(book.id) { mutableIntStateOf(book.scrollY) }
     var pdfPage by remember(book.id) { mutableIntStateOf(book.pdfPage) }
     var showPdfJump by remember(book.id) { mutableStateOf(false) }
+    var showPdfCrop by remember(book.id) { mutableStateOf(false) }
+    var pdfCrop by remember(book.id) { mutableFloatStateOf(storedInt("pdfCrop", 0).toFloat().coerceIn(0f, 12f)) }
     var pdfSpread by remember(book.id) { mutableStateOf(prefs.getBoolean("pdfSpread", true)) }
     val pdfColumns = PageLayout.spreadColumns(availableWidthDp, pdfSpread)
     var showAppearance by remember { mutableStateOf(false) }
@@ -97,6 +103,13 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
     var searchMatches by remember(book.id) { mutableIntStateOf(0) }
     var searchCurrent by remember(book.id) { mutableIntStateOf(0) }
     var showBookmarks by remember { mutableStateOf(false) }
+    var showNotes by remember { mutableStateOf(false) }
+    var showNoteEditor by remember { mutableStateOf(false) }
+    var selectedQuote by remember(book.id) { mutableStateOf("") }
+    var noteDraft by remember(book.id) { mutableStateOf("") }
+    var notes by remember(book.id) { mutableStateOf(db.readerNotes(book.id)) }
+    var footnoteText by remember(book.id) { mutableStateOf("") }
+    var showFootnote by remember { mutableStateOf(false) }
     var showToc by remember { mutableStateOf(false) }
     var bookmarks by remember { mutableStateOf(db.bookmarks(book.id)) }
     var webView by remember { mutableStateOf<WebView?>(null) }
@@ -259,6 +272,9 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                 fontFamily = FontFamily.Serif, fontSize = 17.sp, color = foreground,
                 modifier = Modifier.weight(1f))
             if (book.format == "pdf") {
+                TextButton(onClick = { showPdfCrop = true }) {
+                    Text("Marginesy", fontSize = 12.sp, color = foreground)
+                }
                 IconButton(onClick = { showPdfJump = true }) {
                     Icon(Icons.Rounded.FindInPage, "Przejdź do strony PDF", tint = foreground)
                 }
@@ -292,6 +308,9 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                 }
                 IconButton(onClick = { showBookmarks = true }) {
                     Icon(Icons.Rounded.Bookmarks, "Zakładki", tint = foreground)
+                }
+                IconButton(onClick = { showNotes = true }) {
+                    Icon(Icons.Rounded.Notes, "Notatki na marginesie", tint = foreground)
                 }
                 IconButton(onClick = { showAppearance = true }) {
                     Icon(Icons.Rounded.TextFields, "Wygląd tekstu", tint = foreground)
@@ -349,6 +368,17 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                                             downX = event.x; downY = event.y; downTime = android.os.SystemClock.uptimeMillis()
                                         }
                                         MotionEvent.ACTION_UP -> {
+                                            // Book-owned XHTML stays script-free. Host JS may inspect same-chapter
+                                            // EPUB note anchors without a JavascriptInterface or external requests.
+                                            postDelayed({
+                                                evaluateJavascript("(function(){var v=window.__librariumFootnoteText||'';window.__librariumFootnoteText='';return v;})()") { raw ->
+                                                    val note = runCatching { org.json.JSONArray("[$raw]").optString(0) }.getOrDefault("").trim()
+                                                    if (note.isNotEmpty()) {
+                                                        footnoteText = note
+                                                        showFootnote = true
+                                                    }
+                                                }
+                                            }, 120)
                                             val dx = event.x - downX
                                             val dy = event.y - downY
                                             val elapsed = android.os.SystemClock.uptimeMillis() - downTime
@@ -411,6 +441,29 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                                         }
                                     }
                                     override fun onPageFinished(view: WebView?, url: String?) {
+                                        // Intercept only same-document note references with an existing local ID.
+                                        // Cross-chapter footnotes stay ordinary links until a full EPUB locator is implemented.
+                                        view?.evaluateJavascript(
+                                            """(function(){
+                                                if(window.__librariumFootnoteHook)return;
+                                                window.__librariumFootnoteHook=true;
+                                                document.addEventListener('click',function(e){
+                                                    var a=e.target.closest&&e.target.closest('a[href]');
+                                                    if(!a)return;
+                                                    var href=a.getAttribute('href')||'';
+                                                    if(href.charAt(0)!=='#')return;
+                                                    var id;try{id=decodeURIComponent(href.slice(1))}catch(err){return}
+                                                    var target=document.getElementById(id);
+                                                    if(!target)return;
+                                                    var marker=(a.getAttribute('epub:type')||'')+' '+(a.getAttribute('role')||'')+' '+(a.className||'')+' '+id;
+                                                    if(!/noteref|footnote|endnote|doc-noteref|przypis|fn[0-9]/i.test(marker))return;
+                                                    var value=(target.innerText||target.textContent||'').trim();
+                                                    if(!value)return;
+                                                    window.__librariumFootnoteText=value.slice(0,4000);
+                                                    e.preventDefault();e.stopPropagation();
+                                                },true);
+                                            })();""".trimIndent(), null
+                                        )
                                         if (pageMode) {
                                             view?.postDelayed({
                                                 view.evaluateJavascript("(function(){return Math.max(1, Math.ceil(document.documentElement.scrollWidth / window.innerWidth));})()") { result ->
@@ -463,13 +516,13 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                         val (left, right) = PdfSpread.pages(pdfPage, pdfCount, true)
                         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                                if (left != null) PdfCanvas(book, left, background, 1350)
+                                if (left != null) PdfCanvas(book, left, background, 1350, pdfCrop)
                             }
                             Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                                if (right != null) PdfCanvas(book, right, background, 1350)
+                                if (right != null) PdfCanvas(book, right, background, 1350, pdfCrop)
                             }
                         }
-                    } else PdfCanvas(book, pdfPage, background, 2000)
+                    } else PdfCanvas(book, pdfPage, background, 2000, pdfCrop)
                 } else Text("PDF jest uszkodzony lub zabezpieczony.", modifier = Modifier.padding(24.dp), color = foreground)
             }
         }
@@ -519,6 +572,126 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
             }
         }
     }
+
+    if (showPdfCrop && book.format == "pdf") AlertDialog(
+        onDismissRequest = { showPdfCrop = false },
+        title = { Text("Przycinanie marginesów PDF") },
+        text = {
+            Column {
+                Text("Odetnij puste brzegi stron — przydatne na tablecie 13″. Wartość jest zapisywana tylko dla tej książki.")
+                Spacer(Modifier.height(14.dp))
+                Text("Przycięcie: ${pdfCrop.roundToInt()}% z każdej strony")
+                Slider(value = pdfCrop, onValueChange = {
+                    pdfCrop = it
+                    storeInt("pdfCrop", it.roundToInt())
+                }, valueRange = 0f..12f)
+                Text("W przypadku ilustracji przy brzegu strony zmniejsz przycięcie.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+            }
+        },
+        confirmButton = { TextButton(onClick = { showPdfCrop = false }) { Text("Gotowe") } },
+        dismissButton = { TextButton(onClick = { pdfCrop = 0f; storeInt("pdfCrop", 0) }) { Text("Reset") } }
+    )
+
+    if (showFootnote) ReaderSidePanel(
+        title = "Przypis", background = background, foreground = foreground,
+        onDismiss = { showFootnote = false }
+    ) {
+        Text(footnoteText, color = foreground, fontSize = 17.sp, lineHeight = 26.sp)
+    }
+    if (showNotes && archive != null) ReaderSidePanel(
+        title = "Notatki na marginesie", background = background, foreground = foreground,
+        onDismiss = { showNotes = false }
+    ) {
+        Button(onClick = {
+            showNotes = false
+            selectedQuote = ""
+            noteDraft = ""
+            showNoteEditor = true
+            webView?.evaluateJavascript("window.getSelection().toString().slice(0,2000)") { raw ->
+                selectedQuote = runCatching { org.json.JSONArray("[$raw]").optString(0) }.getOrDefault("").trim()
+            }
+        }) { Text("Dodaj notatkę z zaznaczenia") }
+        Spacer(Modifier.height(12.dp))
+        if (notes.isEmpty()) Text("Brak notatek. Zaznacz tekst w EPUB i dodaj pierwszy komentarz.",
+            color = foreground.copy(alpha = .7f), fontSize = 13.sp)
+        notes.forEach { note ->
+            HorizontalDivider(color = foreground.copy(alpha = .12f))
+            Spacer(Modifier.height(8.dp))
+            Text("Rozdział ${note.chapter + 1}", color = readerAccent, fontSize = 12.sp)
+            if (note.quote.isNotBlank()) Text("„${note.quote}”", color = foreground,
+                fontFamily = FontFamily.Serif, fontSize = 15.sp, lineHeight = 22.sp)
+            if (note.comment.isNotBlank()) Text(note.comment, color = foreground, fontSize = 14.sp)
+            Row {
+                TextButton(onClick = {
+                    showNotes = false
+                    if (note.chapter != chapter) changeChapter(note.chapter)
+                    chapterFraction = note.fraction.coerceIn(0f, 1f)
+                    persistFraction()
+                    if (pageMode) {
+                        pageIndex = ReadingPosition.page(chapterFraction, pageCount)
+                        webView?.postDelayed({
+                            webView?.evaluateJavascript("window.scrollTo($pageIndex * window.innerWidth,0)",null)
+                        }, 220)
+                    } else {
+                        val f = chapterFraction
+                        webView?.postDelayed({
+                            webView?.evaluateJavascript("(function(){var d=document.scrollingElement||document.documentElement;window.scrollTo(0,Math.round($f*Math.max(0,d.scrollHeight-window.innerHeight)));})()",null)
+                        }, 220)
+                    }
+                }) { Text("Przejdź") }
+                TextButton(onClick = {
+                    db.deleteReaderNote(note.id)
+                    notes = db.readerNotes(book.id)
+                }) { Text("Usuń") }
+            }
+            Spacer(Modifier.height(9.dp))
+        }
+    }
+    if (showNoteEditor && archive != null) AlertDialog(
+        onDismissRequest = { showNoteEditor = false },
+        title = { Text("Zaznaczenie i komentarz") },
+        text = {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                if (selectedQuote.isBlank()) Text(
+                    "Zaznacz fragment w książce przed otwarciem panelu lub dodaj notatkę do bieżącej strony.",
+                    fontSize = 12.sp
+                ) else Text("„$selectedQuote”", fontFamily = FontFamily.Serif, fontSize = 14.sp)
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(value = noteDraft, onValueChange = { noteDraft = it.take(4000) },
+                    label = { Text("Twoja notatka") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+                if (selectedQuote.isNotBlank()) {
+                    Spacer(Modifier.height(12.dp))
+                    Text("Zewnętrzne źródła — otwierają przeglądarkę", fontSize = 11.sp)
+                    Row {
+                        TextButton(onClick = {
+                            val word = selectedQuote.split(Regex("\\s+")).firstOrNull().orEmpty()
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW,
+                                    Uri.parse("https://pl.wiktionary.org/wiki/" + Uri.encode(word.take(100)))))
+                            }
+                        }) { Text("Słownik") }
+                        TextButton(onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW,
+                                    Uri.parse("https://translate.google.com/?sl=auto&tl=pl&text=" +
+                                        Uri.encode(selectedQuote.take(1200)) + "&op=translate")))
+                            }
+                        }) { Text("Tłumacz") }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = noteDraft.isNotBlank() || selectedQuote.isNotBlank(), onClick = {
+                db.addReaderNote(book.id, chapter, chapterFraction, selectedQuote, noteDraft)
+                notes = db.readerNotes(book.id)
+                showNoteEditor = false
+                showNotes = true
+            }) { Text("Zapisz") }
+        },
+        dismissButton = { TextButton(onClick = { showNoteEditor = false; showNotes = true }) { Text("Anuluj") } }
+    )
 
     if (showPdfJump && pdfCount > 0) {
         var selectedPage by remember(showPdfJump) { mutableFloatStateOf((pdfPage + 1).toFloat()) }
@@ -807,8 +980,8 @@ private fun pdfPages(file: File): Int = runCatching {
 }.getOrDefault(0)
 
 @Composable
-private fun PdfCanvas(book: LocalBook, page: Int, background: Color, renderWidth: Int) {
-    val bitmap by produceState<Bitmap?>(initialValue = null, book.id, page, renderWidth) {
+private fun PdfCanvas(book: LocalBook, page: Int, background: Color, renderWidth: Int, cropPercent: Float) {
+    val bitmap by produceState<Bitmap?>(initialValue = null, book.id, page, renderWidth, cropPercent.roundToInt()) {
         value = withContext(Dispatchers.IO) {
             runCatching {
                 ParcelFileDescriptor.open(File(book.filePath), ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
@@ -820,7 +993,13 @@ private fun PdfCanvas(book: LocalBook, page: Int, background: Color, renderWidth
                             val height = (p.height * factor).toInt().coerceAtLeast(1)
                             val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                             Canvas(bmp).drawColor(AndroidColor.WHITE)
-                            p.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            val trim = (cropPercent / 100f).coerceIn(0f, .12f)
+                            val zoom = factor / (1f - 2f * trim)
+                            val matrix = Matrix().apply {
+                                setScale(zoom, zoom)
+                                postTranslate(-p.width * trim * zoom, -p.height * trim * zoom)
+                            }
+                            p.render(bmp, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                             bmp
                         }
                     }
