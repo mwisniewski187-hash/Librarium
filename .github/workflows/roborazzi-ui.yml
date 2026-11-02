@@ -29,7 +29,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p build-logs
-          gradle --no-daemon --stacktrace :app:recordRoborazziDebug -Proborazzi.dumpUiTree=true 2>&1 | tee build-logs/roborazzi.log
+          gradle --no-daemon --stacktrace :app:recordRoborazziDebug 2>&1 | tee build-logs/roborazzi.log
       - name: Upload screenshots and UI tree
         if: always()
         uses: actions/upload-artifact@v4
