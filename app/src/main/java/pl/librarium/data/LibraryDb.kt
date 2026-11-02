@@ -19,6 +19,18 @@ data class LocalBook(
     val checksum: String? = null
 )
 
+data class BookCollection(val id: Long, val name: String, val bookCount: Int)
+data class BookShelfEntry(val bookId: String, val collectionId: Long)
+enum class ReadingStatus(val label: String) {
+    PLANNED("Do przeczytania"),
+    READING("Czytam"),
+    FINISHED("Przeczytane");
+    companion object {
+        fun parse(raw: String?): ReadingStatus =
+            entries.firstOrNull { it.name == raw } ?: PLANNED
+    }
+}
+
 data class Bookmark(val id: Long, val bookId: String, val chapter: Int, val scrollY: Int, val label: String, val fraction: Float? = null)
 
 /** EPUB marginal notes are stored locally with reflow-safe chapter fractions. */
@@ -27,14 +39,14 @@ data class ReaderNote(
     val quote: String, val comment: String, val createdAt: Long
 )
 
-class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", null, 4) {
+class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", null, 5) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE books (
             id TEXT PRIMARY KEY, title TEXT NOT NULL, author TEXT NOT NULL,
             path TEXT NOT NULL, format TEXT NOT NULL, added_at INTEGER NOT NULL,
             chapter INTEGER NOT NULL DEFAULT 0, scroll_y INTEGER NOT NULL DEFAULT 0,
             pdf_page INTEGER NOT NULL DEFAULT 0, last_read_at INTEGER NOT NULL DEFAULT 0,
-            checksum TEXT)""")
+            checksum TEXT, reading_status TEXT NOT NULL DEFAULT 'PLANNED')""")
         db.execSQL("""CREATE TABLE bookmarks (
             id INTEGER PRIMARY KEY AUTOINCREMENT, book_id TEXT NOT NULL,
             chapter INTEGER NOT NULL, scroll_y INTEGER NOT NULL, label TEXT NOT NULL,
@@ -45,6 +57,19 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
         db.execSQL("""CREATE TABLE reader_notes (
             id INTEGER PRIMARY KEY AUTOINCREMENT, book_id TEXT NOT NULL, chapter INTEGER NOT NULL,
             fraction REAL NOT NULL, quote TEXT NOT NULL, comment TEXT NOT NULL, created_at INTEGER NOT NULL)""")
+        createCollections(db)
+    }
+
+    private fun createCollections(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS collections (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+            created_at INTEGER NOT NULL)""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS collection_books (
+            collection_id INTEGER NOT NULL,
+            book_id TEXT NOT NULL,
+            PRIMARY KEY (collection_id, book_id))""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_collection_books_book ON collection_books(book_id)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -62,6 +87,12 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
             db.execSQL("""CREATE TABLE IF NOT EXISTS reader_notes (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, book_id TEXT NOT NULL, chapter INTEGER NOT NULL,
                 fraction REAL NOT NULL, quote TEXT NOT NULL, comment TEXT NOT NULL, created_at INTEGER NOT NULL)""")
+        }
+        if (oldVersion < 5) {
+            db.execSQL("ALTER TABLE books ADD COLUMN reading_status TEXT NOT NULL DEFAULT 'PLANNED'")
+            // Preserve progress of books opened in previous versions.
+            db.execSQL("UPDATE books SET reading_status = 'READING' WHERE last_read_at > 0")
+            createCollections(db)
         }
     }
 
@@ -192,7 +223,94 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
         return dates.map { result[it] ?: 0L }
     }
 
+    /** Reads all collections with counts. Book membership remains many-to-many. */
+    fun collections(): List<BookCollection> = readableDatabase.rawQuery(
+        """SELECT c.id,c.name,COUNT(m.book_id)
+           FROM collections c LEFT JOIN collection_books m ON m.collection_id=c.id
+           GROUP BY c.id,c.name ORDER BY c.name COLLATE NOCASE""", null
+    ).use { c -> buildList {
+        while (c.moveToNext()) add(BookCollection(c.getLong(0), c.getString(1), c.getInt(2)))
+    } }
+
+    fun collectionMemberships(): List<BookShelfEntry> = readableDatabase.rawQuery(
+        "SELECT m.book_id,m.collection_id FROM collection_books m INNER JOIN books b ON m.book_id=b.id",
+        null
+    ).use { c -> buildList {
+        while (c.moveToNext()) add(BookShelfEntry(c.getString(0), c.getLong(1)))
+    } }
+
+    fun createCollection(name: String): Long {
+        val clean = name.trim().replace(Regex("\\s+"), " ").take(45)
+        require(clean.length >= 2) { "Nazwa półki musi mieć przynajmniej 2 znaki." }
+        val values = ContentValues().apply {
+            put("name", clean)
+            put("created_at", System.currentTimeMillis())
+        }
+        return writableDatabase.insertOrThrow("collections", null, values)
+    }
+
+    fun renameCollection(id: Long, newName: String) {
+        val clean = newName.trim().replace(Regex("\\s+"), " ").take(45)
+        require(clean.length >= 2) { "Nazwa półki musi mieć przynajmniej 2 znaki." }
+        val values = ContentValues().apply { put("name", clean) }
+        writableDatabase.update("collections", values, "id=?", arrayOf(id.toString()))
+    }
+
+    fun deleteCollection(id: Long) {
+        writableDatabase.beginTransaction()
+        try {
+            writableDatabase.delete("collection_books", "collection_id=?", arrayOf(id.toString()))
+            writableDatabase.delete("collections", "id=?", arrayOf(id.toString()))
+            writableDatabase.setTransactionSuccessful()
+        } finally {
+            writableDatabase.endTransaction()
+        }
+    }
+
+    fun setBookInCollection(bookId: String, collectionId: Long, include: Boolean) {
+        if (include) {
+            val v = ContentValues().apply {
+                put("book_id", bookId)
+                put("collection_id", collectionId)
+            }
+            writableDatabase.insertWithOnConflict("collection_books", null, v,
+                SQLiteDatabase.CONFLICT_IGNORE)
+        } else {
+            writableDatabase.delete("collection_books", "book_id=? AND collection_id=?",
+                arrayOf(bookId, collectionId.toString()))
+        }
+    }
+
+    fun readingStatuses(): Map<String, ReadingStatus> = readableDatabase.rawQuery(
+        "SELECT id,reading_status,last_read_at FROM books", null
+    ).use { c -> buildMap {
+        while (c.moveToNext()) {
+            val status = ReadingStatus.parse(c.getString(1))
+            put(c.getString(0), if (status == ReadingStatus.PLANNED && c.getLong(2) > 0L)
+                ReadingStatus.READING else status)
+        }
+    } }
+
+    fun setReadingStatus(bookId: String, status: ReadingStatus) {
+        val v = ContentValues().apply { put("reading_status", status.name) }
+        writableDatabase.update("books", v, "id=?", arrayOf(bookId))
+    }
+
+    fun bookReadingSeconds(bookId: String): Long = readableDatabase.rawQuery(
+        "SELECT COALESCE(SUM(seconds),0) FROM reading_sessions WHERE book_id=?",
+        arrayOf(bookId)
+    ).use { c -> if (c.moveToFirst()) c.getLong(0) else 0L }
+
+    fun allReaderNotes(): List<ReaderNote> = readableDatabase.rawQuery(
+        "SELECT id, book_id, chapter, fraction, quote, comment, created_at FROM reader_notes ORDER BY created_at DESC",
+        null
+    ).use { c -> buildList {
+        while (c.moveToNext()) add(ReaderNote(c.getLong(0), c.getString(1),
+            c.getInt(2), c.getFloat(3), c.getString(4), c.getString(5), c.getLong(6)))
+    } }
+
     fun deleteBook(book: LocalBook) {
+        writableDatabase.delete("collection_books", "book_id=?", arrayOf(book.id))
         writableDatabase.delete("books", "id=?", arrayOf(book.id))
         writableDatabase.delete("bookmarks", "book_id=?", arrayOf(book.id))
         writableDatabase.delete("reader_notes", "book_id=?", arrayOf(book.id))
