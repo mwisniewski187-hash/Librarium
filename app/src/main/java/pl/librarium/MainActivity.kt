@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -121,9 +122,7 @@ private fun LibrariumApp(db: LibraryDb, darkMode: Boolean, onDarkMode: (Boolean)
     LaunchedEffect(finishedJobs) {
         books = withContext(Dispatchers.IO) { db.allBooks() }
     }
-    // React to the actual usable window width, including multi-window on a 13-inch tablet.
-    val isWideWindow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 840
-
+    // NavigationSuiteScaffold adapts automatically to window size classes and posture.
     fun refresh() { books = db.allBooks() }
     LaunchedEffect(Unit) {
         val firstLaunch = !preferences.getBoolean("initial_sample_import_attempted", false)
@@ -164,48 +163,29 @@ private fun LibrariumApp(db: LibraryDb, darkMode: Boolean, onDarkMode: (Boolean)
             onClose = { reading = null; refresh() }
         )
     } else {
-        Row(Modifier.fillMaxSize()) {
-            if (isWideWindow) {
-                NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
-                    Spacer(Modifier.height(16.dp))
-                    listOf(
-                        Triple(Tab.LIBRARY, "Biblioteka", Icons.Rounded.MenuBook),
-                        Triple(Tab.DISCOVER, "Odkrywaj", Icons.Rounded.TravelExplore),
-                        Triple(Tab.DOWNLOADS, "Pobieranie", Icons.Rounded.FileDownload),
-                        Triple(Tab.SETTINGS, "Ustawienia", Icons.Rounded.Tune)
-                    ).forEach { (item, label, icon) ->
-                        NavigationRailItem(
-                            selected = tab == item,
-                            onClick = { tab = item },
-                            icon = { Icon(icon, contentDescription = label) },
-                            label = { Text(label, fontSize = 10.sp) },
-                            alwaysShowLabel = true
-                        )
-                    }
+        NavigationSuiteScaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = MaterialTheme.colorScheme.background,
+            navigationSuiteItems = {
+                listOf(
+                    Triple(Tab.LIBRARY, "Biblioteka", Icons.Rounded.MenuBook),
+                    Triple(Tab.DISCOVER, "Odkrywaj", Icons.Rounded.TravelExplore),
+                    Triple(Tab.DOWNLOADS, "Pobieranie", Icons.Rounded.FileDownload),
+                    Triple(Tab.SETTINGS, "Ustawienia", Icons.Rounded.Tune)
+                ).forEach { (destination, label, icon) ->
+                    item(
+                        selected = tab == destination,
+                        onClick = { tab = destination },
+                        icon = { Icon(icon, contentDescription = label) },
+                        label = { Text(label) },
+                        alwaysShowLabel = true
+                    )
                 }
             }
+        ) {
             Scaffold(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.fillMaxSize(),
             containerColor = MaterialTheme.colorScheme.background,
-            bottomBar = {
-                if (!isWideWindow) NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                    val tabs = listOf(
-                        Triple(Tab.LIBRARY, "Biblioteka", Icons.Rounded.MenuBook),
-                        Triple(Tab.DISCOVER, "Odkrywaj", Icons.Rounded.TravelExplore),
-                        Triple(Tab.DOWNLOADS, "Pobieranie", Icons.Rounded.FileDownload),
-                        Triple(Tab.SETTINGS, "Ustawienia", Icons.Rounded.Tune)
-                    )
-                    tabs.forEach { (item, label, icon) ->
-                        NavigationBarItem(
-                            selected = tab == item,
-                            onClick = { tab = item },
-                            icon = { Icon(icon, contentDescription = label) },
-                            label = { Text(label, fontSize = 10.sp) },
-                            alwaysShowLabel = true
-                        )
-                    }
-                }
-            },
             topBar = {
                 Surface(color = MaterialTheme.colorScheme.background) {
                     Row(
@@ -265,7 +245,7 @@ private fun LibrariumApp(db: LibraryDb, darkMode: Boolean, onDarkMode: (Boolean)
                 }
             }
         }
-        }
+    }
     }
 }
 
