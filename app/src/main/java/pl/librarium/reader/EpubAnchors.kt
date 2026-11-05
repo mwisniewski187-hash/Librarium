@@ -31,7 +31,7 @@ object EpubAnchors {
     /** evaluateJavascript returns a JSON-encoded JS string containing our JSON payload. */
     fun parseJavascriptResult(raw: String?, chapter: Int): EpubTextAnchor? = runCatching {
         val plain = JSONArray("[" + (raw ?: "null") + "]").optString(0)
-        parse(plain, chapter)
+        parse(JSONObject(plain).put("chapter", chapter).toString(), chapter)
     }.getOrNull()
 
     fun captureScript(): String = """
