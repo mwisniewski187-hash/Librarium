@@ -90,6 +90,8 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
     var jumpToEnd by remember(book.id) { mutableStateOf(false) }
     var mode by remember(book.id) { mutableIntStateOf(storedInt("mode", 0).coerceIn(0, 6)) }
     var turnAnimation by remember(book.id) { mutableIntStateOf(storedInt("turnAnimation", 1).coerceIn(0, 2)) } // 0 none, 1 slide, 2 leaf
+    var tapZonePercent by remember(book.id) { mutableIntStateOf(storedInt("tapZone", 13).coerceIn(0, 30)) }
+    var reducedMotion by remember(book.id) { mutableStateOf(prefs.getBoolean("reduceMotion", false)) }
     var brightnessPercent by remember(book.id) { mutableFloatStateOf(storedInt("brightness", -1).toFloat()) }
     var chapter by remember(book.id) { mutableIntStateOf(book.chapter) }
     var scroll by remember(book.id) { mutableIntStateOf(book.scrollY) }
@@ -207,8 +209,20 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
         prefs.edit().putFloat("fraction_${book.id}", chapterFraction)
             .putInt("fraction_chapter_${book.id}", chapter).apply()
     }
+    fun captureAnchor() {
+        if (book.format != "epub") return
+        val expectedChapter = chapter
+        webView?.evaluateJavascript(EpubAnchors.captureScript()) { raw ->
+            if (expectedChapter == chapter) {
+                EpubAnchors.parseJavascriptResult(raw, expectedChapter)?.let { anchor ->
+                    prefs.edit().putString("anchor_" + book.id, anchor.encode()).apply()
+                }
+            }
+        }
+    }
     fun save() {
         if (book.format == "epub") {
+            captureAnchor()
             if (pageMode) prefs.edit().putInt("page_${book.id}", pageIndex).apply()
             persistFraction()
             db.updateEpubPosition(book.id, chapter, if (pageMode) scroll else webView?.scrollY ?: scroll)
@@ -236,12 +250,14 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                 chapterFraction = ReadingPosition.fraction(target, pageCount)
                 persistFraction()
                 prefs.edit().putInt("page_${book.id}", target).apply()
+                val effectiveAnimation = if (reducedMotion) 0 else turnAnimation
                 webView?.evaluateJavascript(
-                    if (turnAnimation == 0) "window.scrollTo($target * window.innerWidth, 0);"
-                    else if (turnAnimation == 1) "window.scrollTo({left:$target * window.innerWidth,top:0,behavior:'smooth'});"
+                    if (effectiveAnimation == 0) "window.scrollTo($target * window.innerWidth, 0);"
+                    else if (effectiveAnimation == 1) "window.scrollTo({left:$target * window.innerWidth,top:0,behavior:'smooth'});"
                     else "(function(){document.body.classList.remove('librarium-leaf');void document.body.offsetWidth;document.body.classList.add('librarium-leaf');window.scrollTo({left:$target * window.innerWidth,top:0,behavior:'smooth'});setTimeout(function(){document.body.classList.remove('librarium-leaf')},400)})()",
                     null
                 )
+                webView?.postDelayed({ captureAnchor() }, if (effectiveAnimation == 0) 110L else 480L)
             } else if (direction > 0 && chapter < epub.chapters.lastIndex) {
                 changeChapter(chapter + 1)
             } else if (direction < 0 && chapter > 0) {
@@ -394,8 +410,10 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                                             // selection and scroll gestures; never consume the WebView event.
                                             if (pageMode && elapsed < 480 && kotlin.math.abs(dy) < 75) {
                                                 if (kotlin.math.abs(dx) > 90f) turnPage(if (dx < 0) 1 else -1)
-                                                else if (kotlin.math.abs(dx) < 22f && event.x > view.width * .87f) turnPage(1)
-                                                else if (kotlin.math.abs(dx) < 22f && event.x < view.width * .13f) turnPage(-1)
+                                                else if (tapZonePercent > 0 && kotlin.math.abs(dx) < 22f &&
+                                                    event.x > view.width * (1f - tapZonePercent / 100f)) turnPage(1)
+                                                else if (tapZonePercent > 0 && kotlin.math.abs(dx) < 22f &&
+                                                    event.x < view.width * tapZonePercent / 100f) turnPage(-1)
                                             }
                                         }
                                     }
@@ -426,6 +444,7 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                                                 }
                                             }
                                         }
+                                        captureAnchor()
                                         db.updateEpubPosition(book.id, expectedChapter, newY)
                                     }
                                 }
@@ -476,22 +495,42 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                                             view?.postDelayed({
                                                 view.evaluateJavascript("(function(){return Math.max(1, Math.ceil(document.documentElement.scrollWidth / window.innerWidth));})()") { result ->
                                                     pageCount = result.trim('"').toIntOrNull()?.coerceIn(1, 100000) ?: 1
-                                                    pageIndex = if (jumpToEnd) pageCount - 1
-                                                        else ReadingPosition.page(chapterFraction, pageCount)
-                                                    chapterFraction = ReadingPosition.fraction(pageIndex, pageCount)
-                                                    persistFraction()
+                                                    val toEnd = jumpToEnd
                                                     jumpToEnd = false
-                                                    view.evaluateJavascript("window.scrollTo($pageIndex * window.innerWidth, 0);", null)
-                                                    prefs.edit().putInt("page_${book.id}", pageIndex).apply()
+                                                    val fallback = if (toEnd) pageCount - 1 else
+                                                        ReadingPosition.page(chapterFraction, pageCount)
+                                                    val saved = if (toEnd) null else EpubAnchors.parse(
+                                                        prefs.getString("anchor_" + book.id, null), chapter)
+                                                    fun showPage(index: Int, alreadyScrolled: Boolean) {
+                                                        pageIndex = index.coerceIn(0, pageCount - 1)
+                                                        chapterFraction = ReadingPosition.fraction(pageIndex, pageCount)
+                                                        persistFraction()
+                                                        if (!alreadyScrolled) view.evaluateJavascript(
+                                                            "window.scrollTo($pageIndex * window.innerWidth, 0);", null)
+                                                        prefs.edit().putInt("page_" + book.id, pageIndex).apply()
+                                                    }
+                                                    if (saved == null) showPage(fallback, false)
+                                                    else view.evaluateJavascript(EpubAnchors.restoreScript(saved, true)) { raw ->
+                                                        val found = raw.trim('"').toIntOrNull()
+                                                        if (found != null && found in 0 until pageCount)
+                                                            showPage(found, true)
+                                                        else showPage(fallback, false)
+                                                    }
                                                 }
                                             }, 200)
                                         } else view?.postDelayed({
-                                            // Restore by chapter fraction after resizing/reflow. Legacy books
-                                            // with only a pixel offset still open at their saved offset.
-                                            if (chapterFraction > 0f || restoreScroll == 0) {
-                                                val fraction = chapterFraction.coerceIn(0f, 1f)
-                                                view.evaluateJavascript("(function(){var d=document.scrollingElement||document.documentElement;window.scrollTo(0,Math.round($fraction*Math.max(0,d.scrollHeight-window.innerHeight)));})()", null)
-                                            } else view.scrollTo(0, restoreScroll)
+                                            fun fallbackScroll() {
+                                                if (chapterFraction > 0f || restoreScroll == 0) {
+                                                    val fraction = chapterFraction.coerceIn(0f, 1f)
+                                                    view.evaluateJavascript("(function(){var d=document.scrollingElement||document.documentElement;window.scrollTo(0,Math.round($fraction*Math.max(0,d.scrollHeight-window.innerHeight)));})()", null)
+                                                } else view.scrollTo(0, restoreScroll)
+                                            }
+                                            val saved = EpubAnchors.parse(
+                                                prefs.getString("anchor_" + book.id, null), chapter)
+                                            if (saved == null) fallbackScroll()
+                                            else view.evaluateJavascript(EpubAnchors.restoreScript(saved, false)) { raw ->
+                                                if (raw.trim('"') != "ok") fallbackScroll()
+                                            }
                                         }, 180)
                                     }
                                 }
@@ -893,6 +932,22 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                 Text("Kontrast tekstu automatycznie dopasowany do wybranego tła.",
                     fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(10.dp))
+                Text("Strefy dotykowe zmiany strony", fontWeight = FontWeight.SemiBold)
+                Row(Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    listOf(0 to "Wyłączone", 13 to "Standardowe", 22 to "Duże").forEach { (percent, label) ->
+                        FilterChip(selected = tapZonePercent == percent,
+                            onClick = { tapZonePercent = percent; storeInt("tapZone", percent) },
+                            label = { Text(label, fontSize = 10.sp) })
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Ogranicz animacje", modifier = Modifier.weight(1f), fontSize = 12.sp)
+                    Switch(checked = reducedMotion, onCheckedChange = {
+                        reducedMotion = it
+                        prefs.edit().putBoolean("reduceMotion", it).apply()
+                    })
+                }
                 Text("Animacja przewracania stron", fontWeight = FontWeight.SemiBold)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf("Bez animacji", "Przesuwanie", "Kartka").forEachIndexed { index, label ->

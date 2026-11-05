@@ -123,6 +123,8 @@ fun SettingsStudio(
     var spread by remember { mutableStateOf(prefs.getBoolean("twoPages", true)) }
     var pdfSpread by remember { mutableStateOf(prefs.getBoolean("pdfSpread", true)) }
     var animation by remember { mutableIntStateOf(prefs.getInt("turnAnimation", 1).coerceIn(0, 2)) }
+    var tapZone by remember { mutableIntStateOf(prefs.getInt("tapZone", 13).coerceIn(0, 30)) }
+    var reduceMotion by remember { mutableStateOf(prefs.getBoolean("reduceMotion", false)) }
     var brightness by remember { mutableFloatStateOf(prefs.getInt("brightness", -1).toFloat()) }
     var goal by remember { mutableIntStateOf(goals.getInt("daily_minutes", 30).coerceIn(5, 180)) }
 
@@ -302,6 +304,21 @@ fun SettingsStudio(
                                         }, label = { Text(n) })
                                     }
                                 }
+                                Text("Strefy dotykowe przy krawędziach", fontSize = 13.sp)
+                                Row(Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    listOf(0 to "Brak", 13 to "Standardowe", 22 to "Duże").forEach { (percent, label) ->
+                                        FilterChip(selected = tapZone == percent,
+                                            onClick = { tapZone = percent; prefs.edit().putInt("tapZone", percent).apply() },
+                                            label = { Text(label) })
+                                    }
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Ogranicz animacje", modifier = Modifier.weight(1f), fontSize = 13.sp)
+                                    Switch(checked = reduceMotion, onCheckedChange = {
+                                        reduceMotion = it; prefs.edit().putBoolean("reduceMotion", it).apply()
+                                    })
+                                }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text("Własna jasność czytnika", modifier = Modifier.weight(1f), fontSize = 13.sp)
                                     Switch(checked = brightness >= 0, onCheckedChange = {
@@ -414,7 +431,7 @@ fun SettingsStudio(
                             }
                         }
                     }
-                    Text("Librarium 0.14 · Backup Foundation", fontSize = 11.sp,
+                    Text("Librarium 0.15 · Reader Position", fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
