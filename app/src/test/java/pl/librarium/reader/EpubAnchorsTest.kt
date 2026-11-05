@@ -32,7 +32,7 @@ class EpubAnchorsTest {
     @Test fun restoreScriptQuotesUntrustedText() {
         val passage = "The paragraph includes \"quoted text\" and '${'$'}{}' characters."
         val script = EpubAnchors.restoreScript(EpubTextAnchor(0, 5, passage), paged = true)
-        assertTrue(script.contains("JSON")) .not() // script contains generated literal, no JSON parser dependency
+        assertFalse(script.contains("JSON.parse"))
         assertTrue(script.contains("var wanted="))
         assertTrue(script.contains("return String(index)"))
         assertTrue(EpubAnchors.restoreScript(EpubTextAnchor(0, 5, passage), false).contains("return 'ok'"))
