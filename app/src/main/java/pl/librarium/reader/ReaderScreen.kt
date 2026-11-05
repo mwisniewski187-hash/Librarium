@@ -495,22 +495,42 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                                             view?.postDelayed({
                                                 view.evaluateJavascript("(function(){return Math.max(1, Math.ceil(document.documentElement.scrollWidth / window.innerWidth));})()") { result ->
                                                     pageCount = result.trim('"').toIntOrNull()?.coerceIn(1, 100000) ?: 1
-                                                    pageIndex = if (jumpToEnd) pageCount - 1
-                                                        else ReadingPosition.page(chapterFraction, pageCount)
-                                                    chapterFraction = ReadingPosition.fraction(pageIndex, pageCount)
-                                                    persistFraction()
+                                                    val toEnd = jumpToEnd
                                                     jumpToEnd = false
-                                                    view.evaluateJavascript("window.scrollTo($pageIndex * window.innerWidth, 0);", null)
-                                                    prefs.edit().putInt("page_${book.id}", pageIndex).apply()
+                                                    val fallback = if (toEnd) pageCount - 1 else
+                                                        ReadingPosition.page(chapterFraction, pageCount)
+                                                    val saved = if (toEnd) null else EpubAnchors.parse(
+                                                        prefs.getString("anchor_" + book.id, null), chapter)
+                                                    fun showPage(index: Int, alreadyScrolled: Boolean) {
+                                                        pageIndex = index.coerceIn(0, pageCount - 1)
+                                                        chapterFraction = ReadingPosition.fraction(pageIndex, pageCount)
+                                                        persistFraction()
+                                                        if (!alreadyScrolled) view.evaluateJavascript(
+                                                            "window.scrollTo($pageIndex * window.innerWidth, 0);", null)
+                                                        prefs.edit().putInt("page_" + book.id, pageIndex).apply()
+                                                    }
+                                                    if (saved == null) showPage(fallback, false)
+                                                    else view.evaluateJavascript(EpubAnchors.restoreScript(saved, true)) { raw ->
+                                                        val found = raw.trim('"').toIntOrNull()
+                                                        if (found != null && found in 0 until pageCount)
+                                                            showPage(found, true)
+                                                        else showPage(fallback, false)
+                                                    }
                                                 }
                                             }, 200)
                                         } else view?.postDelayed({
-                                            // Restore by chapter fraction after resizing/reflow. Legacy books
-                                            // with only a pixel offset still open at their saved offset.
-                                            if (chapterFraction > 0f || restoreScroll == 0) {
-                                                val fraction = chapterFraction.coerceIn(0f, 1f)
-                                                view.evaluateJavascript("(function(){var d=document.scrollingElement||document.documentElement;window.scrollTo(0,Math.round($fraction*Math.max(0,d.scrollHeight-window.innerHeight)));})()", null)
-                                            } else view.scrollTo(0, restoreScroll)
+                                            fun fallbackScroll() {
+                                                if (chapterFraction > 0f || restoreScroll == 0) {
+                                                    val fraction = chapterFraction.coerceIn(0f, 1f)
+                                                    view.evaluateJavascript("(function(){var d=document.scrollingElement||document.documentElement;window.scrollTo(0,Math.round($fraction*Math.max(0,d.scrollHeight-window.innerHeight)));})()", null)
+                                                } else view.scrollTo(0, restoreScroll)
+                                            }
+                                            val saved = EpubAnchors.parse(
+                                                prefs.getString("anchor_" + book.id, null), chapter)
+                                            if (saved == null) fallbackScroll()
+                                            else view.evaluateJavascript(EpubAnchors.restoreScript(saved, false)) { raw ->
+                                                if (raw.trim('"') != "ok") fallbackScroll()
+                                            }
                                         }, 180)
                                     }
                                 }
