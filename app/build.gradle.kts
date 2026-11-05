@@ -12,8 +12,8 @@ android {
         applicationId = "pl.librarium.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 14
-        versionName = "0.14.0-backup-foundation"
+        versionCode = 15
+        versionName = "0.15.0-epub-anchors"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {
