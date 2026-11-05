@@ -26,7 +26,7 @@ import kotlin.math.roundToInt
 
 private enum class StudioTab(val title: String) {
     READER("Czytanie"), THEME("Wygląd"), CONTROL("Sterowanie"),
-    LIBRARY("Biblioteka"), BACKUP("Kopia danych"), STATS("Statystyki")
+    LIBRARY("Biblioteka"), STATS("Statystyki")
 }
 
 @Composable
@@ -333,8 +333,7 @@ fun SettingsStudio(
                                     singleLine = true, modifier = Modifier.fillMaxWidth()
                                 )
                             }
-                        }
-                        StudioTab.BACKUP -> {
+
                             StudioPanel("Kopia całej biblioteki",
                                 "Twoje książki, zakładki, notatki, półki i ustawienia pozostają pod Twoją kontrolą.") {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -342,7 +341,7 @@ fun SettingsStudio(
                                         tint = MaterialTheme.colorScheme.secondary)
                                     Spacer(Modifier.width(10.dp))
                                     Column {
-                                        Text("Lokalny archiwum ZIP", fontWeight = FontWeight.Medium)
+                                        Text("Lokalne archiwum ZIP", fontWeight = FontWeight.Medium)
                                         Text("Wybierz miejsce zapisania w pamięci urządzenia.",
                                             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
