@@ -1,0 +1,394 @@
+package pl.librarium.data
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.Cursor
+import android.database.sqlite.SQLiteDatabase
+import android.net.Uri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.*
+import java.security.MessageDigest
+import java.util.UUID
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+
+/**
+ * Portable local backup. Export/restore require explicit user action through the SAF.
+ * Restores merge data; existing books and settings are never deleted or overwritten.
+ * All book payloads are bounded and verified before a database write.
+ */
+class LibraryBackup(private val context: Context, private val helper: LibraryDb) {
+    data class RestoreResult(val booksAdded: Int, val booksReused: Int, val notesAdded: Int, val shelvesAdded: Int)
+    private data class BookEntry(val id: String, val name: String, val sha: String, val size: Long)
+    private val names = listOf("books", "bookmarks", "reader_notes", "reading_sessions", "collections", "collection_books")
+    private val bookLimit = 150L * 1024L * 1024L
+    private val archiveLimit = 1024L * 1024L * 1024L
+    private val manifestLimit = 24 * 1024 * 1024
+
+    suspend fun export(uri: Uri): Int = withContext(Dispatchers.IO) {
+        val stream = context.contentResolver.openOutputStream(uri, "w")
+            ?: throw IOException("Nie można zapisać kopii")
+        stream.use { exportTo(it) }
+    }
+    suspend fun restore(uri: Uri): RestoreResult = withContext(Dispatchers.IO) {
+        val stream = context.contentResolver.openInputStream(uri)
+            ?: throw IOException("Nie można otworzyć kopii")
+        stream.use { restoreFrom(it) }
+    }
+
+    fun exportTo(output: OutputStream): Int {
+        val snapshot = JSONObject()
+        val sql = helper.readableDatabase
+        for (table in names) snapshot.put(table, rows(sql, table))
+        val books = snapshot.getJSONArray("books")
+        if (books.length() > 2500) throw IOException("Przekroczono limit liczby książek")
+        val list = JSONArray()
+        val files = mutableListOf<Pair<File, String>>()
+        var size = 0L
+        for (i in 0 until books.length()) {
+            val row = books.getJSONObject(i)
+            val format = row.getString("format").lowercase()
+            if (format != "epub" && format != "pdf") throw IOException("Nieznany format")
+            val file = File(row.getString("path"))
+            if (!file.isFile || file.length() == 0L || file.length() > bookLimit)
+                throw IOException("Niedostępny plik: " + row.optString("title"))
+            size += file.length()
+            if (size > archiveLimit) throw IOException("Kopia przekracza 1 GB")
+            val name = "books/" + i.toString().padStart(5, '0') + "." + format
+            list.put(JSONObject().put("id", row.getString("id"))
+                .put("entry", name).put("size", file.length()).put("sha256", sha256(file)))
+            files += file to name
+        }
+        val manifest = JSONObject().put("app", "Librarium").put("version", 1)
+            .put("exportedAt", System.currentTimeMillis()).put("tables", snapshot)
+            .put("files", list).put("preferences", savePreferences())
+        val bytes = manifest.toString().toByteArray(Charsets.UTF_8)
+        if (bytes.size > manifestLimit) throw IOException("Zbyt duża lista danych")
+        ZipOutputStream(output.buffered()).use { zip ->
+            zip.putNextEntry(ZipEntry("manifest.json"))
+            zip.write(bytes)
+            zip.closeEntry()
+            for ((file, name) in files) {
+                zip.putNextEntry(ZipEntry(name))
+                file.inputStream().use { it.copyTo(zip, 32768) }
+                zip.closeEntry()
+            }
+        }
+        return books.length()
+    }
+
+    fun restoreFrom(input: InputStream): RestoreResult {
+        val staging = File(context.cacheDir, "restore-" + UUID.randomUUID())
+        if (!staging.mkdirs()) throw IOException("Nie można utworzyć katalogu tymczasowego")
+        try {
+            val expected = LinkedHashMap<String, BookEntry>()
+            val staged = LinkedHashMap<String, File>()
+            var manifest: JSONObject? = null
+            var payload = 0L
+            ZipInputStream(input.buffered()).use { zip ->
+                var count = 0
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    count++
+                    if (count > 2501 || entry.isDirectory) throw IOException("Nieprawidłowa liczba elementów kopii")
+                    if (count == 1) {
+                        if (entry.name != "manifest.json") throw IOException("Brak nagłówka Librarium")
+                        manifest = JSONObject(String(readBounded(zip, manifestLimit), Charsets.UTF_8))
+                        val m = manifest!!
+                        if (m.optString("app") != "Librarium" || m.optInt("version") != 1)
+                            throw IOException("Nieobsługiwana wersja kopii")
+                        val files = m.getJSONArray("files")
+                        val bookRows = m.getJSONObject("tables").getJSONArray("books")
+                        if (files.length() > 2500 || files.length() != bookRows.length())
+                            throw IOException("Niespójny spis plików")
+                        val bookIds = mutableSetOf<String>()
+                        for (i in 0 until files.length()) {
+                            val o = files.getJSONObject(i)
+                            val id = o.getString("id")
+                            val name = o.getString("entry")
+                            val hash = o.getString("sha256")
+                            val length = o.getLong("size")
+                            if (id.isBlank() || !bookIds.add(id) ||
+                                !Regex("books/[0-9]{5}\\.(epub|pdf)").matches(name) ||
+                                !Regex("[a-f0-9]{64}").matches(hash) ||
+                                length <= 0 || length > bookLimit || expected.containsKey(name))
+                                throw IOException("Nieprawidłowe dane kopii")
+                            expected[name] = BookEntry(id, name, hash, length)
+                        }
+                        val idsInSql = (0 until bookRows.length()).map {
+                            bookRows.getJSONObject(it).getString("id")
+                        }.toSet()
+                        if (idsInSql != bookIds) throw IOException("Niespójne identyfikatory książek")
+                    } else {
+                        val item = expected[entry.name] ?: throw IOException("Nieznany element ZIP")
+                        if (staged.containsKey(entry.name)) throw IOException("Powielony plik ZIP")
+                        val temporary = File(staging, item.name.substringAfterLast('/'))
+                        val md = MessageDigest.getInstance("SHA-256")
+                        var bytes = 0L
+                        temporary.outputStream().use { output ->
+                            val buffer = ByteArray(32768)
+                            while (true) {
+                                val n = zip.read(buffer)
+                                if (n < 0) break
+                                bytes += n
+                                payload += n
+                                if (bytes > item.size || payload > archiveLimit)
+                                    throw IOException("Przekroczono dozwolony rozmiar kopii")
+                                output.write(buffer, 0, n)
+                                md.update(buffer, 0, n)
+                            }
+                        }
+                        val digest = md.digest().joinToString("") { "%02x".format(it) }
+                        if (bytes != item.size || digest != item.sha)
+                            throw IOException("Uszkodzone dane książki w archiwum")
+                        staged[item.name] = temporary
+                    }
+                    zip.closeEntry()
+                }
+            }
+            val parsed = manifest ?: throw IOException("Pusta kopia")
+            if (staged.size != expected.size) throw IOException("Brak plików z kopii")
+            return merge(parsed.getJSONObject("tables"),
+                parsed.optJSONObject("preferences") ?: JSONObject(), expected.values, staged)
+        } finally {
+            staging.deleteRecursively()
+        }
+    }
+
+    private fun merge(data: JSONObject, preferences: JSONObject,
+                      list: Collection<BookEntry>, files: Map<String, File>): RestoreResult {
+        val sql = helper.writableDatabase
+        val idMap = mutableMapOf<String, String>()
+        val collectionIds = mutableMapOf<Long, Long>()
+        val created = mutableListOf<File>()
+        val bySha = helper.allBooks().mapNotNull { book ->
+            book.checksum?.let { it to book.id }
+        }.toMap().toMutableMap()
+        val index = list.associateBy { it.id }
+        var added = 0
+        var reused = 0
+        var notes = 0
+        var shelves = 0
+        var committed = false
+        sql.beginTransaction()
+        try {
+            val books = data.getJSONArray("books")
+            for (i in 0 until books.length()) {
+                val row = books.getJSONObject(i)
+                val oldId = row.getString("id")
+                val item = index[oldId] ?: throw IOException("Brakuje pozycji książki")
+                val existing = bySha[item.sha]
+                if (existing != null) {
+                    idMap[oldId] = existing
+                    reused++
+                    continue
+                }
+                val format = row.getString("format").lowercase()
+                if (format != "epub" && format != "pdf" ||
+                    !item.name.endsWith("." + format)) throw IOException("Błędny format")
+                val id = UUID.randomUUID().toString()
+                val target = File(context.filesDir, "books/" + id + "." + format)
+                if (!target.parentFile!!.exists() && !target.parentFile!!.mkdirs())
+                    throw IOException("Nie można zapisać plików")
+                files[item.name]!!.copyTo(target, overwrite = false)
+                created += target
+                val value = contentValues(row).apply {
+                    put("id", id)
+                    put("path", target.absolutePath)
+                    put("checksum", item.sha)
+                }
+                sql.insertOrThrow("books", null, value)
+                bySha[item.sha] = id
+                idMap[oldId] = id
+                added++
+            }
+            val collectionRows = data.getJSONArray("collections")
+            for (i in 0 until collectionRows.length()) {
+                val row = collectionRows.getJSONObject(i)
+                val name = row.getString("name")
+                val prior = sql.rawQuery(
+                    "SELECT id FROM collections WHERE name=? COLLATE NOCASE LIMIT 1",
+                    arrayOf(name)
+                ).use { c -> if (c.moveToFirst()) c.getLong(0) else null }
+                val current = if (prior != null) prior else {
+                    shelves++
+                    sql.insertOrThrow("collections", null, contentValues(row).apply { remove("id") })
+                }
+                collectionIds[row.getLong("id")] = current
+            }
+            val memberships = data.getJSONArray("collection_books")
+            for (i in 0 until memberships.length()) {
+                val row = memberships.getJSONObject(i)
+                val bookId = idMap[row.getString("book_id")] ?: continue
+                val collectionId = collectionIds[row.getLong("collection_id")] ?: continue
+                sql.insertWithOnConflict("collection_books", null, ContentValues().apply {
+                    put("book_id", bookId)
+                    put("collection_id", collectionId)
+                }, SQLiteDatabase.CONFLICT_IGNORE)
+            }
+            for (table in listOf("bookmarks", "reader_notes", "reading_sessions")) {
+                val rows = data.getJSONArray(table)
+                for (i in 0 until rows.length()) {
+                    val row = rows.getJSONObject(i)
+                    val bookId = idMap[row.getString("book_id")] ?: continue
+                    val unique = when (table) {
+                        "bookmarks" -> listOf("book_id", "chapter", "scroll_y", "label", "fraction")
+                        "reader_notes" -> listOf("book_id", "chapter", "fraction", "quote", "comment", "created_at")
+                        else -> listOf("book_id", "seconds", "started_at")
+                    }
+                    val parts = mutableListOf<String>()
+                    val parameters = mutableListOf<String>()
+                    for (key in unique) {
+                        if (key != "book_id" && row.isNull(key)) {
+                            parts += key + " IS NULL"
+                        } else {
+                            parts += key + "=?"
+                            parameters += if (key == "book_id") bookId else row.get(key).toString()
+                        }
+                    }
+                    val exists = sql.rawQuery("SELECT 1 FROM " + table + " WHERE " +
+                        parts.joinToString(" AND ") + " LIMIT 1", parameters.toTypedArray())
+                        .use { it.moveToFirst() }
+                    if (!exists) {
+                        sql.insertOrThrow(table, null, contentValues(row).apply {
+                            remove("id")
+                            put("book_id", bookId)
+                        })
+                        if (table == "reader_notes") notes++
+                    }
+                }
+            }
+            sql.setTransactionSuccessful()
+            committed = true
+        } finally {
+            sql.endTransaction()
+            if (!committed) created.forEach { it.delete() }
+        }
+        restorePreferences(preferences, idMap)
+        return RestoreResult(added, reused, notes, shelves)
+    }
+
+    private fun rows(db: SQLiteDatabase, name: String): JSONArray =
+        db.rawQuery("SELECT * FROM " + name, null).use { cursor ->
+            JSONArray().apply {
+                while (cursor.moveToNext()) {
+                    val row = JSONObject()
+                    for (i in 0 until cursor.columnCount) {
+                        val value: Any = when (cursor.getType(i)) {
+                            Cursor.FIELD_TYPE_NULL -> JSONObject.NULL
+                            Cursor.FIELD_TYPE_INTEGER -> cursor.getLong(i)
+                            Cursor.FIELD_TYPE_FLOAT -> cursor.getDouble(i)
+                            Cursor.FIELD_TYPE_STRING -> cursor.getString(i)
+                            else -> throw IOException("Nieobsługiwany typ danych")
+                        }
+                        row.put(cursor.getColumnName(i), value)
+                    }
+                    put(row)
+                }
+            }
+        }
+
+    private fun contentValues(row: JSONObject): ContentValues = ContentValues().apply {
+        val keys = row.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            when (val value = row.get(key)) {
+                JSONObject.NULL -> putNull(key)
+                is Int -> put(key, value)
+                is Long -> put(key, value)
+                is Float -> put(key, value)
+                is Double -> put(key, value)
+                is Boolean -> put(key, if (value) 1 else 0)
+                else -> put(key, value.toString())
+            }
+        }
+    }
+
+    private fun savePreferences(): JSONObject = JSONObject().apply {
+        for (name in listOf("settings", "reader_settings", "reading_goals", "library_shelf")) {
+            val stored = context.getSharedPreferences(name, Context.MODE_PRIVATE)
+            val body = JSONObject()
+            for ((key, value) in stored.all) {
+                // Deliberately exclude source domains, credentials and transient setup flags.
+                if (name == "settings" && key != "darkUi") continue
+                val item = when (value) {
+                    is Boolean -> JSONObject().put("kind", "bool").put("value", value)
+                    is Int -> JSONObject().put("kind", "int").put("value", value)
+                    is Long -> JSONObject().put("kind", "long").put("value", value)
+                    is Float -> JSONObject().put("kind", "float").put("value", value.toDouble())
+                    is String -> JSONObject().put("kind", "string").put("value", value)
+                    is Set<*> -> JSONObject().put("kind", "set")
+                        .put("value", JSONArray(value.filterIsInstance<String>()))
+                    else -> null
+                }
+                if (item != null) body.put(key, item)
+            }
+            put(name, body)
+        }
+    }
+
+    private fun restorePreferences(input: JSONObject, map: Map<String, String>) {
+        for (name in listOf("settings", "reader_settings", "reading_goals", "library_shelf")) {
+            val source = input.optJSONObject(name) ?: continue
+            val pref = context.getSharedPreferences(name, Context.MODE_PRIVATE)
+            val changes = pref.edit()
+            val keys = source.keys()
+            while (keys.hasNext()) {
+                val original = keys.next()
+                if (name == "settings" && original != "darkUi") continue
+                val prefix = if (name == "reader_settings")
+                    map.keys.firstOrNull { original.startsWith(it + ".") } else null
+                val key = if (prefix != null) map[prefix] + original.substring(prefix.length) else original
+                val value = source.optJSONObject(original) ?: continue
+                if (name == "library_shelf" && key == "favorites") {
+                    val set = pref.getStringSet(key, emptySet()).orEmpty().toMutableSet()
+                    val arr = value.optJSONArray("value") ?: continue
+                    for (i in 0 until arr.length()) map[arr.optString(i)]?.let { set.add(it) }
+                    changes.putStringSet(key, set)
+                } else if (!pref.contains(key)) {
+                    when (value.optString("kind")) {
+                        "bool" -> changes.putBoolean(key, value.optBoolean("value"))
+                        "int" -> changes.putInt(key, value.optInt("value"))
+                        "long" -> changes.putLong(key, value.optLong("value"))
+                        "float" -> changes.putFloat(key, value.optDouble("value").toFloat())
+                        "string" -> changes.putString(key, value.optString("value"))
+                        "set" -> {
+                            val array = value.optJSONArray("value") ?: continue
+                            changes.putStringSet(key,
+                                (0 until array.length()).map { array.optString(it) }.toSet())
+                        }
+                    }
+                }
+            }
+            if (!changes.commit()) throw IOException("Nie można odtworzyć ustawień")
+        }
+    }
+
+    private fun readBounded(input: InputStream, maximum: Int): ByteArray {
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) return output.toByteArray()
+            if (output.size() + n > maximum) throw IOException("Zbyt duża lista danych kopii")
+            output.write(buffer, 0, n)
+        }
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(32768)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                digest.update(buffer, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+}
