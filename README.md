@@ -1,3 +1,11 @@
+# Librarium — natywny czytnik EPUB/PDF na Androida
+
+**Aktualny kod:** v0.13 Library Plus. **Plan następnych dużych wydań:** [Librarium 2.0 — ROADMAP 0.14–0.20](ROADMAP_LIBRARIUM_2_0.md). Etapy można śledzić w [GitHub Issues](https://github.com/mwisniewski187-hash/Librarium/issues). Funkcje opisane jako planowane NIE są jeszcze wdrożone. APK i testy są generowane w [Actions](https://github.com/mwisniewski187-hash/Librarium/actions). Test na fizycznym 13-calowym tablecie pozostaje odrębną weryfikacją.
+
+---
+
+## Historyczne opisy wersji (poniżej)
+
 # Librarium 0.10 — Reader Experience (Android)
 
 Nowości: responsywne rozkładówki EPUB, własny profil typografii, przypisy bieżącego rozdziału w panelu bocznym, lokalne notatki z cytatami, słownik i tłumaczenie przez świadomie otwieraną zewnętrzną przeglądarkę oraz ręczne przycinanie marginesów PDF. Zachowano tryb skupienia i animacje stron.
