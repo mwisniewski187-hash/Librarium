@@ -45,6 +45,7 @@ import androidx.work.WorkManager
 import pl.librarium.network.BookDownloadWorker
 import pl.librarium.data.BookImporter
 import pl.librarium.data.LibraryDb
+import pl.librarium.data.LibraryBackup
 import pl.librarium.data.LocalBook
 import pl.librarium.data.ReadingStatus
 import pl.librarium.data.BookCollection
@@ -92,6 +93,9 @@ private fun LibrariumApp(db: LibraryDb, darkMode: Boolean, onDarkMode: (Boolean)
     var reading by remember { mutableStateOf<LocalBook?>(null) }
     var message by remember { mutableStateOf("") }
     var zDomain by remember { mutableStateOf(preferences.getString("zDomain", "").orEmpty()) }
+    val backupManager = remember(context, db) { LibraryBackup(context, db) }
+    var backupBusy by remember { mutableStateOf(false) }
+    var restoreArchive by remember { mutableStateOf<android.net.Uri?>(null) }
     val workManager = remember(context) { WorkManager.getInstance(context) }
     val downloadJobs by remember(workManager) {
         workManager.getWorkInfosByTagFlow(BookDownloadWorker.TAG)
@@ -125,6 +129,24 @@ private fun LibrariumApp(db: LibraryDb, darkMode: Boolean, onDarkMode: (Boolean)
             message = "Zaimportowano: $imported" + if (errors.isEmpty()) "" else " • ${errors.first()}"
         }
     }
+    val backupWriter = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        if (uri != null && !backupBusy) scope.launch {
+            backupBusy = true
+            try {
+                val exported = backupManager.export(uri)
+                message = "Zapisano kopię: $exported książek. Przechowuj archiwum w bezpiecznym miejscu."
+            } catch (e: Exception) {
+                message = "Eksport nie powiódł się: " + (e.message ?: "nieznany błąd") +
+                    ". Nie używaj niekompletnego archiwum."
+            } finally { backupBusy = false }
+        }
+    }
+    val backupReader = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && !backupBusy) restoreArchive = uri
+    }
+
     fun beginDownload(book: CatalogBook) {
         try {
             BookDownloadWorker.enqueue(context, book)
@@ -211,7 +233,42 @@ private fun LibrariumApp(db: LibraryDb, darkMode: Boolean, onDarkMode: (Boolean)
                         darkMode = darkMode, onDarkMode = onDarkMode,
                         readingSeconds = db.readingTimeSeconds(),
                         dailySeconds = db.dailyReadingSeconds(),
-                        onImport = { picker.launch(arrayOf("application/epub+zip", "application/pdf")) }
+                        onImport = { picker.launch(arrayOf("application/epub+zip", "application/pdf")) },
+                        onBackupExport = { if (!backupBusy) backupWriter.launch("Librarium-backup.zip") },
+                        onBackupImport = { if (!backupBusy) backupReader.launch(arrayOf(
+                            "application/zip", "application/x-zip-compressed", "application/octet-stream"
+                        )) },
+                        backupBusy = backupBusy
+                    )
+                }
+                val toRestore = restoreArchive
+                if (toRestore != null) {
+                    AlertDialog(
+                        onDismissRequest = { restoreArchive = null },
+                        title = { Text("Przywracanie biblioteki") },
+                        text = { Text("Librarium sprawdzi integralność archiwum i połączy dane z obecną biblioteką. Istniejące książki nie zostaną usunięte. Wybierz wyłącznie zaufaną kopię ZIP.") },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                restoreArchive = null
+                                scope.launch {
+                                    backupBusy = true
+                                    try {
+                                        val result = backupManager.restore(toRestore)
+                                        refresh()
+                                        message = "Przywrócono: dodano " + result.booksAdded +
+                                            " książek, wykorzystano " + result.booksReused +
+                                            " istniejących, zapisano " + result.notesAdded +
+                                            " notatek i " + result.shelvesAdded + " półek."
+                                    } catch (e: Exception) {
+                                        message = "Nie udało się przywrócić kopii: " +
+                                            (e.message ?: "błąd walidacji")
+                                    } finally { backupBusy = false }
+                                }
+                            }, enabled = !backupBusy) { Text("Sprawdź i przywróć") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { restoreArchive = null }) { Text("Anuluj") }
+                        }
                     )
                 }
                 if (message.isNotEmpty()) {
