@@ -19,14 +19,18 @@ data class EpubTextAnchor(val chapter: Int, val blockIndex: Int, val snippet: St
 
 object EpubAnchors {
     private const val SELECTOR = "p,li,blockquote,h1,h2,h3,h4,h5,h6"
-    fun parse(raw: String?, currentChapter: Int): EpubTextAnchor? = runCatching {
-        val o = JSONObject(raw ?: return null)
-        if (o.optInt("version") != 1 || o.optInt("chapter") != currentChapter) return null
-        val index = o.optInt("block", -1)
-        val snippet = o.optString("snippet").trim()
-        if (index < 0 || index > 200_000 || snippet.length !in 4..96) return null
-        EpubTextAnchor(currentChapter, index, snippet)
-    }.getOrNull()
+    fun parse(raw: String?, currentChapter: Int): EpubTextAnchor? {
+        return runCatching {
+            val o = JSONObject(raw ?: return@runCatching null)
+            if (o.optInt("version") != 1 || o.optInt("chapter") != currentChapter)
+                return@runCatching null
+            val index = o.optInt("block", -1)
+            val snippet = o.optString("snippet").trim()
+            if (index < 0 || index > 200_000 || snippet.length !in 4..96)
+                return@runCatching null
+            EpubTextAnchor(currentChapter, index, snippet)
+        }.getOrNull()
+    }
 
     /** evaluateJavascript returns a JSON-encoded JS string containing our JSON payload. */
     fun parseJavascriptResult(raw: String?, chapter: Int): EpubTextAnchor? = runCatching {
