@@ -26,7 +26,7 @@ import kotlin.math.roundToInt
 
 private enum class StudioTab(val title: String) {
     READER("Czytanie"), THEME("Wygląd"), CONTROL("Sterowanie"),
-    LIBRARY("Biblioteka"), STATS("Statystyki")
+    LIBRARY("Biblioteka"), BACKUP("Kopia danych"), STATS("Statystyki")
 }
 
 @Composable
@@ -98,7 +98,8 @@ private fun StudioPagePreview(palette: Int, font: Float, leading: Float, margin:
 fun SettingsStudio(
     zDomain: String, onZDomain: (String) -> Unit,
     darkMode: Boolean, onDarkMode: (Boolean) -> Unit,
-    readingSeconds: Long, dailySeconds: List<Long>, onImport: () -> Unit
+    readingSeconds: Long, dailySeconds: List<Long>, onImport: () -> Unit,
+    onBackupExport: () -> Unit = {}, onBackupImport: () -> Unit = {}, backupBusy: Boolean = false
 ) {
     val ctx = LocalContext.current
     val prefs = remember(ctx) { ctx.getSharedPreferences("reader_settings", Context.MODE_PRIVATE) }
@@ -333,6 +334,49 @@ fun SettingsStudio(
                                 )
                             }
                         }
+                        StudioTab.BACKUP -> {
+                            StudioPanel("Kopia całej biblioteki",
+                                "Twoje książki, zakładki, notatki, półki i ustawienia pozostają pod Twoją kontrolą.") {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Rounded.Inventory2, null,
+                                        tint = MaterialTheme.colorScheme.secondary)
+                                    Spacer(Modifier.width(10.dp))
+                                    Column {
+                                        Text("Lokalny archiwum ZIP", fontWeight = FontWeight.Medium)
+                                        Text("Wybierz miejsce zapisania w pamięci urządzenia.",
+                                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                                Button(onClick = onBackupExport, enabled = !backupBusy) {
+                                    Icon(Icons.Rounded.SaveAlt, null, Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Zapisz kopię bezpieczeństwa")
+                                }
+                                Text("Eksport obejmuje pliki EPUB/PDF i dane z bazy, bez haseł i adresów źródeł online.",
+                                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            StudioPanel("Odzyskaj dane",
+                                "Sprawdź archiwum, a następnie połącz jego zawartość z istniejącą biblioteką.") {
+                                OutlinedButton(onClick = onBackupImport, enabled = !backupBusy) {
+                                    Icon(Icons.Rounded.RestorePage, null, Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Przywróć kopię ZIP")
+                                }
+                                Text("Przywracanie nie usuwa dotychczasowych książek. Duplikaty plików są rozpoznawane po sumach kontrolnych. Dodawane są brakujące notatki oraz półki.",
+                                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (backupBusy) {
+                                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                    Text("Trwa przetwarzanie plików. Nie zamykaj aplikacji.",
+                                        fontSize = 12.sp)
+                                }
+                            }
+                            StudioPanel("Prywatność i bezpieczeństwo") {
+                                Text("Librarium nie wysyła kopii do internetu. Plik archiwum może zawierać prywatne notatki i pełną treść książek — przechowuj go w zaufanym miejscu.",
+                                    fontSize = 12.sp)
+                                Text("Przywracanie jest obecnie bezpiecznym scalaniem, bez kasowania danych. W razie błędu walidacji archiwum biblioteka pozostaje bez zmian.",
+                                    fontSize = 12.sp)
+                            }
+                        }
                         StudioTab.STATS -> {
                             val minutes = (dailySeconds.lastOrNull() ?: 0L) / 60L
                             StudioPanel("Twój dzienny cel", "Statystyki pozostają na urządzeniu.") {
@@ -371,7 +415,7 @@ fun SettingsStudio(
                             }
                         }
                     }
-                    Text("Librarium 0.11 · Native UI Studio", fontSize = 11.sp,
+                    Text("Librarium 0.14 · Backup Foundation", fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
