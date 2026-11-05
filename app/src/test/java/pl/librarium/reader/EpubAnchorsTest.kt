@@ -3,7 +3,12 @@ package pl.librarium.reader
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class EpubAnchorsTest {
     @Test fun roundTripAndChapterGuard() {
         val original = EpubTextAnchor(4, 34, "Nawet po zmianie rozmiaru tekstu")
