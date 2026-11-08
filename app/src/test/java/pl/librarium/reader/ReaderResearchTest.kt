@@ -90,4 +90,30 @@ class ReaderResearchTest {
         }
         clear()
     }
+
+    @Test fun migrationFromVersionFiveCreatesHighlightsWithoutDroppingBooks() {
+        clear()
+        val original = ctx.openOrCreateDatabase("librarium.db", Context.MODE_PRIVATE, null)
+        original.execSQL("""CREATE TABLE books (
+            id TEXT PRIMARY KEY,title TEXT NOT NULL,author TEXT NOT NULL,
+            path TEXT NOT NULL,format TEXT NOT NULL,added_at INTEGER NOT NULL,
+            chapter INTEGER NOT NULL DEFAULT 0,scroll_y INTEGER NOT NULL DEFAULT 0,
+            pdf_page INTEGER NOT NULL DEFAULT 0,last_read_at INTEGER NOT NULL DEFAULT 0,
+            checksum TEXT,reading_status TEXT NOT NULL DEFAULT 'PLANNED')""")
+        original.execSQL("""INSERT INTO books(id,title,author,path,format,added_at)
+            VALUES('legacy','Starsza książka','Autor','/legacy.epub','epub',100)""")
+        original.version = 5
+        original.close()
+        LibraryDb(ctx).use { upgraded ->
+            assertEquals(6, upgraded.readableDatabase.version)
+            assertEquals("Starsza książka", upgraded.allBooks().single().title)
+            assertTrue(upgraded.highlights("legacy").isEmpty())
+            val key = upgraded.addHighlight("legacy", 0, "Fragment tekstu",
+                """{"version":1,"s":[0],"so":0,"e":[0],"eo":14,"quote":"Fragment tekstu"}""",
+                "blue", "")
+            assertTrue(key > 0)
+            assertEquals("blue", upgraded.highlights("legacy").single().color)
+        }
+        clear()
+    }
 }
