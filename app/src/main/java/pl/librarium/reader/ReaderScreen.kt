@@ -124,6 +124,9 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
     var highlightColor by remember { mutableStateOf("gold") }
     var highlightComment by remember { mutableStateOf("") }
     var highlightError by remember { mutableStateOf("") }
+    var lastSelection by remember(book.id) { mutableStateOf<EpubSelection?>(null) }
+    var lastSelectionChapter by remember(book.id) { mutableIntStateOf(-1) }
+    var lastSelectionAt by remember(book.id) { mutableLongStateOf(0L) }
     var pendingHighlightJump by remember { mutableStateOf<ReadingHighlight?>(null) }
     var editingNote by remember { mutableStateOf<ReaderNote?>(null) }
     var editNoteComment by remember { mutableStateOf("") }
@@ -322,7 +325,10 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
     fun captureHighlight() {
         if (archive == null || webView == null) return
         webView?.evaluateJavascript(EpubHighlightScripts.captureSelection()) { raw ->
-            val selection = EpubHighlightScripts.readSelection(raw)
+            val selection = EpubHighlightScripts.readSelection(raw) ?: lastSelection?.takeIf {
+                lastSelectionChapter == chapter &&
+                    android.os.SystemClock.elapsedRealtime() - lastSelectionAt < 120_000L
+            }
             if (selection == null) {
                 highlightError = "Najpierw zaznacz co najmniej dwa znaki w treści książki."
                 showNotes = true
@@ -466,6 +472,17 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                                             downX = event.x; downY = event.y; downTime = android.os.SystemClock.uptimeMillis()
                                         }
                                         MotionEvent.ACTION_UP -> {
+                                            val selectionChapter = chapter
+                                            postDelayed({
+                                                evaluateJavascript(EpubHighlightScripts.captureSelection()) { result ->
+                                                    val captured = EpubHighlightScripts.readSelection(result)
+                                                    if (captured != null && selectionChapter == chapter) {
+                                                        lastSelection = captured
+                                                        lastSelectionChapter = chapter
+                                                        lastSelectionAt = android.os.SystemClock.elapsedRealtime()
+                                                    }
+                                                }
+                                            }, 170)
                                             // Book-owned XHTML stays script-free. Host JS may inspect same-chapter
                                             // EPUB note anchors without a JavascriptInterface or external requests.
                                             postDelayed({
@@ -750,9 +767,15 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                 noteDraft = ""
                 showNoteEditor = true
                 webView?.evaluateJavascript("window.getSelection().toString().slice(0,2000)") { raw ->
-                    selectedQuote = runCatching {
+                    val active = runCatching {
                         org.json.JSONArray("[" + raw + "]").optString(0)
                     }.getOrDefault("").trim()
+                    selectedQuote = active.ifBlank {
+                        lastSelection?.takeIf {
+                            lastSelectionChapter == chapter &&
+                                android.os.SystemClock.elapsedRealtime() - lastSelectionAt < 120_000L
+                        }?.quote.orEmpty()
+                    }
                 }
             },
             onExportMarkdown = { exportResearch(false) },
