@@ -9,11 +9,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: android-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
-    name: Assemble Android debug APK
+    name: Build, test and inspect debug APK
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
 
     steps:
       - name: Checkout sources
@@ -29,30 +33,35 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
           test -n "${ANDROID_HOME:-}" || { echo "::error::ANDROID_HOME is not set"; exit 1; }
-          test -f "$ANDROID_HOME/platforms/android-35/android.jar" || { echo "::error::Android SDK platform 35 not installed on runner"; exit 1; }
-          test -d "$ANDROID_HOME/build-tools/35.0.0" || { echo "::error::Android build-tools 35.0.0 not installed on runner"; exit 1; }
-          echo "Android SDK 35 verified."
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar" || { echo "::error::Android SDK platform 35 missing"; exit 1; }
+          test -d "$ANDROID_HOME/build-tools/35.0.0" || { echo "::error::Android build-tools 35.0.0 missing"; exit 1; }
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
 
-      - name: Build debug APK
+      - name: Build, unit tests, lint and Roborazzi verification
         shell: bash
         run: |
-          set -o pipefail
+          set -euo pipefail
           mkdir -p build-logs
-          gradle --no-daemon --stacktrace :app:assembleDebug 2>&1 | tee build-logs/gradle.log
+          gradle --no-daemon --stacktrace :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:verifyRoborazziDebug 2>&1 | tee build-logs/quality-gates.log
 
-      - name: Run JVM unit tests
+      - name: Record APK provenance
         shell: bash
         run: |
-          set -o pipefail
+          set -euo pipefail
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          test -s "$apk"
           mkdir -p build-logs
-          gradle --no-daemon --stacktrace :app:testDebugUnitTest 2>&1 | tee build-logs/unit-tests.log
+          {
+            echo "commit_sha=${GITHUB_SHA}"
+            echo "ref=${GITHUB_REF}"
+            sha256sum "$apk"
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk"
+          } | tee build-logs/apk-provenance.txt
 
       - name: Upload debug APK
         if: success()
@@ -63,11 +72,15 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Upload Gradle build log
+      - name: Upload quality reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Librarium-build-log
-          path: build-logs/
+          name: Librarium-quality-reports
+          path: |
+            build-logs/
+            app/build/reports/
+            app/build/test-results/
+            app/build/outputs/roborazzi/
           if-no-files-found: ignore
-          retention-days: 7
+          retention-days: 14
