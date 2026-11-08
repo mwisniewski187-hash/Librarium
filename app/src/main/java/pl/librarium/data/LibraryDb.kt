@@ -40,6 +40,7 @@ data class ReaderNote(
 )
 
 class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", null, 5) {
+    private val contextFilesDir = context.applicationContext.filesDir
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE books (
             id TEXT PRIMARY KEY, title TEXT NOT NULL, author TEXT NOT NULL,
@@ -311,12 +312,33 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
             c.getInt(2), c.getFloat(3), c.getString(4), c.getString(5), c.getLong(6)))
     } }
 
+    /**
+     * Remove all relational records atomically. Delete only files located inside the
+     * application's own books directory; never trust a path obtained from a database row
+     * to point to an arbitrary file on the device.
+     */
     fun deleteBook(book: LocalBook) {
-        writableDatabase.delete("collection_books", "book_id=?", arrayOf(book.id))
-        writableDatabase.delete("books", "id=?", arrayOf(book.id))
-        writableDatabase.delete("bookmarks", "book_id=?", arrayOf(book.id))
-        writableDatabase.delete("reader_notes", "book_id=?", arrayOf(book.id))
-        writableDatabase.delete("reading_sessions", "book_id=?", arrayOf(book.id))
-        java.io.File(book.filePath).delete()
+        val database = writableDatabase
+        database.beginTransaction()
+        try {
+            val args = arrayOf(book.id)
+            database.delete("collection_books", "book_id=?", args)
+            database.delete("bookmarks", "book_id=?", args)
+            database.delete("reader_notes", "book_id=?", args)
+            database.delete("reading_sessions", "book_id=?", args)
+            database.delete("books", "id=?", args)
+            database.setTransactionSuccessful()
+        } finally {
+            database.endTransaction()
+        }
+
+        val booksDirectory = java.io.File(contextFilesDir, "books").canonicalFile
+        val candidate = java.io.File(book.filePath).canonicalFile
+        if (candidate.parentFile == booksDirectory &&
+            candidate.name == "${book.id}.${book.format}" &&
+            (book.format == "epub" || book.format == "pdf")
+        ) {
+            candidate.delete()
+        }
     }
 }
