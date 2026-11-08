@@ -11,6 +11,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.*
 import java.security.MessageDigest
+import pl.librarium.reader.EpubArchive
 import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -53,7 +54,9 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
             val row = books.getJSONObject(i)
             val format = row.getString("format").lowercase()
             if (format != "epub" && format != "pdf") throw IOException("Nieznany format")
-            val file = File(row.getString("path"))
+            val file = File(row.getString("path")).canonicalFile
+            val booksDir = File(context.filesDir, "books").canonicalFile
+            if (file.parentFile != booksDir) throw IOException("Plik książki jest poza biblioteką")
             if (!file.isFile || file.length() == 0L || file.length() > bookLimit)
                 throw IOException("Niedostępny plik: " + row.optString("title"))
             size += file.length()
@@ -121,8 +124,9 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
                         }
                         val idsInSql = (0 until bookRows.length()).map {
                             bookRows.getJSONObject(it).getString("id")
-                        }.toSet()
-                        if (idsInSql != bookIds) throw IOException("Niespójne identyfikatory książek")
+                        }
+                        if (idsInSql.size != idsInSql.toSet().size ||
+                            idsInSql.toSet() != bookIds) throw IOException("Niespójne identyfikatory książek")
                     } else {
                         val item = expected[entry.name] ?: throw IOException("Nieznany element ZIP")
                         if (staged.containsKey(entry.name)) throw IOException("Powielony plik ZIP")
@@ -145,6 +149,17 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
                         val digest = md.digest().joinToString("") { "%02x".format(it) }
                         if (bytes != item.size || digest != item.sha)
                             throw IOException("Uszkodzone dane książki w archiwum")
+                        // A matching hash does not establish that a payload is a valid book.
+                        if (item.name.endsWith(".pdf")) {
+                            val header = ByteArray(5)
+                            temporary.inputStream().use { source ->
+                                if (source.read(header) != 5 ||
+                                    String(header, Charsets.US_ASCII) != "%PDF-")
+                                    throw IOException("Kopia zawiera nieprawidłowy PDF")
+                            }
+                        } else {
+                            EpubArchive(temporary).use { it.metadata() }
+                        }
                         staged[item.name] = temporary
                     }
                     zip.closeEntry()
