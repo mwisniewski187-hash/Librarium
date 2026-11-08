@@ -1156,6 +1156,14 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                         prefs.edit().putBoolean("reduceMotion", it).apply()
                     })
                 }
+                OutlinedButton(onClick = {
+                    showAppearance = false
+                    showVoiceOptions = true
+                }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Rounded.SettingsVoice, null, Modifier.size(17.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Czytanie na głos — głos, prędkość, timer")
+                }
                 Text("Animacja przewracania stron", fontWeight = FontWeight.SemiBold)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf("Bez animacji", "Przesuwanie", "Kartka").forEachIndexed { index, label ->
