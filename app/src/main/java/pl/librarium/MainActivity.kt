@@ -377,9 +377,15 @@ private fun LibraryScreen(
     val wide = LocalConfiguration.current.screenWidthDp >= 840
     var filter by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("Wszystkie") }
-    var sort by remember { mutableStateOf("Ostatnio dodane") }
+    val libraryPrefs = remember { androidx.compose.ui.platform.LocalContext.current
+        .getSharedPreferences("library_view", android.content.Context.MODE_PRIVATE) }
+    var sort by remember { mutableStateOf(
+        libraryPrefs.getString("sort", "Ostatnio dodane").orEmpty()
+            .takeIf { it in listOf("Ostatnio dodane", "Ostatnio czytane", "Tytuł A–Z", "Autor A–Z") }
+            ?: "Ostatnio dodane"
+    ) }
     var sortMenu by remember { mutableStateOf(false) }
-    var gridMode by remember { mutableStateOf(true) }
+    var gridMode by remember { mutableStateOf(libraryPrefs.getBoolean("grid", true)) }
     var menuFor by remember { mutableStateOf<LocalBook?>(null) }
     var confirmDelete by remember { mutableStateOf<LocalBook?>(null) }
     var showCollections by remember { mutableStateOf(false) }
@@ -533,16 +539,16 @@ private fun LibraryScreen(
                             }
                             DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
                                 listOf("Ostatnio dodane", "Ostatnio czytane", "Tytuł A–Z", "Autor A–Z").forEach { option ->
-                                    DropdownMenuItem(text = { Text(option) }, onClick = { sort = option; sortMenu = false })
+                                    DropdownMenuItem(text = { Text(option) }, onClick = { sort = option; libraryPrefs.edit().putString("sort", option).apply(); sortMenu = false })
                                 }
                             }
                         }
                         Spacer(Modifier.weight(1f))
-                        IconButton(onClick = { gridMode = true }) {
+                        IconButton(onClick = { gridMode = true; libraryPrefs.edit().putBoolean("grid", true).apply() }) {
                             Icon(Icons.Rounded.GridView, "Widok siatki",
                                 tint = if (gridMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        IconButton(onClick = { gridMode = false }) {
+                        IconButton(onClick = { gridMode = false; libraryPrefs.edit().putBoolean("grid", false).apply() }) {
                             Icon(Icons.Rounded.ViewList, "Widok listy",
                                 tint = if (!gridMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
