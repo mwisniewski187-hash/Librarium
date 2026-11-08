@@ -47,27 +47,23 @@ jobs:
           mkdir -p build-logs
           gradle --no-daemon --stacktrace :app:assembleDebug 2>&1 | tee build-logs/gradle.log
 
-      - name: Run JVM unit tests
+      - name: Prefetch Robolectric Android 15 runtime
         shell: bash
         run: |
-          set -o pipefail
+          set -euo pipefail
+          # Gradle handles artifact caching/retries; Robolectric no longer calls Maven
+          # independently at test startup, avoiding intermittent HTTP 429s.
+          gradle --no-daemon --stacktrace :app:prefetchRobolectricSdk35
+          test -s app/build/robolectric-runtime/android-all-instrumented-15-robolectric-12650502-i7.jar
+
+      - name: Run JVM unit tests with offline Robolectric runtime
+        shell: bash
+        env:
+          LIBRARIUM_ROBOLECTRIC_OFFLINE: "true"
+        run: |
+          set -euo pipefail
           mkdir -p build-logs
-          # Retry ONLY an identified transient Robolectric artifact download error.
-          # Assertions, compilation failures and functional regressions fail immediately.
-          for attempt in 1 2 3; do
-            if gradle --no-daemon --stacktrace :app:testDebugUnitTest 2>&1 | tee "build-logs/unit-tests-attempt-${attempt}.log"; then
-              echo "Unit tests passed (attempt ${attempt})"
-              exit 0
-            fi
-            if ! grep -Eq 'MavenArtifactFetcher|HttpURLConnection' "build-logs/unit-tests-attempt-${attempt}.log"; then
-              echo "::error::Functional or non-network test failure. No automatic retries."
-              exit 1
-            fi
-            echo "::warning::Robolectric runtime repository unavailable (attempt ${attempt}/3)"
-            sleep "$((attempt * 8))"
-          done
-          echo "::error::Robolectric dependency remained unavailable; tests NOT validated."
-          exit 1
+          gradle --no-daemon --stacktrace :app:testDebugUnitTest 2>&1 | tee build-logs/unit-tests.log
 
       - name: Upload debug APK
         if: success()
