@@ -324,7 +324,7 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
     }
 
     private fun savePreferences(): JSONObject = JSONObject().apply {
-        for (name in listOf("settings", "reader_settings", "reading_goals", "library_shelf")) {
+        for (name in listOf("settings", "reader_settings", "reading_goals", "library_shelf", "library_view")) {
             val stored = context.getSharedPreferences(name, Context.MODE_PRIVATE)
             val body = JSONObject()
             for ((key, value) in stored.all) {
@@ -347,7 +347,7 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
     }
 
     private fun restorePreferences(input: JSONObject, map: Map<String, String>) {
-        for (name in listOf("settings", "reader_settings", "reading_goals", "library_shelf")) {
+        for (name in listOf("settings", "reader_settings", "reading_goals", "library_shelf", "library_view")) {
             val source = input.optJSONObject(name) ?: continue
             val pref = context.getSharedPreferences(name, Context.MODE_PRIVATE)
             val changes = pref.edit()
