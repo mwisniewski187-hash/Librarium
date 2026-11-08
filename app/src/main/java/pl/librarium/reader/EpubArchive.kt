@@ -54,6 +54,22 @@ class EpubArchive(file: File) : Closeable {
             coverPath = explicitCover ?: legacyCover
                 ?: mapped.entries.firstOrNull { it.key.contains("cover", true) &&
                     it.value.substringAfterLast('.').lowercase() in listOf("png", "jpg", "jpeg") }?.value
+            // Fail early on malicious archives before exposing any content to the reader.
+            // A compressed EPUB may otherwise contain thousands of entries or an extreme
+            // decompression ratio even when the original file is below the import limit.
+            if (zip.size() > 10000) throw IOException("EPUB zawiera zbyt wiele plików")
+            val entries = zip.entries()
+            var declaredTotal = 0L
+            while (entries.hasMoreElements()) {
+                val entry = entries.nextElement()
+                if (safeEntry(entry.name) != entry.name) throw IOException("Niebezpieczna ścieżka EPUB")
+                if (entry.size > 16L * 1024L * 1024L) throw IOException("Za duży element EPUB")
+                if (entry.size >= 0) {
+                    declaredTotal += entry.size
+                    if (declaredTotal > 300L * 1024L * 1024L)
+                        throw IOException("EPUB przekracza limit rozpakowania")
+                }
+            }
             val spine = opf.getElementsByTagNameNS("*", "itemref")
             chapters = buildList {
                 for (i in 0 until spine.length) {
