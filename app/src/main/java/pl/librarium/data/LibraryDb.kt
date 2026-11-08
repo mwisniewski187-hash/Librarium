@@ -39,7 +39,23 @@ data class ReaderNote(
     val quote: String, val comment: String, val createdAt: Long
 )
 
-class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", null, 5) {
+/** Anchored, colored highlights are independent of older fraction-based reader notes. */
+data class ReadingHighlight(
+    val id: Long,
+    val bookId: String,
+    val chapter: Int,
+    val quote: String,
+    val anchor: String,
+    val color: String,
+    val comment: String,
+    val createdAt: Long
+)
+object HighlightColors {
+    val choices = listOf("gold", "mint", "rose", "blue")
+    fun normalize(value: String): String = value.takeIf { it in choices } ?: "gold"
+}
+
+class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", null, 6) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE books (
             id TEXT PRIMARY KEY, title TEXT NOT NULL, author TEXT NOT NULL,
@@ -58,6 +74,20 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
             id INTEGER PRIMARY KEY AUTOINCREMENT, book_id TEXT NOT NULL, chapter INTEGER NOT NULL,
             fraction REAL NOT NULL, quote TEXT NOT NULL, comment TEXT NOT NULL, created_at INTEGER NOT NULL)""")
         createCollections(db)
+        createHighlights(db)
+    }
+
+    private fun createHighlights(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS reading_highlights (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            book_id TEXT NOT NULL,
+            chapter INTEGER NOT NULL,
+            quote TEXT NOT NULL,
+            anchor TEXT NOT NULL,
+            color TEXT NOT NULL DEFAULT 'gold',
+            comment TEXT NOT NULL DEFAULT '',
+            created_at INTEGER NOT NULL)""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_highlights_book ON reading_highlights(book_id,chapter)")
     }
 
     private fun createCollections(db: SQLiteDatabase) {
@@ -94,6 +124,7 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
             db.execSQL("UPDATE books SET reading_status = 'READING' WHERE last_read_at > 0")
             createCollections(db)
         }
+        if (oldVersion < 6) createHighlights(db)
     }
 
     fun allBooks(): List<LocalBook> = readableDatabase.rawQuery(
@@ -191,6 +222,62 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
 
     fun deleteReaderNote(noteId: Long) {
         writableDatabase.delete("reader_notes", "id=?", arrayOf(noteId.toString()))
+    }
+
+    fun addHighlight(bookId: String, chapter: Int, quote: String, anchor: String,
+                     color: String = "gold", comment: String = ""): Long {
+        require(quote.isNotBlank() && quote.length <= 2000) { "Brak zaznaczonego tekstu" }
+        require(anchor.length in 2..4096) { "Zbyt duży identyfikator zaznaczenia" }
+        val values = ContentValues().apply {
+            put("book_id", bookId)
+            put("chapter", chapter.coerceAtLeast(0))
+            put("quote", quote.trim().take(2000))
+            put("anchor", anchor)
+            put("color", HighlightColors.normalize(color))
+            put("comment", comment.take(4000))
+            put("created_at", System.currentTimeMillis())
+        }
+        return writableDatabase.insertOrThrow("reading_highlights", null, values)
+    }
+
+    fun highlights(bookId: String): List<ReadingHighlight> = readableDatabase.rawQuery(
+        "SELECT id,book_id,chapter,quote,anchor,color,comment,created_at FROM reading_highlights WHERE book_id=? ORDER BY created_at DESC",
+        arrayOf(bookId)
+    ).use { cursor -> buildList {
+        while (cursor.moveToNext()) add(ReadingHighlight(
+            cursor.getLong(0), cursor.getString(1), cursor.getInt(2),
+            cursor.getString(3), cursor.getString(4),
+            HighlightColors.normalize(cursor.getString(5)),
+            cursor.getString(6), cursor.getLong(7)))
+    } }
+
+    fun allHighlights(): List<ReadingHighlight> = readableDatabase.rawQuery(
+        "SELECT id,book_id,chapter,quote,anchor,color,comment,created_at FROM reading_highlights ORDER BY created_at DESC",
+        null
+    ).use { cursor -> buildList {
+        while (cursor.moveToNext()) add(ReadingHighlight(
+            cursor.getLong(0), cursor.getString(1), cursor.getInt(2),
+            cursor.getString(3), cursor.getString(4),
+            HighlightColors.normalize(cursor.getString(5)),
+            cursor.getString(6), cursor.getLong(7)))
+    } }
+
+    fun updateHighlight(id: Long, bookId: String, color: String, comment: String) {
+        writableDatabase.update("reading_highlights", ContentValues().apply {
+            put("color", HighlightColors.normalize(color))
+            put("comment", comment.take(4000))
+        }, "id=? AND book_id=?", arrayOf(id.toString(), bookId))
+    }
+
+    fun deleteHighlight(id: Long, bookId: String) {
+        writableDatabase.delete("reading_highlights", "id=? AND book_id=?",
+            arrayOf(id.toString(), bookId))
+    }
+
+    fun updateReaderNote(id: Long, bookId: String, comment: String) {
+        writableDatabase.update("reader_notes", ContentValues().apply {
+            put("comment", comment.take(4000))
+        }, "id=? AND book_id=?", arrayOf(id.toString(), bookId))
     }
 
     fun logReadingSession(bookId: String, seconds: Int) {
@@ -312,6 +399,7 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
     } }
 
     fun deleteBook(book: LocalBook) {
+        writableDatabase.delete("reading_highlights", "book_id=?", arrayOf(book.id))
         writableDatabase.delete("collection_books", "book_id=?", arrayOf(book.id))
         writableDatabase.delete("books", "id=?", arrayOf(book.id))
         writableDatabase.delete("bookmarks", "book_id=?", arrayOf(book.id))
