@@ -377,8 +377,10 @@ private fun LibraryScreen(
     val wide = LocalConfiguration.current.screenWidthDp >= 840
     var filter by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("Wszystkie") }
-    val libraryPrefs = remember { androidx.compose.ui.platform.LocalContext.current
-        .getSharedPreferences("library_view", android.content.Context.MODE_PRIVATE) }
+    val libraryContext = androidx.compose.ui.platform.LocalContext.current
+    val libraryPrefs = remember(libraryContext) {
+        libraryContext.getSharedPreferences("library_view", android.content.Context.MODE_PRIVATE)
+    }
     var sort by remember { mutableStateOf(
         libraryPrefs.getString("sort", "Ostatnio dodane").orEmpty()
             .takeIf { it in listOf("Ostatnio dodane", "Ostatnio czytane", "Tytuł A–Z", "Autor A–Z") }
