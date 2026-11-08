@@ -31,12 +31,31 @@ android {
         unitTests.all {
             it.systemProperties["robolectric.pixelCopyRenderMode"] = "hardware"
             it.systemProperties["robolectric.dependency.repo.url"] = "https://repo.maven.apache.org/maven2"
+            // In CI we prepare the exact SDK jar with Gradle, then deny runtime downloads.
+            if (System.getenv("LIBRARIUM_ROBOLECTRIC_OFFLINE") == "true") {
+                it.systemProperties["robolectric.offline"] = "true"
+                it.systemProperties["robolectric.dependency.dir"] =
+                    layout.buildDirectory.dir("robolectric-runtime").get().asFile.absolutePath
+            }
         }
     }
     buildFeatures { compose = true }
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
+}
+
+// Robolectric 4.14.1 pins Android 15 to the 12650502-i7 instrumented runtime.
+// Download through Gradle's normal dependency resolution/caching, not its un-retried
+// MavenArtifactFetcher (which can hit HTTP 429 on CI).
+val robolectricSdk35 = configurations.create("robolectricSdk35") {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+}
+
+tasks.register<org.gradle.api.tasks.Copy>("prefetchRobolectricSdk35") {
+    from(robolectricSdk35)
+    into(layout.buildDirectory.dir("robolectric-runtime"))
 }
 
 dependencies {
@@ -61,6 +80,7 @@ dependencies {
     // Roborazzi snapshots of real Jetpack Compose screens using JVM Robolectric.
     testImplementation("io.github.takahirom.roborazzi:roborazzi:1.77.0")
     testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.77.0")
+    add("robolectricSdk35", "org.robolectric:android-all-instrumented:15-robolectric-12650502-i7")
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
