@@ -720,53 +720,83 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
         Text(footnoteText, color = foreground, fontSize = 17.sp, lineHeight = 26.sp)
     }
     if (showNotes && archive != null) ReaderSidePanel(
-        title = "Notatki na marginesie", background = background, foreground = foreground,
+        title = "Dziennik i podkreślenia", background = background, foreground = foreground,
         onDismiss = { showNotes = false }
     ) {
-        Button(onClick = {
-            showNotes = false
-            selectedQuote = ""
-            noteDraft = ""
-            showNoteEditor = true
-            webView?.evaluateJavascript("window.getSelection().toString().slice(0,2000)") { raw ->
-                selectedQuote = runCatching { org.json.JSONArray("[$raw]").optString(0) }.getOrDefault("").trim()
+        ReaderResearchPanel(
+            chapter = chapter,
+            notes = notes,
+            highlights = highlights,
+            ink = foreground,
+            accent = readerAccent,
+            error = highlightError,
+            onAddHighlight = { captureHighlight() },
+            onAddNote = {
+                showNotes = false
+                selectedQuote = ""
+                noteDraft = ""
+                showNoteEditor = true
+                webView?.evaluateJavascript("window.getSelection().toString().slice(0,2000)") { raw ->
+                    selectedQuote = runCatching {
+                        org.json.JSONArray("[" + raw + "]").optString(0)
+                    }.getOrDefault("").trim()
+                }
+            },
+            onExportMarkdown = { exportResearch(false) },
+            onExportJson = { exportResearch(true) },
+            onJumpToHighlight = { mark ->
+                showNotes = false
+                pendingHighlightJump = mark
+                if (mark.chapter != chapter) changeChapter(mark.chapter)
+                else {
+                    webView?.evaluateJavascript(EpubHighlightScripts.navigateTo(mark, pageMode), null)
+                    pendingHighlightJump = null
+                }
+            },
+            onJumpToNote = { note ->
+                showNotes = false
+                if (note.chapter != chapter) changeChapter(note.chapter)
+                chapterFraction = note.fraction.coerceIn(0f, 1f)
+                persistFraction()
+                if (pageMode) {
+                    pageIndex = ReadingPosition.page(chapterFraction, pageCount)
+                    webView?.postDelayed({
+                        webView?.evaluateJavascript("window.scrollTo(" + pageIndex +
+                            " * window.innerWidth,0)", null)
+                    }, 220)
+                } else {
+                    val fraction = chapterFraction
+                    webView?.postDelayed({
+                        webView?.evaluateJavascript(
+                            "(function(){var d=document.scrollingElement||document.documentElement;" +
+                                "window.scrollTo(0,Math.round(" + fraction +
+                                "*Math.max(0,d.scrollHeight-window.innerHeight)));})()", null
+                        )
+                    }, 220)
+                }
+            },
+            onEditHighlight = { mark ->
+                highlightSelection = null
+                editingHighlight = mark
+                highlightColor = mark.color
+                highlightComment = mark.comment
+                showNotes = false
+                showHighlightEditor = true
+            },
+            onDeleteHighlight = { mark ->
+                db.deleteHighlight(mark.id, book.id)
+                refreshHighlights()
+            },
+            onEditNote = { note ->
+                editingNote = note
+                editNoteComment = note.comment
+                showNotes = false
+            },
+            onDeleteNote = { note ->
+                db.deleteReaderNote(note.id)
+                notes = db.readerNotes(book.id)
             }
-        }) { Text("Dodaj notatkę z zaznaczenia") }
-        Spacer(Modifier.height(12.dp))
-        if (notes.isEmpty()) Text("Brak notatek. Zaznacz tekst w EPUB i dodaj pierwszy komentarz.",
-            color = foreground.copy(alpha = .7f), fontSize = 13.sp)
-        notes.forEach { note ->
-            HorizontalDivider(color = foreground.copy(alpha = .12f))
-            Spacer(Modifier.height(8.dp))
-            Text("Rozdział ${note.chapter + 1}", color = readerAccent, fontSize = 12.sp)
-            if (note.quote.isNotBlank()) Text("„${note.quote}”", color = foreground,
-                fontFamily = FontFamily.Serif, fontSize = 15.sp, lineHeight = 22.sp)
-            if (note.comment.isNotBlank()) Text(note.comment, color = foreground, fontSize = 14.sp)
-            Row {
-                TextButton(onClick = {
-                    showNotes = false
-                    if (note.chapter != chapter) changeChapter(note.chapter)
-                    chapterFraction = note.fraction.coerceIn(0f, 1f)
-                    persistFraction()
-                    if (pageMode) {
-                        pageIndex = ReadingPosition.page(chapterFraction, pageCount)
-                        webView?.postDelayed({
-                            webView?.evaluateJavascript("window.scrollTo($pageIndex * window.innerWidth,0)",null)
-                        }, 220)
-                    } else {
-                        val f = chapterFraction
-                        webView?.postDelayed({
-                            webView?.evaluateJavascript("(function(){var d=document.scrollingElement||document.documentElement;window.scrollTo(0,Math.round($f*Math.max(0,d.scrollHeight-window.innerHeight)));})()",null)
-                        }, 220)
-                    }
-                }) { Text("Przejdź") }
-                TextButton(onClick = {
-                    db.deleteReaderNote(note.id)
-                    notes = db.readerNotes(book.id)
-                }) { Text("Usuń") }
-            }
-            Spacer(Modifier.height(9.dp))
-        }
+        )
     }
     if (showNoteEditor && archive != null) AlertDialog(
         onDismissRequest = { showNoteEditor = false },
