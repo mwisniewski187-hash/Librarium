@@ -67,6 +67,41 @@ object EpubHighlightScripts {
         EpubSelection(quote, saved)
     }.getOrNull()
 
+    /** Navigate to an anchored passage without using a mutable page number. */
+    fun navigateTo(highlight: ReadingHighlight, paged: Boolean): String = """
+        (function(){
+          try{
+            var a=JSON.parse(__ANCHOR__);
+            function node(path){
+              if(!Array.isArray(path)||path.length<1||path.length>24)return null;
+              var result=document.body;
+              for(var i=0;i<path.length;i++){
+                var index=path[i];
+                if(!Number.isInteger(index)||index<0||index>=result.childNodes.length)return null;
+                result=result.childNodes[index];
+              }
+              return result;
+            }
+            var start=node(a.s),end=node(a.e);
+            if(!start||!end)return 'miss';
+            var range=document.createRange();
+            range.setStart(start,a.so);range.setEnd(end,a.eo);
+            var clean=function(t){return (t||'').replace(/\s+/g,' ').trim()};
+            if(clean(range.toString())!==clean(a.quote))return 'miss';
+            var r=range.getBoundingClientRect();
+            if(__PAGED__){
+              var width=Math.max(1,window.innerWidth);
+              var page=Math.max(0,Math.floor((r.left+window.scrollX)/width));
+              window.scrollTo(page*width,0);
+              return 'ok';
+            }
+            window.scrollTo(0,Math.max(0,Math.round(r.top+window.scrollY-20)));
+            return 'ok';
+          }catch(e){return 'miss'}
+        })();
+    """.trimIndent().replace("__ANCHOR__", JSONObject.quote(highlight.anchor))
+        .replace("__PAGED__", if (paged) "true" else "false")
+
     /** Only paints marks in the current chapter, with bounded work and strict color palette. */
     fun render(highlights: List<ReadingHighlight>, chapter: Int): String {
         val array = JSONArray()
