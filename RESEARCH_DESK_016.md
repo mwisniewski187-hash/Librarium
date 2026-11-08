@@ -11,7 +11,7 @@
 - TTS: adjust speed from 0.6x to 1.8x, 10/20/30-minute sleep timer; accessible on narrow phone via Appearance as well as tablet toolbar.
 - Existing EPUB chapter search, footnotes, book progress, PDF and Z-Library experimental adapter remain available; no DRM bypass is added.
 - SQLite v5 → v6 migration preserves existing books, notes and collections. Full ZIP backup now includes highlighted passages and remains able to read older v0.14 backups.
-- CI retries only confirmed Robolectric runtime Maven network download errors; assertion failures still immediately fail.
+- CI stages the pinned Android 15 Robolectric runtime through Gradle, then runs JVM tests offline so Maven Central rate limiting cannot be mistaken for a functional regression. Assertions still fail the build.
 
 ## UX usage
 
