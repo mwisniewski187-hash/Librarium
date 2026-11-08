@@ -124,6 +124,7 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
     var highlightColor by remember { mutableStateOf("gold") }
     var highlightComment by remember { mutableStateOf("") }
     var highlightError by remember { mutableStateOf("") }
+    var pendingHighlightJump by remember { mutableStateOf<ReadingHighlight?>(null) }
     var editingNote by remember { mutableStateOf<ReaderNote?>(null) }
     var editNoteComment by remember { mutableStateOf("") }
     var footnoteText by remember(book.id) { mutableStateOf("") }
@@ -403,7 +404,7 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                 IconButton(onClick = { showBookmarks = true }) {
                     Icon(Icons.Rounded.Bookmarks, "Zakładki", tint = foreground)
                 }
-                IconButton(onClick = { captureHighlight() }) {
+                if (availableWidthDp >= 700) IconButton(onClick = { captureHighlight() }) {
                     Icon(Icons.Rounded.BorderColor, "Podkreśl zaznaczony fragment", tint = foreground)
                 }
                 IconButton(onClick = { showNotes = true }) {
@@ -564,6 +565,18 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                                                 },true);
                                             })();""".trimIndent(), null
                                         )
+                                        view?.postDelayed({
+                                            view.evaluateJavascript(
+                                                EpubHighlightScripts.render(highlights, chapter), null
+                                            )
+                                            val pending = pendingHighlightJump
+                                            if (pending != null && pending.chapter == chapter) {
+                                                view.evaluateJavascript(
+                                                    EpubHighlightScripts.navigateTo(pending, pageMode), null
+                                                )
+                                                pendingHighlightJump = null
+                                            }
+                                        }, 360)
                                         if (pageMode) {
                                             view?.postDelayed({
                                                 view.evaluateJavascript("(function(){return Math.max(1, Math.ceil(document.documentElement.scrollWidth / window.innerWidth));})()") { result ->
@@ -798,6 +811,75 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
             }
         )
     }
+    if (showHighlightEditor && archive != null) {
+        val edit = editingHighlight
+        val selection = highlightSelection
+        HighlightEditorDialog(
+            quote = edit?.quote ?: selection?.quote.orEmpty(),
+            initialColor = highlightColor,
+            initialComment = highlightComment,
+            isEdit = edit != null,
+            onSave = { color, comment ->
+                if (edit != null) db.updateHighlight(edit.id, book.id, color, comment)
+                else if (selection != null) db.addHighlight(book.id, chapter,
+                    selection.quote, selection.anchorJson, color, comment)
+                refreshHighlights()
+                editingHighlight = null
+                highlightSelection = null
+                showHighlightEditor = false
+                showNotes = true
+            },
+            onDismiss = {
+                highlightSelection = null
+                editingHighlight = null
+                showHighlightEditor = false
+                showNotes = true
+            }
+        )
+    }
+    val edit = editingNote
+    if (edit != null) EditReaderNoteDialog(
+        note = edit,
+        onSave = { value ->
+            db.updateReaderNote(edit.id, book.id, value)
+            notes = db.readerNotes(book.id)
+            editingNote = null
+            showNotes = true
+        },
+        onDismiss = { editingNote = null; showNotes = true }
+    )
+    if (showVoiceOptions && archive != null) AlertDialog(
+        onDismissRequest = { showVoiceOptions = false },
+        title = { Text("Czytanie na głos") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Prędkość: " + "%.2f".format(voiceSpeed) + "×", fontSize = 14.sp)
+                Slider(value = voiceSpeed, valueRange = .6f..1.8f,
+                    onValueChange = {
+                        voiceSpeed = it
+                        prefs.edit().putFloat("ttsSpeed", it).apply()
+                        tts?.setSpeechRate(it)
+                    })
+                Text("Timer zatrzymania", fontSize = 13.sp)
+                Row(Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(0 to "Nigdy", 10 to "10 min", 20 to "20 min",
+                        30 to "30 min").forEach { (minutes, label) ->
+                        FilterChip(selected = sleepTimerMinutes == minutes,
+                            onClick = { sleepTimerMinutes = minutes },
+                            label = { Text(label, fontSize = 11.sp) })
+                    }
+                }
+                Text("Timer działa podczas odtwarzania i zatrzyma syntezator po wybranym czasie.",
+                    fontSize = 12.sp)
+                Button(onClick = { readAloud() }) {
+                    Text(if (speaking) "Zatrzymaj czytanie" else "Czytaj rozdział")
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { showVoiceOptions = false }) { Text("Gotowe") } }
+    )
+
     if (showNoteEditor && archive != null) AlertDialog(
         onDismissRequest = { showNoteEditor = false },
         title = { Text("Zaznaczenie i komentarz") },
