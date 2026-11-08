@@ -52,7 +52,22 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p build-logs
-          gradle --no-daemon --stacktrace :app:testDebugUnitTest 2>&1 | tee build-logs/unit-tests.log
+          # Retry ONLY an identified transient Robolectric artifact download error.
+          # Assertions, compilation failures and functional regressions fail immediately.
+          for attempt in 1 2 3; do
+            if gradle --no-daemon --stacktrace :app:testDebugUnitTest 2>&1 | tee "build-logs/unit-tests-attempt-${attempt}.log"; then
+              echo "Unit tests passed (attempt ${attempt})"
+              exit 0
+            fi
+            if ! grep -Eq 'MavenArtifactFetcher|HttpURLConnection' "build-logs/unit-tests-attempt-${attempt}.log"; then
+              echo "::error::Functional or non-network test failure. No automatic retries."
+              exit 1
+            fi
+            echo "::warning::Robolectric runtime repository unavailable (attempt ${attempt}/3)"
+            sleep "$((attempt * 8))"
+          done
+          echo "::error::Robolectric dependency remained unavailable; tests NOT validated."
+          exit 1
 
       - name: Upload debug APK
         if: success()
