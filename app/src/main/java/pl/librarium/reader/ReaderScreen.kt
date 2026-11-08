@@ -48,11 +48,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import pl.librarium.data.Bookmark
 import pl.librarium.data.LibraryDb
 import pl.librarium.data.LocalBook
 import pl.librarium.data.ReaderNote
+import pl.librarium.data.ReadingHighlight
+import pl.librarium.data.HighlightColors
+import pl.librarium.data.ReadingResearchExport
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.net.URLDecoder
@@ -113,6 +117,15 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
     var selectedQuote by remember(book.id) { mutableStateOf("") }
     var noteDraft by remember(book.id) { mutableStateOf("") }
     var notes by remember(book.id) { mutableStateOf(db.readerNotes(book.id)) }
+    var highlights by remember(book.id) { mutableStateOf(db.highlights(book.id)) }
+    var showHighlightEditor by remember { mutableStateOf(false) }
+    var highlightSelection by remember { mutableStateOf<EpubSelection?>(null) }
+    var editingHighlight by remember { mutableStateOf<ReadingHighlight?>(null) }
+    var highlightColor by remember { mutableStateOf("gold") }
+    var highlightComment by remember { mutableStateOf("") }
+    var highlightError by remember { mutableStateOf("") }
+    var editingNote by remember { mutableStateOf<ReaderNote?>(null) }
+    var editNoteComment by remember { mutableStateOf("") }
     var footnoteText by remember(book.id) { mutableStateOf("") }
     var showFootnote by remember { mutableStateOf(false) }
     var showToc by remember { mutableStateOf(false) }
@@ -139,6 +152,17 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
 
     var tts by remember { mutableStateOf<TextToSpeech?>(null) }
     var speaking by remember { mutableStateOf(false) }
+    var showVoiceOptions by remember { mutableStateOf(false) }
+    var voiceSpeed by remember(book.id) { mutableFloatStateOf(prefs.getFloat("ttsSpeed", 1f).coerceIn(.6f, 1.8f)) }
+    var sleepTimerMinutes by remember { mutableIntStateOf(0) }
+    LaunchedEffect(speaking, sleepTimerMinutes) {
+        if (speaking && sleepTimerMinutes > 0) {
+            delay(sleepTimerMinutes.toLong() * 60_000L)
+            tts?.stop()
+            speaking = false
+            sleepTimerMinutes = 0
+        }
+    }
     DisposableEffect(book.id) {
         val engine = TextToSpeech(context) { status ->
             if (status == TextToSpeech.SUCCESS) {
@@ -273,6 +297,7 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
         val source = archive ?: return
         if (speaking) { tts?.stop(); speaking = false; return }
         try {
+            tts?.setSpeechRate(voiceSpeed)
             val html = String(source.readEntry(source.chapters[chapter]))
             val plain = Html.fromHtml(html, Html.FROM_HTML_MODE_COMPACT).toString()
             val chunks = SpeechChunks.fromText(plain,
@@ -284,6 +309,48 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
             }
             speaking = true
         } catch (_: Exception) { speaking = false }
+    }
+
+    fun paintHighlights() {
+        webView?.evaluateJavascript(EpubHighlightScripts.render(highlights, chapter), null)
+    }
+    fun refreshHighlights() {
+        highlights = db.highlights(book.id)
+        paintHighlights()
+    }
+    fun captureHighlight() {
+        if (archive == null || webView == null) return
+        webView?.evaluateJavascript(EpubHighlightScripts.captureSelection()) { raw ->
+            val selection = EpubHighlightScripts.readSelection(raw)
+            if (selection == null) {
+                highlightError = "Najpierw zaznacz co najmniej dwa znaki w treści książki."
+                showNotes = true
+            } else {
+                highlightError = ""
+                highlightSelection = selection
+                editingHighlight = null
+                highlightColor = "gold"
+                highlightComment = ""
+                showNotes = false
+                showHighlightEditor = true
+            }
+        }
+    }
+    fun exportResearch(asJson: Boolean) {
+        val text = if (asJson)
+            ReadingResearchExport.json(notes, highlights, listOf(book))
+        else ReadingResearchExport.markdown(notes, highlights, listOf(book))
+        if (text.length > 180_000) {
+            highlightError = "Eksport jest za duży do udostępnienia jako wiadomość."
+            showNotes = true
+            return
+        }
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = if (asJson) "application/json" else "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "Librarium — " + book.title)
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        runCatching { context.startActivity(Intent.createChooser(intent, "Eksportuj notatki i podkreślenia")) }
     }
 
     Column(Modifier.fillMaxSize().background(background)) {
@@ -315,6 +382,9 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                     Icon(if (speaking) Icons.Rounded.StopCircle else Icons.Rounded.RecordVoiceOver,
                         "Czytaj na głos", tint = foreground)
                 }
+                if (availableWidthDp >= 700) IconButton(onClick = { showVoiceOptions = true }) {
+                    Icon(Icons.Rounded.SettingsVoice, "Ustawienia czytania na głos", tint = foreground)
+                }
                 IconButton(onClick = {
                     // Negative bookmark offsets encode a specific page (-1 = page 1).
                     // Non-negative offsets preserve legacy scrolling bookmarks.
@@ -332,6 +402,9 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                 }
                 IconButton(onClick = { showBookmarks = true }) {
                     Icon(Icons.Rounded.Bookmarks, "Zakładki", tint = foreground)
+                }
+                IconButton(onClick = { captureHighlight() }) {
+                    Icon(Icons.Rounded.BorderColor, "Podkreśl zaznaczony fragment", tint = foreground)
                 }
                 IconButton(onClick = { showNotes = true }) {
                     Icon(Icons.Rounded.Notes, "Notatki na marginesie", tint = foreground)
