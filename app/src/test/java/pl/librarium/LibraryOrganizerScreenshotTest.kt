@@ -36,6 +36,7 @@ class LibraryOrganizerScreenshotTest {
                         setOf(2L),
                         listOf(ReaderNote(1, "demo", 2, .5f,
                             "Noc była spokojniejsza niż zwykle.", "Piękne zdanie", 1710000000000L)),
+                        emptyList(),
                         4800L, {}, { _, _ -> }, {}, {}, {}, {}
                     )
                 }
