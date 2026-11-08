@@ -18,6 +18,7 @@ import pl.librarium.data.BookCollection
 import pl.librarium.data.LocalBook
 import pl.librarium.data.ReaderNote
 import pl.librarium.data.ReadingStatus
+import pl.librarium.data.ReadingHighlight
 
 @Composable
 internal fun CollectionManagementDialog(
@@ -102,7 +103,7 @@ internal fun CollectionManagementDialog(
 internal fun BookOrganizerDialog(
     book: LocalBook, status: ReadingStatus,
     collections: List<BookCollection>, membership: Set<Long>,
-    notes: List<ReaderNote>, readingSeconds: Long,
+    notes: List<ReaderNote>, highlights: List<ReadingHighlight>, readingSeconds: Long,
     onStatusChange: (ReadingStatus) -> Unit,
     onMembership: (Long, Boolean) -> Unit,
     onOpen: () -> Unit, onRemove: () -> Unit,
@@ -152,7 +153,7 @@ internal fun BookOrganizerDialog(
                     fontSize = 12.sp)
                 Text(if (book.format == "pdf") "Strona ${book.pdfPage + 1}"
                     else "Rozdział ${book.chapter + 1}", fontSize = 12.sp)
-                Text("Notatki: ${notes.size}", fontSize = 12.sp)
+                Text("Notatki: ${notes.size} · Podkreślenia: ${highlights.size}", fontSize = 12.sp)
                 notes.take(3).forEach { note ->
                     Surface(color = MaterialTheme.colorScheme.surfaceVariant,
                         shape = RoundedCornerShape(10.dp)) {
@@ -164,10 +165,10 @@ internal fun BookOrganizerDialog(
                         }
                     }
                 }
-                if (notes.isNotEmpty()) OutlinedButton(onClick = onExport) {
+                if (notes.isNotEmpty() || highlights.isNotEmpty()) OutlinedButton(onClick = onExport) {
                     Icon(Icons.Rounded.IosShare, null, Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Eksportuj notatki")
+                    Text("Eksportuj dziennik")
                 }
             }
         },
@@ -185,33 +186,61 @@ internal fun BookOrganizerDialog(
 
 @Composable
 internal fun NotesJournalDialog(
-    notes: List<ReaderNote>, books: List<LocalBook>,
-    onExport: () -> Unit, onDismiss: () -> Unit
+    notes: List<ReaderNote>, highlights: List<ReadingHighlight>,
+    books: List<LocalBook>, onExport: () -> Unit, onDismiss: () -> Unit
 ) {
     val titles = remember(books) { books.associateBy { it.id } }
     var query by remember { mutableStateOf("") }
-    val visible = remember(notes, books, query) {
-        notes.filter { note ->
+    var mode by remember { mutableStateOf("Wszystkie") }
+    val visibleNotes = remember(notes, books, query, mode) {
+        if (mode == "Podkreślenia") emptyList() else notes.filter { note ->
             val book = titles[note.bookId]
-            query.isBlank() || listOf(note.quote, note.comment, book?.title.orEmpty(), book?.author.orEmpty())
-                .any { it.contains(query, ignoreCase = true) }
+            query.isBlank() || listOf(note.quote, note.comment, book?.title.orEmpty(),
+                book?.author.orEmpty()).any { it.contains(query, ignoreCase = true) }
+        }
+    }
+    val visibleMarks = remember(highlights, books, query, mode) {
+        if (mode == "Notatki") emptyList() else highlights.filter { mark ->
+            val book = titles[mark.bookId]
+            query.isBlank() || listOf(mark.quote, mark.comment, book?.title.orEmpty(),
+                book?.author.orEmpty()).any { it.contains(query, ignoreCase = true) }
         }
     }
     AlertDialog(onDismissRequest = onDismiss,
         title = { Text("Dziennik czytelnika", fontFamily = FontFamily.Serif) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Text("${notes.size} notatek z całej biblioteki", fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("${notes.size} notatek · ${highlights.size} podkreśleń",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(value = query, onValueChange = { query = it },
                     modifier = Modifier.fillMaxWidth(), singleLine = true,
-                    label = { Text("Szukaj w notatkach") },
+                    label = { Text("Szukaj w cytatach, komentarzach i książkach") },
                     leadingIcon = { Icon(Icons.Rounded.Search, null) })
-                Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    if (visible.isEmpty()) Text("Brak notatek spełniających kryteria.",
-                        fontSize = 12.sp)
-                    visible.forEach { n ->
+                Row(Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    listOf("Wszystkie", "Notatki", "Podkreślenia").forEach { label ->
+                        FilterChip(selected = mode == label, onClick = { mode = label },
+                            label = { Text(label, fontSize = 11.sp) })
+                    }
+                }
+                Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (visibleNotes.isEmpty() && visibleMarks.isEmpty()) Text(
+                        "Brak wpisów spełniających kryteria.", fontSize = 12.sp)
+                    visibleMarks.take(100).forEach { h ->
+                        Surface(color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(12.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                                Text((titles[h.bookId]?.title ?: "Nieznana książka") +
+                                    " · podkreślenie", color = MaterialTheme.colorScheme.secondary,
+                                    fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text("„${h.quote}”", fontFamily = FontFamily.Serif,
+                                    fontSize = 13.sp, maxLines = 7)
+                                if (h.comment.isNotBlank()) Text(h.comment, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                    visibleNotes.take(100).forEach { n ->
                         Surface(color = MaterialTheme.colorScheme.surfaceVariant,
                             shape = RoundedCornerShape(12.dp)) {
                             Column(Modifier.fillMaxWidth().padding(12.dp)) {
@@ -219,17 +248,19 @@ internal fun NotesJournalDialog(
                                     color = MaterialTheme.colorScheme.secondary,
                                     fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                                 if (n.quote.isNotBlank()) Text("„${n.quote}”",
-                                    fontFamily = FontFamily.Serif, fontSize = 13.sp)
+                                    fontFamily = FontFamily.Serif, fontSize = 13.sp, maxLines = 7)
                                 if (n.comment.isNotBlank()) Text(n.comment, fontSize = 12.sp)
                             }
                         }
                     }
+                    if (visibleMarks.size > 100 || visibleNotes.size > 100) Text(
+                        "Pokazano pierwsze 100 wyników z każdej kategorii. Zawęź wyszukiwanie.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onExport, enabled = notes.isNotEmpty()) {
-            Text("Udostępnij")
-        } },
+        confirmButton = { TextButton(onClick = onExport,
+            enabled = notes.isNotEmpty() || highlights.isNotEmpty()) { Text("Udostępnij") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Zamknij") } }
     )
 }
