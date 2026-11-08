@@ -51,6 +51,7 @@ import pl.librarium.data.ReadingStatus
 import pl.librarium.data.BookCollection
 import pl.librarium.data.BookShelfEntry
 import pl.librarium.data.ReadingNoteExport
+import pl.librarium.data.ReadingResearchExport
 import android.content.Intent
 import pl.librarium.network.CatalogBook
 import pl.librarium.network.RemoteCatalog
@@ -425,15 +426,21 @@ private fun LibraryScreen(
             }
     }
     fun shareNotes(bookId: String? = null) {
-        val list = if (bookId == null) db.allReaderNotes() else db.readerNotes(bookId)
-        if (list.isEmpty()) return
-        val body = ReadingNoteExport.format(list, books)
+        val notes = if (bookId == null) db.allReaderNotes() else db.readerNotes(bookId)
+        val marks = if (bookId == null) db.allHighlights() else db.highlights(bookId)
+        if (notes.isEmpty() && marks.isEmpty()) return
+        val body = ReadingResearchExport.markdown(notes, marks, books)
+        if (body.length > 180_000) {
+            android.widget.Toast.makeText(context,
+                "Dziennik jest za duży do udostępnienia jako wiadomość.", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "Librarium — notatki")
+            putExtra(Intent.EXTRA_SUBJECT, "Librarium — dziennik czytelnika.md")
             putExtra(Intent.EXTRA_TEXT, body)
         }
-        context.startActivity(Intent.createChooser(intent, "Eksportuj notatki"))
+        context.startActivity(Intent.createChooser(intent, "Udostępnij dziennik czytelnika"))
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyVerticalGrid(
@@ -640,6 +647,7 @@ private fun LibraryScreen(
         collections = collections,
         membership = memberships.filter { it.bookId == chosen.id }.map { it.collectionId }.toSet(),
         notes = remember(chosen.id) { db.readerNotes(chosen.id) },
+        highlights = remember(chosen.id) { db.highlights(chosen.id) },
         readingSeconds = remember(chosen.id) { db.bookReadingSeconds(chosen.id) },
         onStatusChange = { db.setReadingStatus(chosen.id, it); reloadOrganizer() },
         onMembership = { collectionId, include ->
@@ -671,6 +679,7 @@ private fun LibraryScreen(
     )
     if (showJournal) NotesJournalDialog(
         notes = remember(showJournal) { db.allReaderNotes() },
+        highlights = remember(showJournal) { db.allHighlights() },
         books = books, onExport = { shareNotes() },
         onDismiss = { showJournal = false }
     )

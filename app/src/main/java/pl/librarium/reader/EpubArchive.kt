@@ -225,6 +225,11 @@ class EpubArchive(file: File) : Closeable {
                background-color:transparent!important; }
             html body :is(a,a span) { color:${palette.accentCss()}!important;
                -webkit-text-fill-color:${palette.accentCss()}!important; }
+            /* CSS Custom Highlight marks, painted above EPUB backgrounds without touching book text. */
+            ::highlight(librarium-gold) { background-color:rgba(255,204,71,.57); text-decoration:underline; text-decoration-color:#b07e10; }
+            ::highlight(librarium-mint) { background-color:rgba(87,213,163,.45); text-decoration:underline; text-decoration-color:#18765a; }
+            ::highlight(librarium-rose) { background-color:rgba(255,132,159,.48); text-decoration:underline; text-decoration-color:#ae3959; }
+            ::highlight(librarium-blue) { background-color:rgba(119,170,255,.49); text-decoration:underline; text-decoration-color:#315ea5; }
             p, li {line-height:${lineHeight}!important;}
             @keyframes librariumLeaf { 0%{ opacity:1; filter:brightness(1); transform:perspective(1400px) rotateY(0deg); }
                38%{opacity:.83; filter:brightness(.94); transform:perspective(1400px) rotateY(-2.3deg);}

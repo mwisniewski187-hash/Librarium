@@ -1,6 +1,8 @@
 package pl.librarium.data
 
 import android.content.Context
+import org.json.JSONObject
+import org.json.JSONArray
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -43,6 +45,10 @@ class LibraryBackupTest {
         db.insert(book)
         db.addBookmark(book.id, 0, 35, "Moja zakładka", .34f)
         db.addReaderNote(book.id, 0, .34f, "Cytat do zachowania", "Ważna uwaga")
+        val anchor = JSONObject().put("version",1).put("s",JSONArray(listOf(1)))
+            .put("so",0).put("e",JSONArray(listOf(1))).put("eo",6)
+            .put("quote","Cytat").toString()
+        db.addHighlight(book.id, 0, "Cytat", anchor, "mint", "Kolorowa uwaga")
         db.logReadingSession(book.id, 30)
         val shelf = db.createCollection("Do sprawdzenia")
         db.setBookInCollection(book.id, shelf, true)
@@ -79,6 +85,8 @@ class LibraryBackupTest {
             assertEquals(book.title, after.title)
             assertTrue(File(after.filePath).isFile)
             assertEquals(1, restored.readerNotes(after.id).size)
+            assertEquals(1, restored.highlights(after.id).size)
+            assertEquals("mint", restored.highlights(after.id).single().color)
             assertEquals(1, restored.bookmarks(after.id).size)
             assertEquals(ReadingStatus.FINISHED, restored.readingStatuses()[after.id])
             assertEquals(1, restored.collections().single().bookCount)
@@ -95,6 +103,7 @@ class LibraryBackupTest {
             assertEquals(1, repeated.booksReused)
             assertEquals(0, repeated.notesAdded)
             assertEquals(1, restored.readerNotes(after.id).size)
+            assertEquals(1, restored.highlights(after.id).size)
             assertEquals(1, restored.bookmarks(after.id).size)
             assertEquals(30L, restored.readingTimeSeconds())
         }

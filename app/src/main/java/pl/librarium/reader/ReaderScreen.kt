@@ -48,11 +48,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import pl.librarium.data.Bookmark
 import pl.librarium.data.LibraryDb
 import pl.librarium.data.LocalBook
 import pl.librarium.data.ReaderNote
+import pl.librarium.data.ReadingHighlight
+import pl.librarium.data.HighlightColors
+import pl.librarium.data.ReadingResearchExport
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.net.URLDecoder
@@ -113,6 +117,19 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
     var selectedQuote by remember(book.id) { mutableStateOf("") }
     var noteDraft by remember(book.id) { mutableStateOf("") }
     var notes by remember(book.id) { mutableStateOf(db.readerNotes(book.id)) }
+    var highlights by remember(book.id) { mutableStateOf(db.highlights(book.id)) }
+    var showHighlightEditor by remember { mutableStateOf(false) }
+    var highlightSelection by remember { mutableStateOf<EpubSelection?>(null) }
+    var editingHighlight by remember { mutableStateOf<ReadingHighlight?>(null) }
+    var highlightColor by remember { mutableStateOf("gold") }
+    var highlightComment by remember { mutableStateOf("") }
+    var highlightError by remember { mutableStateOf("") }
+    var lastSelection by remember(book.id) { mutableStateOf<EpubSelection?>(null) }
+    var lastSelectionChapter by remember(book.id) { mutableIntStateOf(-1) }
+    var lastSelectionAt by remember(book.id) { mutableLongStateOf(0L) }
+    var pendingHighlightJump by remember { mutableStateOf<ReadingHighlight?>(null) }
+    var editingNote by remember { mutableStateOf<ReaderNote?>(null) }
+    var editNoteComment by remember { mutableStateOf("") }
     var footnoteText by remember(book.id) { mutableStateOf("") }
     var showFootnote by remember { mutableStateOf(false) }
     var showToc by remember { mutableStateOf(false) }
@@ -139,6 +156,17 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
 
     var tts by remember { mutableStateOf<TextToSpeech?>(null) }
     var speaking by remember { mutableStateOf(false) }
+    var showVoiceOptions by remember { mutableStateOf(false) }
+    var voiceSpeed by remember(book.id) { mutableFloatStateOf(prefs.getFloat("ttsSpeed", 1f).coerceIn(.6f, 1.8f)) }
+    var sleepTimerMinutes by remember { mutableIntStateOf(0) }
+    LaunchedEffect(speaking, sleepTimerMinutes) {
+        if (speaking && sleepTimerMinutes > 0) {
+            delay(sleepTimerMinutes.toLong() * 60_000L)
+            tts?.stop()
+            speaking = false
+            sleepTimerMinutes = 0
+        }
+    }
     DisposableEffect(book.id) {
         val engine = TextToSpeech(context) { status ->
             if (status == TextToSpeech.SUCCESS) {
@@ -273,6 +301,7 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
         val source = archive ?: return
         if (speaking) { tts?.stop(); speaking = false; return }
         try {
+            tts?.setSpeechRate(voiceSpeed)
             val html = String(source.readEntry(source.chapters[chapter]))
             val plain = Html.fromHtml(html, Html.FROM_HTML_MODE_COMPACT).toString()
             val chunks = SpeechChunks.fromText(plain,
@@ -284,6 +313,51 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
             }
             speaking = true
         } catch (_: Exception) { speaking = false }
+    }
+
+    fun paintHighlights() {
+        webView?.evaluateJavascript(EpubHighlightScripts.render(highlights, chapter), null)
+    }
+    fun refreshHighlights() {
+        highlights = db.highlights(book.id)
+        paintHighlights()
+    }
+    fun captureHighlight() {
+        if (archive == null || webView == null) return
+        webView?.evaluateJavascript(EpubHighlightScripts.captureSelection()) { raw ->
+            val selection = EpubHighlightScripts.readSelection(raw) ?: lastSelection?.takeIf {
+                lastSelectionChapter == chapter &&
+                    android.os.SystemClock.elapsedRealtime() - lastSelectionAt < 120_000L
+            }
+            if (selection == null) {
+                highlightError = "Najpierw zaznacz co najmniej dwa znaki w treści książki."
+                showNotes = true
+            } else {
+                highlightError = ""
+                highlightSelection = selection
+                editingHighlight = null
+                highlightColor = "gold"
+                highlightComment = ""
+                showNotes = false
+                showHighlightEditor = true
+            }
+        }
+    }
+    fun exportResearch(asJson: Boolean) {
+        val text = if (asJson)
+            ReadingResearchExport.json(notes, highlights, listOf(book))
+        else ReadingResearchExport.markdown(notes, highlights, listOf(book))
+        if (text.length > 180_000) {
+            highlightError = "Eksport jest za duży do udostępnienia jako wiadomość."
+            showNotes = true
+            return
+        }
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = if (asJson) "application/json" else "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "Librarium — " + book.title)
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        runCatching { context.startActivity(Intent.createChooser(intent, "Eksportuj notatki i podkreślenia")) }
     }
 
     Column(Modifier.fillMaxSize().background(background)) {
@@ -315,6 +389,9 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                     Icon(if (speaking) Icons.Rounded.StopCircle else Icons.Rounded.RecordVoiceOver,
                         "Czytaj na głos", tint = foreground)
                 }
+                if (availableWidthDp >= 700) IconButton(onClick = { showVoiceOptions = true }) {
+                    Icon(Icons.Rounded.SettingsVoice, "Ustawienia czytania na głos", tint = foreground)
+                }
                 IconButton(onClick = {
                     // Negative bookmark offsets encode a specific page (-1 = page 1).
                     // Non-negative offsets preserve legacy scrolling bookmarks.
@@ -332,6 +409,9 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                 }
                 IconButton(onClick = { showBookmarks = true }) {
                     Icon(Icons.Rounded.Bookmarks, "Zakładki", tint = foreground)
+                }
+                if (availableWidthDp >= 700) IconButton(onClick = { captureHighlight() }) {
+                    Icon(Icons.Rounded.BorderColor, "Podkreśl zaznaczony fragment", tint = foreground)
                 }
                 IconButton(onClick = { showNotes = true }) {
                     Icon(Icons.Rounded.Notes, "Notatki na marginesie", tint = foreground)
@@ -392,6 +472,17 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                                             downX = event.x; downY = event.y; downTime = android.os.SystemClock.uptimeMillis()
                                         }
                                         MotionEvent.ACTION_UP -> {
+                                            val selectionChapter = chapter
+                                            postDelayed({
+                                                evaluateJavascript(EpubHighlightScripts.captureSelection()) { result ->
+                                                    val captured = EpubHighlightScripts.readSelection(result)
+                                                    if (captured != null && selectionChapter == chapter) {
+                                                        lastSelection = captured
+                                                        lastSelectionChapter = chapter
+                                                        lastSelectionAt = android.os.SystemClock.elapsedRealtime()
+                                                    }
+                                                }
+                                            }, 170)
                                             // Book-owned XHTML stays script-free. Host JS may inspect same-chapter
                                             // EPUB note anchors without a JavascriptInterface or external requests.
                                             postDelayed({
@@ -491,6 +582,18 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                                                 },true);
                                             })();""".trimIndent(), null
                                         )
+                                        view?.postDelayed({
+                                            view.evaluateJavascript(
+                                                EpubHighlightScripts.render(highlights, chapter), null
+                                            )
+                                            val pending = pendingHighlightJump
+                                            if (pending != null && pending.chapter == chapter) {
+                                                view.evaluateJavascript(
+                                                    EpubHighlightScripts.navigateTo(pending, pageMode), null
+                                                )
+                                                pendingHighlightJump = null
+                                            }
+                                        }, 360)
                                         if (pageMode) {
                                             view?.postDelayed({
                                                 view.evaluateJavascript("(function(){return Math.max(1, Math.ceil(document.documentElement.scrollWidth / window.innerWidth));})()") { result ->
@@ -647,54 +750,159 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
         Text(footnoteText, color = foreground, fontSize = 17.sp, lineHeight = 26.sp)
     }
     if (showNotes && archive != null) ReaderSidePanel(
-        title = "Notatki na marginesie", background = background, foreground = foreground,
+        title = "Dziennik i podkreślenia", background = background, foreground = foreground,
         onDismiss = { showNotes = false }
     ) {
-        Button(onClick = {
-            showNotes = false
-            selectedQuote = ""
-            noteDraft = ""
-            showNoteEditor = true
-            webView?.evaluateJavascript("window.getSelection().toString().slice(0,2000)") { raw ->
-                selectedQuote = runCatching { org.json.JSONArray("[$raw]").optString(0) }.getOrDefault("").trim()
-            }
-        }) { Text("Dodaj notatkę z zaznaczenia") }
-        Spacer(Modifier.height(12.dp))
-        if (notes.isEmpty()) Text("Brak notatek. Zaznacz tekst w EPUB i dodaj pierwszy komentarz.",
-            color = foreground.copy(alpha = .7f), fontSize = 13.sp)
-        notes.forEach { note ->
-            HorizontalDivider(color = foreground.copy(alpha = .12f))
-            Spacer(Modifier.height(8.dp))
-            Text("Rozdział ${note.chapter + 1}", color = readerAccent, fontSize = 12.sp)
-            if (note.quote.isNotBlank()) Text("„${note.quote}”", color = foreground,
-                fontFamily = FontFamily.Serif, fontSize = 15.sp, lineHeight = 22.sp)
-            if (note.comment.isNotBlank()) Text(note.comment, color = foreground, fontSize = 14.sp)
-            Row {
-                TextButton(onClick = {
-                    showNotes = false
-                    if (note.chapter != chapter) changeChapter(note.chapter)
-                    chapterFraction = note.fraction.coerceIn(0f, 1f)
-                    persistFraction()
-                    if (pageMode) {
-                        pageIndex = ReadingPosition.page(chapterFraction, pageCount)
-                        webView?.postDelayed({
-                            webView?.evaluateJavascript("window.scrollTo($pageIndex * window.innerWidth,0)",null)
-                        }, 220)
-                    } else {
-                        val f = chapterFraction
-                        webView?.postDelayed({
-                            webView?.evaluateJavascript("(function(){var d=document.scrollingElement||document.documentElement;window.scrollTo(0,Math.round($f*Math.max(0,d.scrollHeight-window.innerHeight)));})()",null)
-                        }, 220)
+        ReaderResearchPanel(
+            chapter = chapter,
+            notes = notes,
+            highlights = highlights,
+            ink = foreground,
+            accent = readerAccent,
+            error = highlightError,
+            onAddHighlight = { captureHighlight() },
+            onAddNote = {
+                showNotes = false
+                selectedQuote = ""
+                noteDraft = ""
+                showNoteEditor = true
+                webView?.evaluateJavascript("window.getSelection().toString().slice(0,2000)") { raw ->
+                    val active = runCatching {
+                        org.json.JSONArray("[" + raw + "]").optString(0)
+                    }.getOrDefault("").trim()
+                    selectedQuote = active.ifBlank {
+                        lastSelection?.takeIf {
+                            lastSelectionChapter == chapter &&
+                                android.os.SystemClock.elapsedRealtime() - lastSelectionAt < 120_000L
+                        }?.quote.orEmpty()
                     }
-                }) { Text("Przejdź") }
-                TextButton(onClick = {
-                    db.deleteReaderNote(note.id)
-                    notes = db.readerNotes(book.id)
-                }) { Text("Usuń") }
+                }
+            },
+            onExportMarkdown = { exportResearch(false) },
+            onExportJson = { exportResearch(true) },
+            onJumpToHighlight = { mark ->
+                showNotes = false
+                pendingHighlightJump = mark
+                if (mark.chapter != chapter) changeChapter(mark.chapter)
+                else {
+                    webView?.evaluateJavascript(EpubHighlightScripts.navigateTo(mark, pageMode), null)
+                    pendingHighlightJump = null
+                }
+            },
+            onJumpToNote = { note ->
+                showNotes = false
+                if (note.chapter != chapter) changeChapter(note.chapter)
+                chapterFraction = note.fraction.coerceIn(0f, 1f)
+                persistFraction()
+                if (pageMode) {
+                    pageIndex = ReadingPosition.page(chapterFraction, pageCount)
+                    webView?.postDelayed({
+                        webView?.evaluateJavascript("window.scrollTo(" + pageIndex +
+                            " * window.innerWidth,0)", null)
+                    }, 220)
+                } else {
+                    val fraction = chapterFraction
+                    webView?.postDelayed({
+                        webView?.evaluateJavascript(
+                            "(function(){var d=document.scrollingElement||document.documentElement;" +
+                                "window.scrollTo(0,Math.round(" + fraction +
+                                "*Math.max(0,d.scrollHeight-window.innerHeight)));})()", null
+                        )
+                    }, 220)
+                }
+            },
+            onEditHighlight = { mark ->
+                highlightSelection = null
+                editingHighlight = mark
+                highlightColor = mark.color
+                highlightComment = mark.comment
+                showNotes = false
+                showHighlightEditor = true
+            },
+            onDeleteHighlight = { mark ->
+                db.deleteHighlight(mark.id, book.id)
+                refreshHighlights()
+            },
+            onEditNote = { note ->
+                editingNote = note
+                editNoteComment = note.comment
+                showNotes = false
+            },
+            onDeleteNote = { note ->
+                db.deleteReaderNote(note.id)
+                notes = db.readerNotes(book.id)
             }
-            Spacer(Modifier.height(9.dp))
-        }
+        )
     }
+    if (showHighlightEditor && archive != null) {
+        val edit = editingHighlight
+        val selection = highlightSelection
+        HighlightEditorDialog(
+            quote = edit?.quote ?: selection?.quote.orEmpty(),
+            initialColor = highlightColor,
+            initialComment = highlightComment,
+            isEdit = edit != null,
+            onSave = { color, comment ->
+                if (edit != null) db.updateHighlight(edit.id, book.id, color, comment)
+                else if (selection != null) db.addHighlight(book.id, chapter,
+                    selection.quote, selection.anchorJson, color, comment)
+                refreshHighlights()
+                editingHighlight = null
+                highlightSelection = null
+                showHighlightEditor = false
+                showNotes = true
+            },
+            onDismiss = {
+                highlightSelection = null
+                editingHighlight = null
+                showHighlightEditor = false
+                showNotes = true
+            }
+        )
+    }
+    val edit = editingNote
+    if (edit != null) EditReaderNoteDialog(
+        note = edit,
+        onSave = { value ->
+            db.updateReaderNote(edit.id, book.id, value)
+            notes = db.readerNotes(book.id)
+            editingNote = null
+            showNotes = true
+        },
+        onDismiss = { editingNote = null; showNotes = true }
+    )
+    if (showVoiceOptions && archive != null) AlertDialog(
+        onDismissRequest = { showVoiceOptions = false },
+        title = { Text("Czytanie na głos") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Prędkość: " + "%.2f".format(voiceSpeed) + "×", fontSize = 14.sp)
+                Slider(value = voiceSpeed, valueRange = .6f..1.8f,
+                    onValueChange = {
+                        voiceSpeed = it
+                        prefs.edit().putFloat("ttsSpeed", it).apply()
+                        tts?.setSpeechRate(it)
+                    })
+                Text("Timer zatrzymania", fontSize = 13.sp)
+                Row(Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(0 to "Nigdy", 10 to "10 min", 20 to "20 min",
+                        30 to "30 min").forEach { (minutes, label) ->
+                        FilterChip(selected = sleepTimerMinutes == minutes,
+                            onClick = { sleepTimerMinutes = minutes },
+                            label = { Text(label, fontSize = 11.sp) })
+                    }
+                }
+                Text("Timer działa podczas odtwarzania i zatrzyma syntezator po wybranym czasie.",
+                    fontSize = 12.sp)
+                Button(onClick = { readAloud() }) {
+                    Text(if (speaking) "Zatrzymaj czytanie" else "Czytaj rozdział")
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { showVoiceOptions = false }) { Text("Gotowe") } }
+    )
+
     if (showNoteEditor && archive != null) AlertDialog(
         onDismissRequest = { showNoteEditor = false },
         title = { Text("Zaznaczenie i komentarz") },
@@ -947,6 +1155,14 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                         reducedMotion = it
                         prefs.edit().putBoolean("reduceMotion", it).apply()
                     })
+                }
+                OutlinedButton(onClick = {
+                    showAppearance = false
+                    showVoiceOptions = true
+                }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Rounded.SettingsVoice, null, Modifier.size(17.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Czytanie na głos — głos, prędkość, timer")
                 }
                 Text("Animacja przewracania stron", fontWeight = FontWeight.SemiBold)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
