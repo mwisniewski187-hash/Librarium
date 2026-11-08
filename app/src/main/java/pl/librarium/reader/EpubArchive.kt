@@ -62,7 +62,8 @@ class EpubArchive(file: File) : Closeable {
             var declaredTotal = 0L
             while (entries.hasMoreElements()) {
                 val entry = entries.nextElement()
-                if (safeEntry(entry.name) != entry.name) throw IOException("Niebezpieczna ścieżka EPUB")
+                if (safeEntry(entry.name.removeSuffix("/")) != entry.name.removeSuffix("/"))
+                    throw IOException("Niebezpieczna ścieżka EPUB")
                 if (entry.size > 16L * 1024L * 1024L) throw IOException("Za duży element EPUB")
                 if (entry.size >= 0) {
                     declaredTotal += entry.size
