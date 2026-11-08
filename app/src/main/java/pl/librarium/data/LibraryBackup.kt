@@ -24,7 +24,7 @@ import java.util.zip.ZipOutputStream
 class LibraryBackup(private val context: Context, private val helper: LibraryDb) {
     data class RestoreResult(val booksAdded: Int, val booksReused: Int, val notesAdded: Int, val shelvesAdded: Int)
     private data class BookEntry(val id: String, val name: String, val sha: String, val size: Long)
-    private val names = listOf("books", "bookmarks", "reader_notes", "reading_sessions", "collections", "collection_books")
+    private val names = listOf("books", "bookmarks", "reader_notes", "reading_highlights", "reading_sessions", "collections", "collection_books")
     private val bookLimit = 150L * 1024L * 1024L
     private val archiveLimit = 1024L * 1024L * 1024L
     private val manifestLimit = 24 * 1024 * 1024
@@ -230,14 +230,16 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
                     put("collection_id", collectionId)
                 }, SQLiteDatabase.CONFLICT_IGNORE)
             }
-            for (table in listOf("bookmarks", "reader_notes", "reading_sessions")) {
-                val rows = data.getJSONArray(table)
+            for (table in listOf("bookmarks", "reader_notes", "reading_highlights", "reading_sessions")) {
+                // Backward compatibility: Librarium 0.14 backup archives predate highlights.
+                val rows = data.optJSONArray(table) ?: JSONArray()
                 for (i in 0 until rows.length()) {
                     val row = rows.getJSONObject(i)
                     val bookId = idMap[row.getString("book_id")] ?: continue
                     val unique = when (table) {
                         "bookmarks" -> listOf("book_id", "chapter", "scroll_y", "label", "fraction")
                         "reader_notes" -> listOf("book_id", "chapter", "fraction", "quote", "comment", "created_at")
+                        "reading_highlights" -> listOf("book_id", "chapter", "quote", "anchor", "color", "comment", "created_at")
                         else -> listOf("book_id", "seconds", "started_at")
                     }
                     val parts = mutableListOf<String>()
