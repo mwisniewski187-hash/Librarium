@@ -16,7 +16,9 @@ data class LocalBook(
     val scrollY: Int = 0,
     val pdfPage: Int = 0,
     val lastReadAt: Long = 0L,
-    val checksum: String? = null
+    val checksum: String? = null,
+    val series: String = "",
+    val seriesIndex: Double = 0.0
 )
 
 data class BookCollection(val id: Long, val name: String, val bookCount: Int)
@@ -39,7 +41,7 @@ data class ReaderNote(
     val quote: String, val comment: String, val createdAt: Long
 )
 
-class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", null, 5) {
+class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", null, 6) {
     private val contextFilesDir = context.applicationContext.filesDir
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE books (
@@ -47,7 +49,8 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
             path TEXT NOT NULL, format TEXT NOT NULL, added_at INTEGER NOT NULL,
             chapter INTEGER NOT NULL DEFAULT 0, scroll_y INTEGER NOT NULL DEFAULT 0,
             pdf_page INTEGER NOT NULL DEFAULT 0, last_read_at INTEGER NOT NULL DEFAULT 0,
-            checksum TEXT, reading_status TEXT NOT NULL DEFAULT 'PLANNED')""")
+            checksum TEXT, reading_status TEXT NOT NULL DEFAULT 'PLANNED',
+            series TEXT NOT NULL DEFAULT '', series_index REAL NOT NULL DEFAULT 0)""")
         db.execSQL("""CREATE TABLE bookmarks (
             id INTEGER PRIMARY KEY AUTOINCREMENT, book_id TEXT NOT NULL,
             chapter INTEGER NOT NULL, scroll_y INTEGER NOT NULL, label TEXT NOT NULL,
@@ -59,6 +62,14 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
             id INTEGER PRIMARY KEY AUTOINCREMENT, book_id TEXT NOT NULL, chapter INTEGER NOT NULL,
             fraction REAL NOT NULL, quote TEXT NOT NULL, comment TEXT NOT NULL, created_at INTEGER NOT NULL)""")
         createCollections(db)
+        createBookTags(db)
+    }
+
+    private fun createBookTags(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS book_tags (
+            book_id TEXT NOT NULL, tag TEXT NOT NULL COLLATE NOCASE,
+            PRIMARY KEY (book_id, tag))""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_book_tags_tag ON book_tags(tag)")
     }
 
     private fun createCollections(db: SQLiteDatabase) {
@@ -95,6 +106,11 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
             db.execSQL("UPDATE books SET reading_status = 'READING' WHERE last_read_at > 0")
             createCollections(db)
         }
+        if (oldVersion < 6) {
+            db.execSQL("ALTER TABLE books ADD COLUMN series TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE books ADD COLUMN series_index REAL NOT NULL DEFAULT 0")
+            createBookTags(db)
+        }
     }
 
     fun allBooks(): List<LocalBook> = readableDatabase.rawQuery(
@@ -112,7 +128,9 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
                 c.getInt(c.getColumnIndexOrThrow("scroll_y")),
                 c.getInt(c.getColumnIndexOrThrow("pdf_page")),
                 c.getLong(c.getColumnIndexOrThrow("last_read_at")),
-                c.getString(c.getColumnIndexOrThrow("checksum"))
+                c.getString(c.getColumnIndexOrThrow("checksum")),
+                c.getString(c.getColumnIndexOrThrow("series")),
+                c.getDouble(c.getColumnIndexOrThrow("series_index"))
             ))
         }
     }
@@ -128,6 +146,7 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
             put("added_at", book.addedAt); put("chapter", book.chapter)
             put("scroll_y", book.scrollY); put("pdf_page", book.pdfPage)
             put("last_read_at", book.lastReadAt); put("checksum", book.checksum)
+            put("series", book.series); put("series_index", book.seriesIndex)
         }
         writableDatabase.insertOrThrow("books", null, v)
     }
@@ -142,6 +161,41 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
             put("author", cleanAuthor)
         }
         return writableDatabase.update("books", values, "id=?", arrayOf(bookId)) == 1
+    }
+
+    fun bookTags(): Map<String, List<String>> =
+        readableDatabase.rawQuery(
+            "SELECT book_id, tag FROM book_tags ORDER BY tag COLLATE NOCASE", null
+        ).use { cursor ->
+            buildMap<String, MutableList<String>> {
+                while (cursor.moveToNext()) {
+                    val bookId = cursor.getString(0)
+                    getOrPut(bookId) { mutableListOf() }.add(cursor.getString(1))
+                }
+            }
+        }
+
+    fun updateBookExtras(bookId: String, series: String, seriesIndex: Double, tags: List<String>): Boolean {
+        val cleanSeries = series.trim().take(200)
+        val cleanIndex = seriesIndex.takeIf { it.isFinite() && it in 0.0..99999.0 } ?: return false
+        val cleanTags = tags.map { it.trim() }.filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase(java.util.Locale.ROOT) }
+        if (tags.size > 30 || cleanTags.size > 20 || cleanTags.any { it.length > 60 }) return false
+        val sql = writableDatabase
+        sql.beginTransaction()
+        try {
+            val changed = sql.update("books", ContentValues().apply {
+                put("series", cleanSeries)
+                put("series_index", cleanIndex)
+            }, "id=?", arrayOf(bookId))
+            if (changed != 1) return false
+            sql.delete("book_tags", "book_id=?", arrayOf(bookId))
+            for (tag in cleanTags) sql.insertOrThrow("book_tags", null, ContentValues().apply {
+                put("book_id", bookId); put("tag", tag)
+            })
+            sql.setTransactionSuccessful()
+            return true
+        } finally { sql.endTransaction() }
     }
 
     fun updateEpubPosition(bookId: String, chapter: Int, scroll: Int) {
