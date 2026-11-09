@@ -377,83 +377,103 @@ private fun LibrariumApp(db: LibraryDb, darkMode: Boolean, onDarkMode: (Boolean)
 
 @Composable
 private fun PageHeading(eyebrow: String, title: String, detail: String) {
-    Column(Modifier.padding(vertical = 17.dp)) {
-        Text(eyebrow.uppercase(), color = MaterialTheme.colorScheme.secondary,
-            fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-        Spacer(Modifier.height(7.dp))
-        Text(title, style = MaterialTheme.typography.headlineLarge,
-            color = MaterialTheme.colorScheme.onBackground)
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 18.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(24.dp).height(3.dp).background(EditorialCoral))
+            Spacer(Modifier.width(10.dp))
+            Text(eyebrow.uppercase(), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 10.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(title, fontFamily = FontFamily.Serif, fontSize = 42.sp,
+            lineHeight = 45.sp, color = MaterialTheme.colorScheme.onBackground)
         Spacer(Modifier.height(4.dp))
-        Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 13.sp, lineHeight = 19.sp)
+        Text(detail, fontSize = 13.sp, lineHeight = 18.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(17.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.onBackground.copy(alpha = .17f))
     }
 }
 
 @Composable
 private fun LibraryStat(value: String, label: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
-    Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp),
-        modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-                Icon(icon, null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.secondary)
-            }
-            Spacer(Modifier.width(10.dp))
-            Column {
-                Text(value, fontWeight = FontWeight.Bold, fontSize = 17.sp,
-                    color = MaterialTheme.colorScheme.onSurface)
-                Text(label, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+    Column(
+        Modifier.fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.onBackground.copy(alpha = .19f))
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(label.uppercase(), fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                letterSpacing = 1.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f))
+            Icon(icon, null, Modifier.size(17.dp), tint = EditorialCoral)
         }
+        Spacer(Modifier.height(12.dp))
+        Text(value, fontFamily = FontFamily.Serif, fontSize = 31.sp, lineHeight = 33.sp,
+            color = MaterialTheme.colorScheme.onBackground)
     }
 }
 
 @Composable
-private fun ContinueReadingCard(book: LocalBook, onClick: () -> Unit, wide: Boolean) {
+internal fun ContinueReadingCard(book: LocalBook, onClick: () -> Unit, wide: Boolean) {
     Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(25.dp),
-        modifier = Modifier.fillMaxWidth().height(if (wide) 246.dp else 206.dp),
-        color = Forest, shadowElevation = 4.dp
+        onClick = onClick, shape = RoundedCornerShape(3.dp),
+        modifier = Modifier.fillMaxWidth().height(if (wide) 248.dp else 214.dp),
+        color = EditorialInk
     ) {
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
-            listOf(Color(0xFF152F2B), Color(0xFF315849), Color(0xFF27483F))))) {
-            // Quiet concentric shapes add depth without distracting from the cover.
-            Box(Modifier.size(290.dp).align(Alignment.TopEnd).offset(x = 65.dp, y = (-92).dp)
-                .border(1.dp, Color.White.copy(alpha = .12f), RoundedCornerShape(150.dp)))
-            Box(Modifier.size(215.dp).align(Alignment.TopEnd).offset(x = 26.dp, y = (-38).dp)
-                .border(1.dp, Color.White.copy(alpha = .08f), RoundedCornerShape(110.dp)))
-            Row(Modifier.fillMaxSize().padding(if (wide) 26.dp else 18.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                LocalBookCover(book, Modifier.width(if (wide) 126.dp else 96.dp)
-                    .height(if (wide) 183.dp else 145.dp)
-                    .shadow(12.dp, RoundedCornerShape(9.dp)))
-                Spacer(Modifier.width(if (wide) 28.dp else 18.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-                    Text("WRÓĆ DO HISTORII", color = Color(0xFFE2C690),
-                        letterSpacing = 1.9.sp, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(12.dp))
-                    Text(book.title, fontFamily = FontFamily.Serif, fontSize = if (wide) 31.sp else 22.sp,
-                        lineHeight = if (wide) 35.sp else 26.sp, color = Color.White,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Spacer(Modifier.height(6.dp))
-                    Text(book.author.ifBlank { "Nieznany autor" }, fontSize = 12.sp,
-                        color = Color(0xFFCFD9D1), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Spacer(Modifier.height(if (wide) 24.dp else 17.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(30.dp).clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFFE2C690)), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.ArrowForward, null, tint = Forest, modifier = Modifier.size(18.dp))
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        Text("Czytaj dalej", fontWeight = FontWeight.Medium, color = Color.White, fontSize = 12.sp)
-                        if (wide) {
-                            Spacer(Modifier.width(16.dp))
-                            Text(if (book.format == "pdf") "Strona ${book.pdfPage + 1}"
-                                else "Rozdział ${book.chapter + 1}", color = Color(0xFFCFD9D1), fontSize = 11.sp)
-                        }
+        Row(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxHeight().width(6.dp).background(EditorialCoral))
+            Column(
+                Modifier.weight(1f).fillMaxHeight().padding(
+                    start = if (wide) 27.dp else 16.dp, end = 11.dp,
+                    top = if (wide) 24.dp else 17.dp, bottom = if (wide) 20.dp else 14.dp
+                ), verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(7.dp).background(EditorialCoral))
+                    Spacer(Modifier.width(9.dp))
+                    Text("TERAZ CZYTASZ / 001",
+                        color = Color(0xFFFFBEAA), letterSpacing = 1.3.sp,
+                        fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                }
+                Column {
+                    Text(book.title, fontFamily = FontFamily.Serif,
+                        fontSize = if (wide) 32.sp else 23.sp,
+                        lineHeight = if (wide) 35.sp else 26.sp,
+                        maxLines = 3, overflow = TextOverflow.Ellipsis, color = Color.White)
+                    Spacer(Modifier.height(9.dp))
+                    Text(book.author.ifBlank { "Nieznany autor" },
+                        fontSize = 12.sp, color = Color(0xFFB4B7BB), maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.ArrowForward, null,
+                        tint = Color(0xFFFFAD93), modifier = Modifier.size(19.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("KONTYNUUJ", color = Color.White,
+                        fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, fontSize = 11.sp)
+                    if (wide) {
+                        Spacer(Modifier.width(12.dp))
+                        Text(if (book.format == "pdf") "STR. " + (book.pdfPage + 1)
+                            else "ROZDZ. " + (book.chapter + 1),
+                            fontSize = 10.sp, color = Color(0xFFB4B7BB))
                     }
                 }
+            }
+            Box(
+                Modifier.width(if (wide) 216.dp else 128.dp).fillMaxHeight()
+                    .background(Brush.verticalGradient(
+                        listOf(Color(0xFFE3694C), Color(0xFFB23B2F))
+                    )),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("L", fontFamily = FontFamily.Serif, fontSize = if (wide) 204.sp else 142.sp,
+                    color = Color.White.copy(alpha = .09f), modifier = Modifier.align(Alignment.BottomEnd))
+                LocalBookCover(
+                    book, Modifier.width(if (wide) 132.dp else 89.dp)
+                        .height(if (wide) 188.dp else 135.dp)
+                        .shadow(12.dp, RoundedCornerShape(2.dp))
+                )
             }
         }
     }
