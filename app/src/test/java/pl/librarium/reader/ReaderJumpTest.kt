@@ -17,7 +17,7 @@ class ReaderJumpTest {
 
     @Test fun invalidSearchFractionFallsBackToChapterStart() {
         assertEquals(0f, ReaderJump.search(-10, Float.NaN, "").fraction!!, .0001f)
-        assertEquals(1f, ReaderJump.search(0, Float.POSITIVE_INFINITY, "x").fraction!!, 1f)
+        assertEquals(0f, ReaderJump.search(0, Float.POSITIVE_INFINITY, "x").fraction!!, .0001f)
         assertNull(ReaderJump.search(0, .2f, " ").highlightQuery)
         assertEquals(1f, ReaderJump.search(0, 99f, "x").fraction!!, .0001f)
     }
