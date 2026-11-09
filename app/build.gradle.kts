@@ -56,6 +56,8 @@ dependencies {
     implementation("com.github.skydoves:colorpicker-compose:1.1.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
+    // Bundled Latin OCR runs fully offline; no scanned PDF pages are uploaded.
+    implementation("com.google.mlkit:text-recognition:16.0.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
     // Roborazzi snapshots of real Jetpack Compose screens using JVM Robolectric.
