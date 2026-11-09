@@ -191,52 +191,58 @@ private fun LibrariumApp(db: LibraryDb, darkMode: Boolean, onDarkMode: (Boolean)
             onClose = { reading = null; refresh() }
         )
     } else {
-        NavigationSuiteScaffold(
-            modifier = Modifier.fillMaxSize(),
-            containerColor = MaterialTheme.colorScheme.background,
-            navigationSuiteItems = {
-                listOf(
-                    Triple(Tab.LIBRARY, "Biblioteka", Icons.Rounded.MenuBook),
-                    Triple(Tab.DISCOVER, "Odkrywaj", Icons.Rounded.TravelExplore),
-                    Triple(Tab.DOWNLOADS, "Pobieranie", Icons.Rounded.FileDownload),
-                    Triple(Tab.SETTINGS, "Ustawienia", Icons.Rounded.Tune)
-                ).forEach { (destination, label, icon) ->
-                    item(
-                        selected = tab == destination,
-                        onClick = { tab = destination },
-                        icon = { Icon(icon, contentDescription = label) },
-                        label = { Text(label) },
-                        alwaysShowLabel = true
-                    )
-                }
-            }
+        EditorialNavigationFrame(
+            selected = tab.ordinal,
+            onSelect = { index -> tab = Tab.entries[index] }
         ) {
             Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
                 Surface(color = MaterialTheme.colorScheme.background) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(Modifier.size(38.dp).clip(RoundedCornerShape(13.dp)).background(Forest),
-                            contentAlignment = Alignment.Center) {
-                            Text("L", fontFamily = FontFamily.Serif, fontSize = 28.sp, color = Color(0xFFEBD4A8))
-                        }
-                        Spacer(Modifier.width(11.dp))
-                        Column {
-                            Text("LIBRARIUM", fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface, letterSpacing = 2.2.sp)
-                            Text("TWOJA PRZESTRZEŃ DO CZYTANIA", fontSize = 8.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 1.sp)
-                        }
-                        Spacer(Modifier.weight(1f))
-                        if (tab == Tab.LIBRARY) {
-                            IconButton(onClick = { picker.launch(arrayOf("application/epub+zip", "application/pdf", "application/octet-stream")) }) {
-                                Icon(Icons.Rounded.AddCircleOutline, contentDescription = "Dodaj książkę")
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth()
+                                .padding(horizontal = 26.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (LocalConfiguration.current.screenWidthDp < 840) {
+                                EditorialBrand()
+                            } else {
+                                Column {
+                                    Text("THE READING JOURNAL   /   ED. 31",
+                                        fontSize = 10.sp, letterSpacing = 2.sp,
+                                        fontWeight = FontWeight.Black,
+                                        color = MaterialTheme.colorScheme.onBackground)
+                                    Text(
+                                        when (tab) {
+                                            Tab.LIBRARY -> "01  /  TWOJA CZYTELNIA"
+                                            Tab.DISCOVER -> "02  /  KATALOG KSIĄŻEK"
+                                            Tab.DOWNLOADS -> "03  /  TRANSFERY"
+                                            Tab.SETTINGS -> "04  /  PRACOWNIA CZYTELNIKA"
+                                        },
+                                        fontSize = 9.sp, letterSpacing = 1.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.weight(1f))
+                            if (tab == Tab.LIBRARY) {
+                                FilledTonalButton(
+                                    onClick = { picker.launch(arrayOf(
+                                        "application/epub+zip", "application/pdf", "application/octet-stream"
+                                    )) },
+                                    shape = RoundedCornerShape(3.dp),
+                                    contentPadding = PaddingValues(horizontal = 15.dp, vertical = 8.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Add, null, Modifier.size(17.dp))
+                                    Spacer(Modifier.width(7.dp))
+                                    Text("IMPORTUJ", fontWeight = FontWeight.Bold, letterSpacing = .5.sp,
+                                        fontSize = 11.sp)
+                                }
                             }
                         }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.onBackground.copy(alpha = .15f))
                     }
                 }
             }
