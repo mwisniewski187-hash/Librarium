@@ -115,6 +115,7 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
     var pdfCrop by remember(book.id) { mutableFloatStateOf(storedInt("pdfCrop", 0).toFloat().coerceIn(0f, 12f)) }
     var pdfSpread by remember(book.id) { mutableStateOf(prefs.getBoolean("pdfSpread", true)) }
     val pdfColumns = PageLayout.spreadColumns(availableWidthDp, pdfSpread)
+    var showReaderMenu by remember(book.id) { mutableStateOf(false) }
     var showAppearance by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
     var searchText by remember(book.id) { mutableStateOf("") }
@@ -349,88 +350,152 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
         } catch (_: Exception) { speaking = false }
     }
 
+    fun addCurrentBookmark() {
+        val place = if (pageMode) -(pageIndex + 1) else (webView?.scrollY ?: scroll)
+        val label = if (pageMode)
+            "Rozdział " + (chapter + 1) + ", strona " + (pageIndex + 1)
+        else "Rozdział " + (chapter + 1)
+        db.addBookmark(book.id, chapter, place, label,
+            if (pageMode) ReadingPosition.fraction(pageIndex, pageCount) else chapterFraction)
+        bookmarks = db.bookmarks(book.id)
+    }
+
+    fun requestPdfOcr() {
+        if (pdfOcrBusy) return
+        pdfOcrBusy = true
+        scope.launch {
+            try {
+                pdfOcrText = PdfTextTools.recognizeLatinPage(File(book.filePath), displayedPdfPage)
+                if (pdfOcrText.isBlank()) pdfOcrText =
+                    "Na tej stronie nie znaleziono rozpoznawalnego tekstu."
+                showPdfOcr = true
+            } catch (e: Exception) {
+                pdfOcrText = "OCR nie powiodło się: " + (e.message ?: "błąd modelu")
+                showPdfOcr = true
+            } finally {
+                pdfOcrBusy = false
+            }
+        }
+    }
+
+    fun togglePdfSpread() {
+        pdfSpread = !pdfSpread
+        if (pdfSpread) pdfPage = PdfSpread.start(pdfPage, pdfCount, true)
+        prefs.edit().putBoolean("pdfSpread", pdfSpread).apply()
+    }
+
     Column(Modifier.fillMaxSize().background(background)) {
         if (!focusMode) Row(
-            Modifier.fillMaxWidth().height(55.dp).padding(horizontal = 5.dp),
+            Modifier.fillMaxWidth().height(64.dp)
+                .padding(horizontal = if (availableWidthDp >= 980) 12.dp else 3.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = { save(); onClose() }) { Icon(Icons.Rounded.ArrowBack, "Wróć", tint = foreground) }
-            Text(book.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                fontFamily = FontFamily.Serif, fontSize = 17.sp, color = foreground,
-                modifier = Modifier.weight(1f))
-            if (book.format == "pdf") {
-                TextButton(onClick = { showPdfCrop = true }) {
-                    Text("Marginesy", fontSize = 12.sp, color = foreground)
-                }
-                IconButton(enabled = !pdfOcrBusy, onClick = {
-                    if (pdfOcrBusy) return@IconButton
-                    pdfOcrBusy = true
-                    scope.launch {
-                        try {
-                            pdfOcrText = PdfTextTools.recognizeLatinPage(
-                                File(book.filePath), displayedPdfPage)
-                            if (pdfOcrText.isBlank()) pdfOcrText =
-                                "Na tej stronie nie znaleziono rozpoznawalnego tekstu."
-                            showPdfOcr = true
-                        } catch (e: Exception) {
-                            pdfOcrText = "OCR nie powiodło się: " + (e.message ?: "błąd modelu")
-                            showPdfOcr = true
-                        } finally { pdfOcrBusy = false }
-                    }
-                }) {
-                    Icon(Icons.Rounded.DocumentScanner, "Rozpoznaj tekst PDF offline", tint = foreground)
-                }
-                IconButton(onClick = { showPdfJump = true }) {
-                    Icon(Icons.Rounded.FindInPage, "Przejdź do strony PDF", tint = foreground)
-                }
-                IconButton(onClick = { showPdfThumbnails = true }) {
-                    Icon(Icons.Rounded.GridView, "Miniatury stron PDF", tint = foreground)
-                }
-                if (availableWidthDp >= 840) IconButton(onClick = {
-                    pdfSpread = !pdfSpread
-                    if (pdfSpread) pdfPage = PdfSpread.start(pdfPage, pdfCount, true)
-                    prefs.edit().putBoolean("pdfSpread", pdfSpread).apply()
-                }) {
-                    Icon(Icons.Rounded.AutoStories, "Przełącz rozkładówkę PDF", tint = foreground)
-                }
+            IconButton(onClick = { save(); onClose() }) {
+                Icon(Icons.Rounded.ArrowBack, "Zamknij książkę", tint = foreground)
+            }
+            Box(Modifier.width(3.dp).height(25.dp).background(readerAccent))
+            Spacer(Modifier.width(11.dp))
+            Column(Modifier.weight(1f)) {
+                Text("LIBRARIUM  /  " + book.format.uppercase(),
+                    fontSize = 9.sp, letterSpacing = 1.3.sp,
+                    color = readerAccent, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(2.dp))
+                Text(book.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    fontFamily = FontFamily.Serif, fontSize = 17.sp, color = foreground)
             }
             if (book.format == "epub") {
-                IconButton(onClick = { readAloud() }) {
-                    Icon(if (speaking) Icons.Rounded.StopCircle else Icons.Rounded.RecordVoiceOver,
-                        "Czytaj na głos", tint = foreground)
-                }
-                IconButton(onClick = {
-                    // Negative bookmark offsets encode a specific page (-1 = page 1).
-                    // Non-negative offsets preserve legacy scrolling bookmarks.
-                    val place = if (pageMode) -(pageIndex + 1) else (webView?.scrollY ?: scroll)
-                    val label = if (pageMode) "Rozdział ${chapter + 1}, strona ${pageIndex + 1}" else "Rozdział ${chapter + 1}"
-                    db.addBookmark(book.id, chapter, place, label,
-                        if (pageMode) ReadingPosition.fraction(pageIndex, pageCount) else chapterFraction)
-                    bookmarks = db.bookmarks(book.id)
-                }) { Icon(Icons.Rounded.BookmarkAdd, "Dodaj zakładkę", tint = foreground) }
-                IconButton(onClick = { showSearch = true }) {
-                    Icon(Icons.Rounded.Search, "Znajdź tekst w rozdziale", tint = foreground)
-                }
-                IconButton(onClick = { showToc = true }) {
-                    Icon(Icons.Rounded.FormatListBulleted, "Spis treści", tint = foreground)
-                }
-                IconButton(onClick = { showBookmarks = true }) {
-                    Icon(Icons.Rounded.Bookmarks, "Zakładki", tint = foreground)
-                }
-                IconButton(onClick = { showNotes = true }) {
-                    Icon(Icons.Rounded.Notes, "Notatki na marginesie", tint = foreground)
+                if (availableWidthDp >= 980) {
+                    IconButton(onClick = { readAloud() }) {
+                        Icon(if (speaking) Icons.Rounded.StopCircle else Icons.Rounded.RecordVoiceOver,
+                            "Czytaj na głos", tint = foreground)
+                    }
+                    IconButton(onClick = { addCurrentBookmark() }) {
+                        Icon(Icons.Rounded.BookmarkAdd, "Dodaj zakładkę", tint = foreground)
+                    }
+                    IconButton(onClick = { showSearch = true }) {
+                        Icon(Icons.Rounded.Search, "Wyszukaj", tint = foreground)
+                    }
+                    IconButton(onClick = { showToc = true }) {
+                        Icon(Icons.Rounded.FormatListBulleted, "Spis treści", tint = foreground)
+                    }
+                    IconButton(onClick = { showNotes = true }) {
+                        Icon(Icons.Rounded.Notes, "Notatki", tint = foreground)
+                    }
+                    IconButton(onClick = { showBookmarks = true }) {
+                        Icon(Icons.Rounded.Bookmarks, "Zakładki", tint = foreground)
+                    }
                 }
                 IconButton(onClick = { showAppearance = true }) {
-                    Icon(Icons.Rounded.TextFields, "Wygląd tekstu", tint = foreground)
+                    Icon(Icons.Rounded.TextFields, "Typografia i motyw", tint = foreground)
+                }
+            } else if (book.format == "pdf") {
+                IconButton(onClick = { showPdfThumbnails = true }) {
+                    Icon(Icons.Rounded.GridView, "Miniatury PDF", tint = foreground)
+                }
+                if (availableWidthDp >= 980) {
+                    TextButton(onClick = { showPdfCrop = true }) {
+                        Text("Marginesy", fontSize = 12.sp, color = foreground)
+                    }
+                    IconButton(onClick = { requestPdfOcr() }, enabled = !pdfOcrBusy) {
+                        Icon(Icons.Rounded.DocumentScanner, "OCR offline", tint = foreground)
+                    }
+                    IconButton(onClick = { showPdfJump = true }) {
+                        Icon(Icons.Rounded.FindInPage, "Przejdź do strony", tint = foreground)
+                    }
+                    IconButton(onClick = { togglePdfSpread() }) {
+                        Icon(Icons.Rounded.AutoStories, "Rozkładówka PDF", tint = foreground)
+                    }
                 }
             }
-            IconButton(onClick = {
-                showTimeline = !showTimeline
-                prefs.edit().putBoolean("timeline", showTimeline).apply()
-            }) {
-                Icon(Icons.Rounded.Timeline,
-                    if (showTimeline) "Ukryj oś postępu" else "Pokaż oś postępu",
-                    tint = foreground)
+            if (availableWidthDp < 980) {
+                Box {
+                    IconButton(onClick = { showReaderMenu = true }) {
+                        Icon(Icons.Rounded.MoreVert, "Więcej narzędzi", tint = foreground)
+                    }
+                    DropdownMenu(
+                        expanded = showReaderMenu,
+                        onDismissRequest = { showReaderMenu = false }
+                    ) {
+                        if (book.format == "epub") {
+                            DropdownMenuItem(text = { Text(if (speaking) "Zatrzymaj czytanie" else "Czytaj na głos") },
+                                onClick = { showReaderMenu = false; readAloud() })
+                            DropdownMenuItem(text = { Text("Dodaj zakładkę") },
+                                onClick = { showReaderMenu = false; addCurrentBookmark() })
+                            DropdownMenuItem(text = { Text("Wyszukaj w książce") },
+                                onClick = { showReaderMenu = false; showSearch = true })
+                            DropdownMenuItem(text = { Text("Spis treści") },
+                                onClick = { showReaderMenu = false; showToc = true })
+                            DropdownMenuItem(text = { Text("Zakładki") },
+                                onClick = { showReaderMenu = false; showBookmarks = true })
+                            DropdownMenuItem(text = { Text("Notatki i zaznaczenia") },
+                                onClick = { showReaderMenu = false; showNotes = true })
+                        } else {
+                            DropdownMenuItem(text = { Text("Przytnij marginesy") },
+                                onClick = { showReaderMenu = false; showPdfCrop = true })
+                            DropdownMenuItem(text = { Text("Rozpoznaj tekst (OCR)") },
+                                enabled = !pdfOcrBusy,
+                                onClick = { showReaderMenu = false; requestPdfOcr() })
+                            DropdownMenuItem(text = { Text("Przejdź do strony") },
+                                onClick = { showReaderMenu = false; showPdfJump = true })
+                            DropdownMenuItem(text = { Text("Jedna / dwie strony") },
+                                onClick = { showReaderMenu = false; togglePdfSpread() })
+                        }
+                        DropdownMenuItem(text = { Text(if (showTimeline) "Ukryj postęp" else "Pokaż postęp") },
+                            onClick = {
+                                showReaderMenu = false
+                                showTimeline = !showTimeline
+                                prefs.edit().putBoolean("timeline", showTimeline).apply()
+                            })
+                    }
+                }
+            } else {
+                IconButton(onClick = {
+                    showTimeline = !showTimeline
+                    prefs.edit().putBoolean("timeline", showTimeline).apply()
+                }) {
+                    Icon(Icons.Rounded.Timeline,
+                        if (showTimeline) "Ukryj postęp" else "Pokaż postęp", tint = foreground)
+                }
             }
             IconButton(onClick = { focusMode = true }) {
                 Icon(Icons.Rounded.Fullscreen, "Tryb skupienia", tint = foreground)
