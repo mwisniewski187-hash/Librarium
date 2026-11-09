@@ -510,7 +510,24 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                                     searchMatches = total
                                 }
                                 webViewClient = object : WebViewClient() {
-                                    override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = true
+                                    override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                                        val target = request?.url ?: return true
+                                        if (target.scheme == "https" && target.host == "librarium.local" &&
+                                            !target.encodedFragment.isNullOrBlank()) {
+                                            val path = runCatching {
+                                                URLDecoder.decode(target.encodedPath.orEmpty().removePrefix("/"), "UTF-8")
+                                            }.getOrNull() ?: return true
+                                            val id = runCatching {
+                                                URLDecoder.decode(target.encodedFragment, "UTF-8")
+                                            }.getOrNull() ?: return true
+                                            archive.footnoteEntryText(path, id)?.let { text ->
+                                                footnoteText = text
+                                                showFootnote = true
+                                            }
+                                        }
+                                        // No outbound browsing or executable links from untrusted EPUB XHTML.
+                                        return true
+                                    }
                                     override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
                                         val url = request?.url ?: return null
                                         if (url.scheme != "https" || url.host != "librarium.local")
