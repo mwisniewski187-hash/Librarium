@@ -9,6 +9,9 @@ import android.graphics.Color as AndroidColor
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import androidx.activity.compose.BackHandler
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.speech.tts.TextToSpeech
@@ -186,11 +189,30 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
         onDispose { engine.stop(); engine.shutdown(); tts = null }
     }
 
-    DisposableEffect(book.id) {
-        val began = android.os.SystemClock.elapsedRealtime()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val foregroundReading = remember(book.id) { ForegroundReadingSession() }
+    DisposableEffect(book.id, lifecycleOwner) {
+        val lifecycle = lifecycleOwner.lifecycle
+        fun recordForegroundInterval() {
+            val seconds = foregroundReading.stop(android.os.SystemClock.elapsedRealtime())
+            if (seconds >= 5) db.logReadingSession(book.id, seconds)
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> foregroundReading.start(
+                    android.os.SystemClock.elapsedRealtime()
+                )
+                Lifecycle.Event.ON_STOP -> recordForegroundInterval()
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            foregroundReading.start(android.os.SystemClock.elapsedRealtime())
+        }
         onDispose {
-            val seconds = ((android.os.SystemClock.elapsedRealtime() - began) / 1000L).toInt()
-            db.logReadingSession(book.id, seconds)
+            recordForegroundInterval()
+            lifecycle.removeObserver(observer)
         }
     }
 
