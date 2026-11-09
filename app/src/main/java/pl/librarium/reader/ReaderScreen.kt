@@ -68,7 +68,10 @@ import kotlin.math.roundToInt
 private val Gold = Color(0xFFC4A46D)
 
 @Composable
-fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
+fun ReaderScreen(
+    book: LocalBook, db: LibraryDb, onClose: () -> Unit,
+    onReadingLogged: (Int) -> Unit = {}
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("reader_settings", android.content.Context.MODE_PRIVATE) }
@@ -201,7 +204,10 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
         val lifecycle = lifecycleOwner.lifecycle
         fun recordForegroundInterval() {
             val seconds = foregroundReading.stop(android.os.SystemClock.elapsedRealtime())
-            if (seconds >= 5) db.logReadingSession(book.id, seconds)
+            if (seconds >= 5) {
+                db.logReadingSession(book.id, seconds)
+                onReadingLogged(seconds)
+            }
         }
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
