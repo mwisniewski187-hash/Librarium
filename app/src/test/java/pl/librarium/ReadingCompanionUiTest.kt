@@ -1,6 +1,7 @@
 package pl.librarium
 
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import org.junit.Assert.assertEquals
@@ -44,7 +45,7 @@ class ReadingCompanionUiTest {
         }
         rule.onNodeWithText("Do zdobycia").performClick()
         rule.onNodeWithText("Lis Figa").assertExists()
-        rule.onNodeWithText("Lis Figa").performClick()
+        rule.onNodeWithText("Lis Figa").assertIsNotEnabled()
         assertEquals(1, selected)
     }
 
