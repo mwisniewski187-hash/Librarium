@@ -54,6 +54,8 @@ import pl.librarium.data.ReadingNoteExport
 import android.content.Intent
 import pl.librarium.network.CatalogBook
 import pl.librarium.network.RemoteCatalog
+import pl.librarium.network.OpdsCatalog
+import pl.librarium.network.SafeSourceUrl
 import pl.librarium.reader.ReaderScreen
 
 private val Ink = Color(0xFF172D2C)
@@ -93,6 +95,8 @@ private fun LibrariumApp(db: LibraryDb, darkMode: Boolean, onDarkMode: (Boolean)
     var reading by remember { mutableStateOf<LocalBook?>(null) }
     var message by remember { mutableStateOf("") }
     var zDomain by remember { mutableStateOf(preferences.getString("zDomain", "").orEmpty()) }
+    var opdsTemplate by remember { mutableStateOf(preferences.getString("opdsTemplate", "").orEmpty()) }
+    var annaDomain by remember { mutableStateOf(preferences.getString("annaDomain", "").orEmpty()) }
     val backupManager = remember(context, db) { LibraryBackup(context, db) }
     var backupBusy by remember { mutableStateOf(false) }
     var restoreArchive by remember { mutableStateOf<android.net.Uri?>(null) }
@@ -223,13 +227,21 @@ private fun LibrariumApp(db: LibraryDb, darkMode: Boolean, onDarkMode: (Boolean)
                         remove = { db.deleteBook(it); refresh() },
                         onMetadataUpdated = { refresh() }
                     )
-                    Tab.DISCOVER -> DiscoverScreen(remote, zDomain, ::beginDownload)
+                    Tab.DISCOVER -> DiscoverScreen(remote, zDomain, opdsTemplate, annaDomain, ::beginDownload)
                     Tab.DOWNLOADS -> DownloadsScreen(downloadJobs, onLibrary = { tab = Tab.LIBRARY },
                         onCancel = { workManager.cancelWorkById(it) })
                     Tab.SETTINGS -> SettingsStudio(
                         zDomain = zDomain, onZDomain = {
                             zDomain = it
                             preferences.edit().putString("zDomain", it).apply()
+                        },
+                        opdsTemplate = opdsTemplate, onOpdsTemplate = {
+                            opdsTemplate = it
+                            preferences.edit().putString("opdsTemplate", it).apply()
+                        },
+                        annaDomain = annaDomain, onAnnaDomain = {
+                            annaDomain = it
+                            preferences.edit().putString("annaDomain", it).apply()
                         },
                         darkMode = darkMode, onDarkMode = onDarkMode,
                         readingSeconds = db.readingTimeSeconds(),
@@ -804,7 +816,19 @@ private fun BookCover(title: String, format: String, modifier: Modifier = Modifi
 }
 
 @Composable
-private fun DiscoverScreen(remote: RemoteCatalog, zDomain: String, download: (CatalogBook) -> Unit) {
+private fun DiscoverScreen(
+    remote: RemoteCatalog, zDomain: String, opdsTemplate: String,
+    annaDomain: String, download: (CatalogBook) -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val opds = remember { OpdsCatalog() }
+    val sources = listOf("Gutenberg", "Wolne Lektury", "Open Library", "OPDS", "Z-Library β", "Anna’s Archive")
+    fun openInBrowser(target: String) {
+        try {
+            SafeSourceUrl.https(target)
+            context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(target)))
+        } catch (_: Exception) { /* Invalid or unconfigured provider URL. */ }
+    }
     val scope = rememberCoroutineScope()
     var selected by remember { mutableStateOf(0) }
     var query by remember { mutableStateOf("") }
@@ -816,8 +840,14 @@ private fun DiscoverScreen(remote: RemoteCatalog, zDomain: String, download: (Ca
         searching = true; error = ""; results = emptyList()
         scope.launch {
             try {
-                results = if (selected == 0) remote.searchGutenberg(query)
-                else remote.searchZLibrary(zDomain, query)
+                results = when (selected) {
+                    0 -> remote.searchGutenberg(query)
+                    1 -> remote.searchWolneLektury(query)
+                    2 -> remote.searchOpenLibrary(query)
+                    3 -> opds.search(opdsTemplate, query)
+                    4 -> remote.searchZLibrary(zDomain, query)
+                    else -> emptyList()
+                }
             } catch (e: Exception) { error = e.message ?: "Nie udało się pobrać wyników" }
             finally { searching = false }
         }
@@ -841,9 +871,13 @@ private fun DiscoverScreen(remote: RemoteCatalog, zDomain: String, download: (Ca
             }
             Spacer(Modifier.height(10.dp))
         }
-        Row(Modifier.padding(horizontal = 22.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            FilterChip(selected = selected == 0, onClick = { selected = 0; results = emptyList(); error = "" }, label = { Text("Gutenberg") })
-            FilterChip(selected = selected == 1, onClick = { selected = 1; results = emptyList(); error = "" }, label = { Text("Z-Library β") })
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+            .padding(horizontal = 22.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            sources.forEachIndexed { index, label ->
+                FilterChip(selected = selected == index, onClick = {
+                    selected = index; results = emptyList(); error = ""
+                }, label = { Text(label, fontSize = 11.sp) })
+            }
         }
         OutlinedTextField(
             value = query, onValueChange = { query = it },
@@ -855,9 +889,30 @@ private fun DiscoverScreen(remote: RemoteCatalog, zDomain: String, download: (Ca
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { search() })
         )
-        if (selected == 1 && zDomain.isBlank()) {
-            Text("W Ustawieniach podaj domenę Z-Library. Integracja jest eksperymentalna i może nie działać.",
+        if (selected == 3 && opdsTemplate.isBlank()) {
+            Text("Podaj szablon wyszukiwania OPDS w Ustawieniach z parametrem {searchTerms}.",
                 color = Brass, modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp), fontSize = 12.sp)
+        }
+        if (selected == 4 && zDomain.isBlank()) {
+            Text("Podaj zaufaną domenę Z-Library w Ustawieniach. Nieoficjalne API może wymagać sesji.",
+                color = Brass, modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp), fontSize = 12.sp)
+        }
+        if (selected == 5) {
+            Text("Anna’s Archive nie udostępnia stabilnego API wyszukiwania. " +
+                "Otwórz zweryfikowaną domenę w przeglądarce i zaimportuj legalnie uzyskany plik.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp), fontSize = 12.sp)
+            OutlinedButton(onClick = {
+                runCatching {
+                    val domain = SafeSourceUrl.configuredDomain(annaDomain)
+                    openInBrowser("https://" + domain + "/search?q=" +
+                        java.net.URLEncoder.encode(query.trim(), "UTF-8"))
+                }.onFailure { error = "Skonfiguruj domenę Anna’s Archive w Ustawieniach." }
+            }, modifier = Modifier.padding(horizontal = 22.dp)) {
+                Icon(Icons.Rounded.OpenInBrowser, null, Modifier.size(16.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Szukaj w przeglądarce")
+            }
         }
         if (searching) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error,
@@ -880,15 +935,27 @@ private fun DiscoverScreen(remote: RemoteCatalog, zDomain: String, download: (Ca
                         Spacer(Modifier.height(8.dp))
                         Text("${b.format.uppercase()} • ${b.language}", color = Brass, fontSize = 10.sp)
                         Spacer(Modifier.height(7.dp))
-                        Button(
-                            onClick = { download(b) }, enabled = b.downloadUrl != null && b.format in listOf("epub", "pdf"),
-                            contentPadding = PaddingValues(horizontal = 13.dp, vertical = 0.dp),
-                            modifier = Modifier.height(34.dp)
-                        ) {
-                            Icon(Icons.Rounded.Download, null, Modifier.size(15.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text(if (b.downloadUrl == null) "Link niedostępny" else "Pobierz", fontSize = 12.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Button(
+                                onClick = { download(b) },
+                                enabled = b.downloadUrl != null && b.format in listOf("epub", "pdf"),
+                                contentPadding = PaddingValues(horizontal = 13.dp, vertical = 0.dp),
+                                modifier = Modifier.height(34.dp)
+                            ) {
+                                Icon(Icons.Rounded.Download, null, Modifier.size(15.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text(if (b.downloadUrl == null) "Brak pliku" else "Pobierz", fontSize = 12.sp)
+                            }
+                            if (b.detailsUrl != null) OutlinedButton(
+                                onClick = { openInBrowser(b.detailsUrl) },
+                                modifier = Modifier.height(34.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp)
+                            ) {
+                                Text("Szczegóły", fontSize = 11.sp)
+                            }
                         }
+                        if (b.description.isNotEmpty()) Text(b.description,
+                            fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
                     }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f))
