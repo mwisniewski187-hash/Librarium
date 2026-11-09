@@ -12,8 +12,8 @@ android {
         applicationId = "pl.librarium.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 22
-        versionName = "0.22.0-beta1"
+        versionCode = 23
+        versionName = "0.23.0-eapi-page-turns"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {
