@@ -444,7 +444,7 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
     ).use { c -> if (c.moveToFirst()) c.getLong(0) else 0L }
 
     fun allReaderNotes(): List<ReaderNote> = readableDatabase.rawQuery(
-        "SELECT id, book_id, chapter, fraction, quote, comment, created_at FROM reader_notes ORDER BY created_at DESC",
+        "SELECT id, book_id, chapter, fraction, quote, comment, created_at, highlight_color FROM reader_notes ORDER BY created_at DESC",
         null
     ).use { c -> buildList {
         while (c.moveToNext()) add(ReaderNote(c.getLong(0), c.getString(1),
