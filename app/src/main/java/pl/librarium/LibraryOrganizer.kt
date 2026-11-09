@@ -107,7 +107,8 @@ internal fun BookOrganizerDialog(
     onMembership: (Long, Boolean) -> Unit,
     onOpen: () -> Unit, onRemove: () -> Unit,
     onExport: () -> Unit, onDismiss: () -> Unit,
-    onEditMetadata: () -> Unit = {}
+    onEditMetadata: () -> Unit = {},
+    tags: List<String> = emptyList()
 ) {
     AlertDialog(onDismissRequest = onDismiss,
         title = {
@@ -158,6 +159,14 @@ internal fun BookOrganizerDialog(
                     Spacer(Modifier.width(8.dp))
                     Text("Popraw tytuł i autora", fontSize = 12.sp)
                 }
+                if (book.series.isNotBlank()) Text(
+                    "Seria: " + book.series +
+                        if (book.seriesIndex > 0.0) " · tom " + book.seriesIndex.toString().removeSuffix(".0")
+                        else "",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp
+                )
+                if (tags.isNotEmpty()) Text("Tagi: " + tags.joinToString(", "),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                 Text("Notatki: ${notes.size}", fontSize = 12.sp)
                 notes.take(3).forEach { note ->
                     Surface(color = MaterialTheme.colorScheme.surfaceVariant,
