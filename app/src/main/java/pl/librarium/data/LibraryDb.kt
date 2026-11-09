@@ -284,6 +284,23 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
         writableDatabase.insert("bookmarks", null, v)
     }
 
+    /** A renamed bookmark keeps its chapter and precise reading position. */
+    fun renameBookmark(id: Long, bookId: String, label: String): Boolean {
+        val clean = label.trim()
+        if (clean.isEmpty() || clean.length > 120) return false
+        return writableDatabase.update(
+            "bookmarks",
+            ContentValues().apply { put("label", clean) },
+            "id=? AND book_id=?", arrayOf(id.toString(), bookId)
+        ) == 1
+    }
+
+    /** Scope deletion to the owning book to avoid changing another book's marks. */
+    fun deleteBookmark(id: Long, bookId: String): Boolean =
+        writableDatabase.delete(
+            "bookmarks", "id=? AND book_id=?", arrayOf(id.toString(), bookId)
+        ) == 1
+
     fun bookmarks(bookId: String): List<Bookmark> = readableDatabase.rawQuery(
         "SELECT id, book_id, chapter, scroll_y, label, fraction FROM bookmarks WHERE book_id=? ORDER BY id DESC", arrayOf(bookId)
     ).use { c ->
