@@ -243,20 +243,9 @@ class EpubArchive(file: File) : Closeable {
             html body :is(a,a span) { color:${palette.accentCss()}!important;
                -webkit-text-fill-color:${palette.accentCss()}!important; }
             p, li {line-height:${lineHeight}!important;}
-            @keyframes librariumLeaf { 0%{ opacity:1; filter:brightness(1); transform:perspective(1400px) rotateY(0deg); }
-               38%{opacity:.83; filter:brightness(.94); transform:perspective(1400px) rotateY(-2.3deg);}
-               100%{opacity:1; filter:brightness(1); transform:perspective(1400px) rotateY(0deg);} }
-            body.librarium-leaf { animation:librariumLeaf 380ms ease-in-out!important; }
-            body.librarium-leaf::after {content:"";position:fixed;right:0;top:0;bottom:0;
-              width:48%;z-index:20;pointer-events:none;
-              background:linear-gradient(95deg,transparent 10%,rgba(0,0,0,.10) 45%,rgba(255,255,255,.10) 82%);
-              transform-origin:left center;backface-visibility:hidden;
-              animation:librariumPageEdge 380ms ease-in-out forwards!important;}
-            @keyframes librariumPageEdge {0%{opacity:0;transform:perspective(1100px) rotateY(0deg)}
-              28%{opacity:.9;transform:perspective(1100px) rotateY(-25deg)}
-              100%{opacity:0;transform:perspective(1100px) rotateY(-80deg)}}
-            @media (prefers-reduced-motion:reduce){ body.librarium-leaf,
-              body.librarium-leaf::after {animation:none!important;} }
+            /* Smooth page-turning is handled by host rAF animation, not body transforms. */
+            @media (prefers-reduced-motion:reduce) { *,*::before,*::after {
+              scroll-behavior:auto!important; animation-duration:0ms!important; } }
             img,svg,video,table {max-width:100%!important;height:auto!important;}
             pre, code {overflow-wrap:anywhere;white-space:pre-wrap;}
             a {color:${palette.accentCss()}!important;}
