@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.toArgb
 import com.github.skydoves.colorpicker.compose.HsvColorPicker
 import com.github.skydoves.colorpicker.compose.rememberColorPickerController
@@ -35,33 +36,31 @@ private fun StudioPanel(
     title: String, detail: String = "",
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Column(
-        Modifier.fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            .background(MaterialTheme.colorScheme.surface)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(19.dp),
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 2.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .7f))
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = 0.dp, end = 17.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(Modifier.width(5.dp).height(68.dp).background(EditorialCoral))
-            Spacer(Modifier.width(15.dp))
-            Column(Modifier.weight(1f).padding(vertical = 11.dp)) {
-                Text(title, fontSize = 20.sp, fontFamily = FontFamily.Serif,
+        Column(Modifier.padding(20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(9.dp).background(MaterialTheme.colorScheme.primary,
+                    RoundedCornerShape(3.dp)))
+                Spacer(Modifier.width(10.dp))
+                Text(title, fontFamily = FontFamily.Serif, fontSize = 22.sp,
                     color = MaterialTheme.colorScheme.onSurface)
-                if (detail.isNotBlank()) {
-                    Spacer(Modifier.height(3.dp))
-                    Text(detail, fontSize = 11.sp, lineHeight = 15.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
             }
+            if (detail.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(detail, fontSize = 12.sp, lineHeight = 18.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.height(14.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .7f))
+            Spacer(Modifier.height(15.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Column(
-            Modifier.fillMaxWidth().padding(19.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            content = content
-        )
     }
 }
 
@@ -73,7 +72,7 @@ private fun StudioPagePreview(palette: Int, font: Float, leading: Float, margin:
     val p = if (palette == 6) custom else ReadingPalettes.byId(palette)
     val bg = Color(p.background); val fg = Color(p.foreground)
     val cols = if (LocalConfiguration.current.screenWidthDp >= 880 && spread) 2 else 1
-    Surface(modifier = Modifier.fillMaxWidth(), color = bg, shape = RoundedCornerShape(3.dp),
+    Surface(modifier = Modifier.fillMaxWidth(), color = bg, shape = RoundedCornerShape(12.dp),
         border = BorderStroke(1.dp, Color(p.accent).copy(alpha = .4f))) {
         Column(Modifier.padding(15.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -115,6 +114,7 @@ fun SettingsStudio(
     opdsTemplate: String = "", onOpdsTemplate: (String) -> Unit = {},
     annaDomain: String = "", onAnnaDomain: (String) -> Unit = {},
     darkMode: Boolean, onDarkMode: (Boolean) -> Unit,
+    uiPalette: Int = 0, onUiPalette: (Int) -> Unit = {},
     readingSeconds: Long, dailySeconds: List<Long>, onImport: () -> Unit,
     dictionaryEntries: Int = 0, onDictionaryImport: () -> Unit = {},
     onBackupExport: () -> Unit = {}, onBackupImport: () -> Unit = {}, backupBusy: Boolean = false,
@@ -164,12 +164,12 @@ fun SettingsStudio(
             Modifier.fillMaxSize().widthIn(max = 1310.dp).verticalScroll(rememberScrollState())
                 .padding(horizontal = if (wide) 35.dp else 18.dp, vertical = 22.dp)
         ) {
-            Text("EDYCJA / 04     •     PRACOWNIA", fontSize = 10.sp, letterSpacing = 2.sp,
+            Text("TWOJE USTAWIENIA", fontSize = 10.sp, letterSpacing = 1.sp,
                 fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
             Spacer(Modifier.height(6.dp))
-            Text("Warsztat czytelnika.", style = MaterialTheme.typography.headlineLarge,
+            Text("Dopasuj Librarium", style = MaterialTheme.typography.headlineLarge,
                 color = MaterialTheme.colorScheme.onBackground)
-            Text("Każda książka może wyglądać dokładnie tak, jak lubisz.",
+            Text("Kolory, czcionki i wygodne czytanie — po Twojemu.",
                 fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(22.dp))
             if (!wide) {
@@ -231,13 +231,53 @@ fun SettingsStudio(
                             }
                         }
                         StudioTab.THEME -> {
-                            StudioPanel("Interfejs aplikacji") {
+                            StudioPanel("Interfejs aplikacji",
+                                "Wybierz kolory samej aplikacji. Papier EPUB ustawiasz niezależnie.") {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Rounded.DarkMode, null)
+                                    Icon(Icons.Rounded.DarkMode, null, tint = MaterialTheme.colorScheme.primary)
                                     Spacer(Modifier.width(10.dp))
                                     Text("Tryb ciemny", modifier = Modifier.weight(1f))
                                     Switch(checked = darkMode, onCheckedChange = onDarkMode)
                                 }
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                Text("Paleta aplikacji", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf(
+                                        Triple("Błękit", Color(0xFF425F91), Color(0xFFBFD1EF)),
+                                        Triple("Śliwka", Color(0xFF745887), Color(0xFFDBC7E5)),
+                                        Triple("Piaskowy", Color(0xFF77624D), Color(0xFFDBC8AD))
+                                    ).forEachIndexed { index, option ->
+                                        Surface(
+                                            onClick = { onUiPalette(index) },
+                                            modifier = Modifier.weight(1f),
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = if (uiPalette == index)
+                                                MaterialTheme.colorScheme.primaryContainer
+                                            else MaterialTheme.colorScheme.surfaceVariant,
+                                            border = BorderStroke(
+                                                if (uiPalette == index) 2.dp else 1.dp,
+                                                if (uiPalette == index) MaterialTheme.colorScheme.primary
+                                                else MaterialTheme.colorScheme.outlineVariant
+                                            )
+                                        ) {
+                                            Column(Modifier.padding(9.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally) {
+                                                Box(Modifier.fillMaxWidth().height(48.dp)
+                                                    .background(
+                                                        Brush.horizontalGradient(listOf(option.second, option.third)),
+                                                        RoundedCornerShape(8.dp)
+                                                    ))
+                                                Spacer(Modifier.height(8.dp))
+                                                Text(option.first, fontSize = 11.sp,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    fontWeight = if (uiPalette == index) FontWeight.Bold
+                                                        else FontWeight.Normal)
+                                            }
+                                        }
+                                    }
+                                }
+                                Text("Kolorystyka zmienia się od razu i zostaje zapamiętana.",
+                                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             StudioPanel("Papier i atrament",
                                 "Sześć motywów o dobranym kontraście. Motyw czytnika jest niezależny od motywu aplikacji.") {
