@@ -21,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import pl.librarium.reader.ReadingPalettes
 import kotlin.math.roundToInt
 
@@ -101,7 +102,9 @@ fun SettingsStudio(
     annaDomain: String, onAnnaDomain: (String) -> Unit,
     darkMode: Boolean, onDarkMode: (Boolean) -> Unit,
     readingSeconds: Long, dailySeconds: List<Long>, onImport: () -> Unit,
-    onBackupExport: () -> Unit = {}, onBackupImport: () -> Unit = {}, backupBusy: Boolean = false
+    onBackupExport: () -> Unit = {}, onBackupImport: () -> Unit = {}, backupBusy: Boolean = false,
+    onWebDavUpload: (String, String, String) -> Unit = { _, _, _ -> },
+    onWebDavRestore: (String, String, String) -> Unit = { _, _, _ -> }
 ) {
     val ctx = LocalContext.current
     val prefs = remember(ctx) { ctx.getSharedPreferences("reader_settings", Context.MODE_PRIVATE) }
@@ -130,6 +133,9 @@ fun SettingsStudio(
     var reduceMotion by remember { mutableStateOf(prefs.getBoolean("reduceMotion", false)) }
     var brightness by remember { mutableFloatStateOf(prefs.getInt("brightness", -1).toFloat()) }
     var goal by remember { mutableIntStateOf(goals.getInt("daily_minutes", 30).coerceIn(5, 180)) }
+    var davUrl by remember { mutableStateOf("") }
+    var davUser by remember { mutableStateOf("") }
+    var davPassword by remember { mutableStateOf("") }
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
@@ -417,6 +423,40 @@ fun SettingsStudio(
                                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                                     Text("Trwa przetwarzanie plików. Nie zamykaj aplikacji.",
                                         fontSize = 12.sp)
+                                }
+                            }
+                            StudioPanel("WebDAV — kopia na własnym serwerze",
+                                "Ręczne przesyłanie i przywracanie biblioteki. Nie jest to jeszcze automatyczna synchronizacja w czasie rzeczywistym.") {
+                                OutlinedTextField(
+                                    value = davUrl, onValueChange = { davUrl = it.take(1600) },
+                                    label = { Text("Adres HTTPS pliku .zip na serwerze WebDAV") },
+                                    singleLine = true, modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = davUser, onValueChange = { davUser = it.take(200) },
+                                    label = { Text("Login WebDAV (opcjonalny)") },
+                                    singleLine = true, modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = davPassword, onValueChange = { davPassword = it },
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    label = { Text("Hasło WebDAV") },
+                                    singleLine = true, modifier = Modifier.fillMaxWidth()
+                                )
+                                Text("Dane logowania nie są zapisywane. Plik ZIP nie jest szyfrowany " +
+                                    "po stronie klienta; wybieraj wyłącznie zaufany serwer HTTPS.",
+                                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(onClick = {
+                                        onWebDavUpload(davUrl.trim(), davUser, davPassword)
+                                    }, enabled = !backupBusy && davUrl.startsWith("https://")) {
+                                        Text("Wyślij kopię", fontSize = 12.sp)
+                                    }
+                                    OutlinedButton(onClick = {
+                                        onWebDavRestore(davUrl.trim(), davUser, davPassword)
+                                    }, enabled = !backupBusy && davUrl.startsWith("https://")) {
+                                        Text("Pobierz i scal", fontSize = 12.sp)
+                                    }
                                 }
                             }
                             StudioPanel("Prywatność i bezpieczeństwo") {
