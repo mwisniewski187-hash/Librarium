@@ -23,6 +23,28 @@ class EpubArchive(file: File) : Closeable {
     private val manifest: Map<String, String>
     val chapters: List<String>
     private val coverPath: String?
+    // Small bounded cache avoids ZIP decompression during adjacent chapter turns.
+    // Never cache huge XHTML pages or persist book text outside the EPUB.
+    private val chapterCache = object : LinkedHashMap<Int, String>(4, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, String>?) =
+            size > 3
+    }
+
+    @Synchronized
+    fun rawChapter(index: Int): String {
+        require(index in chapters.indices) { "Rozdział poza książką" }
+        chapterCache[index]?.let { return it }
+        val raw = String(readEntry(chapters[index]), StandardCharsets.UTF_8)
+        if (raw.length <= 800_000) chapterCache[index] = raw
+        return raw
+    }
+
+    fun prefetchNearby(index: Int) {
+        listOf(index + 1, index - 1).filter { it in chapters.indices }.forEach { next ->
+            runCatching { rawChapter(next) }
+        }
+    }
+
 
     init {
         try {
@@ -235,7 +257,7 @@ class EpubArchive(file: File) : Closeable {
         paginated: Boolean = false, spreadColumns: Int = 1, themeMode: Int = if (dark) 1 else if (sepia) 2 else 0,
         overridePalette: ReadingPalette? = null
     ): String {
-        val raw = String(readEntry(chapters[index]), StandardCharsets.UTF_8)
+        val raw = rawChapter(index)
         val palette = overridePalette ?: ReadingPalettes.byId(themeMode)
         val bg = palette.backgroundCss()
         val fg = palette.foregroundCss()
@@ -311,7 +333,11 @@ class EpubArchive(file: File) : Closeable {
         else -> "application/octet-stream"
     }
 
-    override fun close() = zip.close()
+    @Synchronized
+    override fun close() {
+        chapterCache.clear()
+        zip.close()
+    }
 
     companion object {
         /** Resolves a relative EPUB path; refuses traversal beyond the ZIP root. */
