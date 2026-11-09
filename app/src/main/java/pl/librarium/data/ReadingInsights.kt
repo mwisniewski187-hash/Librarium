@@ -16,7 +16,7 @@ data class ReadingInsights(
 ) {
     companion object {
         fun from(dailySeconds: List<Long>, goalMinutes: Int): ReadingInsights {
-            val days = dailySeconds.map { it.coerceAtLeast(0L) }.takeLast(31)
+            val days = dailySeconds.map { it.coerceAtLeast(0L) }.takeLast(30)
             val week = List(7) { index ->
                 days.getOrNull(days.size - 7 + index) ?: 0L
             }
