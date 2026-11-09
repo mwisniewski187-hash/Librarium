@@ -1043,7 +1043,7 @@ private fun LocalBookCover(book: LocalBook, modifier: Modifier) {
     ) {
         value = pl.librarium.data.LocalCoverThumbnails.get(context, book)
     }
-    Box(modifier.clip(RoundedCornerShape(2.dp))) {
+    Box(modifier.clip(RoundedCornerShape(8.dp))) {
         // A typeset fallback always exists while the first-page thumbnail loads.
         BookCover(book.title, book.format, Modifier.fillMaxSize())
         val cover = cachedCover
@@ -1064,43 +1064,49 @@ private fun LocalBookCover(book: LocalBook, modifier: Modifier) {
 @Composable
 private fun BookCover(title: String, format: String, modifier: Modifier = Modifier) {
     val jackets = listOf(
-        Color(0xFF283A50) to Color(0xFFFC9C65),
-        Color(0xFFB7503A) to Color(0xFFFFD3A5),
-        Color(0xFF625276) to Color(0xFFF1B6A0),
-        Color(0xFF3C6069) to Color(0xFFF5C87D),
-        Color(0xFF78623F) to Color(0xFFF3DBC5),
-        Color(0xFF583C47) to Color(0xFFF4B699),
-        Color(0xFF293342) to Color(0xFFB9C5FF)
+        Color(0xFF273C60) to Color(0xFFB9C9EE),
+        Color(0xFF6A536A) to Color(0xFFE5C8D9),
+        Color(0xFF386275) to Color(0xFFB5DEEB),
+        Color(0xFF795C4E) to Color(0xFFE8CEAA),
+        Color(0xFF4D556E) to Color(0xFFC7CEEB),
+        Color(0xFF5D6871) to Color(0xFFCFDDE5),
+        Color(0xFF554C77) to Color(0xFFC8BDE8)
     )
     val index = ((title.hashCode().toLong() and 0x7FFFFFFFL) % jackets.size).toInt()
     val (ink, highlight) = jackets[index]
-    Box(modifier.background(ink)) {
-        Box(Modifier.align(Alignment.TopEnd).fillMaxHeight().width(9.dp)
-            .background(highlight))
+    Box(
+        modifier.clip(RoundedCornerShape(8.dp))
+            .background(Brush.verticalGradient(listOf(ink, ink.copy(alpha = .85f))))
+    ) {
+        Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(5.dp)
+            .background(highlight.copy(alpha = .68f)))
+        Box(Modifier.align(Alignment.TopEnd).offset(x = 40.dp, y = (-40).dp)
+            .size(132.dp).border(1.dp, highlight.copy(alpha = .26f),
+                RoundedCornerShape(68.dp)))
         Column(
-            Modifier.fillMaxSize().padding(start = 13.dp, end = 18.dp, top = 15.dp, bottom = 12.dp),
+            Modifier.fillMaxSize().padding(
+                start = 13.dp, end = 18.dp, top = 14.dp, bottom = 12.dp
+            ),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("L / PRESS", fontSize = 8.sp, letterSpacing = .7.sp,
-                    fontWeight = FontWeight.ExtraBold, color = highlight,
+                Icon(Icons.Rounded.AutoStories, null, Modifier.size(14.dp), tint = highlight)
+                Spacer(Modifier.width(6.dp))
+                Text("Librarium", fontSize = 9.sp,
+                    fontWeight = FontWeight.SemiBold, color = highlight,
                     modifier = Modifier.weight(1f), maxLines = 1)
-                Text("ED.31", color = Color.White.copy(alpha = .6f), fontSize = 7.sp)
             }
             Column {
-                Box(Modifier.width(22.dp).height(2.dp).background(highlight))
-                Spacer(Modifier.height(10.dp))
                 Text(title, color = Color.White, fontFamily = FontFamily.Serif,
-                    fontSize = 17.sp, lineHeight = 20.sp,
+                    fontSize = 17.sp, lineHeight = 21.sp,
                     maxLines = 5, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(9.dp))
+                Box(Modifier.width(30.dp).height(2.dp)
+                    .background(highlight))
             }
-            Column {
-                HorizontalDivider(color = Color.White.copy(alpha = .28f))
-                Spacer(Modifier.height(7.dp))
-                Text(format.uppercase() + "  /  LIBRARIUM",
-                    color = highlight, fontSize = 8.sp,
-                    letterSpacing = .8.sp, maxLines = 1)
-            }
+            Text(format.uppercase() + "   •   BIBLIOTEKA",
+                color = highlight, fontSize = 8.sp,
+                letterSpacing = .6.sp, maxLines = 1)
         }
     }
 }
