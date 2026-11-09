@@ -18,7 +18,12 @@ import java.net.URLEncoder
  * OpenSearch URL template containing {searchTerms}; no credentials or scraping.
  */
 class OpdsCatalog {
-    suspend fun search(template: String, query: String): List<CatalogBook> = withContext(Dispatchers.IO) {
+    suspend fun search(template: String, query: String,
+                       username: String = "", password: String = ""): List<CatalogBook> =
+        withContext(Dispatchers.IO) {
+        if (username.contains(':') || username.contains('\n') || username.contains('\r') ||
+            username.length > 200 || password.length > 1024)
+            throw IOException("Błędne dane uwierzytelniające OPDS")
         val raw = template.trim()
         if (!(raw.contains("{searchTerms}") || raw.contains("{?query}")) || raw.length > 1600)
             throw IOException("Podaj szablon wyszukiwania OPDS {searchTerms} lub {?query}")
@@ -32,6 +37,12 @@ class OpdsCatalog {
         connection.connectTimeout = 12_000
         connection.readTimeout = 22_000
         connection.setRequestProperty("Accept", "application/opds+json, application/atom+xml")
+        if (username.isNotBlank()) {
+            val bytes = (username + ":" + password).toByteArray(Charsets.UTF_8)
+            val basic = java.util.Base64.getEncoder().encodeToString(bytes)
+            bytes.fill(0)
+            connection.setRequestProperty("Authorization", "Basic " + basic)
+        }
         try {
             if (connection.responseCode !in 200..299)
                 throw IOException("Katalog OPDS: HTTP " + connection.responseCode)
