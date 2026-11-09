@@ -389,6 +389,7 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
         try {
             val args = arrayOf(book.id)
             database.delete("collection_books", "book_id=?", args)
+            database.delete("book_tags", "book_id=?", args)
             database.delete("bookmarks", "book_id=?", args)
             database.delete("reader_notes", "book_id=?", args)
             database.delete("reading_sessions", "book_id=?", args)
