@@ -3,7 +3,12 @@ package pl.librarium.reader
 import pl.librarium.data.ReaderNote
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class ReadingHighlightsTest {
     @Test fun onlyCurrentChapterNotesAndColorsBecomeJsonEscapedJs() {
         val script = ReadingHighlights.script(listOf(
