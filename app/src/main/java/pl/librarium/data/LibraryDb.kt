@@ -42,7 +42,7 @@ data class ReaderNote(
     val highlightColor: String = "yellow"
 )
 
-class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", null, 7) {
+class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", null, 8) {
     private val contextFilesDir = context.applicationContext.filesDir
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE books (
@@ -65,6 +65,11 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
             created_at INTEGER NOT NULL, highlight_color TEXT NOT NULL DEFAULT 'yellow')""")
         createCollections(db)
         createBookTags(db)
+        createDictionary(db)
+    }
+
+    private fun createDictionary(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS dictionary_entries (term TEXT PRIMARY KEY COLLATE NOCASE, definition TEXT NOT NULL)")
     }
 
     private fun createBookTags(db: SQLiteDatabase) {
@@ -116,6 +121,7 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
         if (oldVersion < 7) {
             db.execSQL("ALTER TABLE reader_notes ADD COLUMN highlight_color TEXT NOT NULL DEFAULT 'yellow'")
         }
+        if (oldVersion < 8) createDictionary(db)
     }
 
     fun allBooks(): List<LocalBook> = readableDatabase.rawQuery(
@@ -202,6 +208,50 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
             return true
         } finally { sql.endTransaction() }
     }
+
+    /** Local UTF-8 TSV term[TAB]definition import; never sends dictionary queries online. */
+    fun importDictionary(input: java.io.InputStream): Int {
+        var size = 0L
+        var count = 0
+        val database = writableDatabase
+        database.beginTransaction()
+        try {
+            input.bufferedReader(Charsets.UTF_8).use { reader ->
+                while (true) {
+                    val line = reader.readLine() ?: break
+                    size += line.length.toLong() * 2
+                    if (size > 12_000_000L || count > 60_000)
+                        throw java.io.IOException("Słownik za duży: maksymalnie 12 MB i 60 000 haseł")
+                    val delimiter = line.indexOf('\t')
+                    if (delimiter <= 0) continue
+                    val term = line.substring(0, delimiter).trim().take(120)
+                    val definition = line.substring(delimiter + 1).trim().take(1800)
+                    if (term.isBlank() || definition.isBlank()) continue
+                    database.insertWithOnConflict(
+                        "dictionary_entries", null, ContentValues().apply {
+                            put("term", term)
+                            put("definition", definition)
+                        }, SQLiteDatabase.CONFLICT_REPLACE
+                    )
+                    count++
+                }
+            }
+            database.setTransactionSuccessful()
+            return count
+        } finally { database.endTransaction() }
+    }
+
+    fun defineOffline(term: String): String? {
+        val clean = term.trim().lowercase(java.util.Locale.forLanguageTag("pl"))
+        if (clean.length !in 1..120) return null
+        return readableDatabase.rawQuery(
+            "SELECT definition FROM dictionary_entries WHERE term=? LIMIT 1", arrayOf(clean)
+        ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+    }
+
+    fun dictionarySize(): Int = readableDatabase.rawQuery(
+        "SELECT COUNT(*) FROM dictionary_entries", null
+    ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
 
     fun updateEpubPosition(bookId: String, chapter: Int, scroll: Int) {
         val v = ContentValues().apply {
