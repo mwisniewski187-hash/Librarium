@@ -108,7 +108,8 @@ internal fun BookOrganizerDialog(
     onOpen: () -> Unit, onRemove: () -> Unit,
     onExport: () -> Unit, onDismiss: () -> Unit,
     onEditMetadata: () -> Unit = {},
-    tags: List<String> = emptyList()
+    tags: List<String> = emptyList(),
+    onExportJson: () -> Unit = {}
 ) {
     AlertDialog(onDismissRequest = onDismiss,
         title = {
@@ -179,10 +180,11 @@ internal fun BookOrganizerDialog(
                         }
                     }
                 }
-                if (notes.isNotEmpty()) OutlinedButton(onClick = onExport) {
-                    Icon(Icons.Rounded.IosShare, null, Modifier.size(16.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Eksportuj notatki")
+                if (notes.isNotEmpty()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = onExport) { Text("Markdown", fontSize = 11.sp) }
+                        OutlinedButton(onClick = onExportJson) { Text("JSON", fontSize = 11.sp) }
+                    }
                 }
             }
         },
@@ -201,7 +203,8 @@ internal fun BookOrganizerDialog(
 @Composable
 internal fun NotesJournalDialog(
     notes: List<ReaderNote>, books: List<LocalBook>,
-    onExport: () -> Unit, onDismiss: () -> Unit
+    onExport: () -> Unit, onDismiss: () -> Unit,
+    onExportJson: () -> Unit = {}
 ) {
     val titles = remember(books) { books.associateBy { it.id } }
     var query by remember { mutableStateOf("") }
@@ -242,9 +245,16 @@ internal fun NotesJournalDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onExport, enabled = notes.isNotEmpty()) {
-            Text("Udostępnij")
-        } },
+        confirmButton = {
+            Row {
+                TextButton(onClick = onExportJson, enabled = notes.isNotEmpty()) {
+                    Text("JSON")
+                }
+                TextButton(onClick = onExport, enabled = notes.isNotEmpty()) {
+                    Text("Markdown")
+                }
+            }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Zamknij") } }
     )
 }
