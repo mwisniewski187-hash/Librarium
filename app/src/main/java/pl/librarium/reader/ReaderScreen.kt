@@ -140,6 +140,10 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
     val pdfCount = remember(book.id) { if (book.format == "pdf") pdfPages(File(book.filePath)) else 0 }
     val displayedPdfPage = PdfSpread.start(pdfPage, pdfCount, pdfColumns == 2)
     val chapterWords = remember(archive) { archive?.chapterWordCounts.orEmpty() }
+    LaunchedEffect(archive, chapter) {
+        val source = archive ?: return@LaunchedEffect
+        withContext(Dispatchers.IO) { source.prefetchNearby(chapter) }
+    }
 
     // Android system back should preserve the current reading location.
     BackHandler {
