@@ -229,8 +229,17 @@ internal fun ReadingCompanionCard(
                 Text("Jeszcze " + level.remainingMinutes + " min do kolejnego pupila",
                     fontSize = 10.sp, color = scheme.onPrimaryContainer.copy(alpha = .85f))
                 if (petReaction > 0) {
-                    Text(listOf("Mrrr! ♥", "Miło Cię widzieć!", "Jeszcze jeden rozdział?",
-                        "Dobrze się razem czyta.")[((petReaction - 1) % 4)],
+                    val reactions = when (current.species) {
+                        0 -> listOf("Mrrr! ♥", "Koko mruczy.", "Jeszcze jeden rozdział?")
+                        1 -> listOf("Figa merda ogonem!", "Czas na przygodę!", "Lisek się cieszy.")
+                        2 -> listOf("Hu-huu!", "Luna czuwa.", "Mądra decyzja: czytać dalej.")
+                        3 -> listOf("Hop, hop!", "Puszek nadstawia uszy.", "Marchewka po rozdziale?")
+                        4 -> listOf("Bruno przytula.", "Miś odpoczywa.", "Ciepła herbatka?")
+                        5 -> listOf("Iskra błyszczy!", "Mały smoczy ogień!", "Smok pilnuje książek.")
+                        6 -> listOf("Momo macha łapką.", "Bambusowa przerwa?", "Panda się uśmiecha.")
+                        else -> listOf("Bul, bul!", "Bąbel tańczy.", "Aksolotl pozdrawia!")
+                    }
+                    Text(reactions[(petReaction - 1) % reactions.size],
                         fontSize = 11.sp, fontWeight = FontWeight.Medium,
                         color = scheme.primary)
                 }
