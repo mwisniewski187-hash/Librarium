@@ -1,0 +1,92 @@
+package pl.librarium
+
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertExists
+import androidx.compose.ui.test.onRoot
+import com.github.takahirom.roborazzi.RoborazziOptions
+import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import pl.librarium.data.LibraryDb
+import pl.librarium.data.LocalBook
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35])
+class EditorialLibraryScreenshotTest {
+    @get:Rule val rule = createComposeRule()
+
+    private val books = listOf(
+        LocalBook("e1", "Atlas rzeczy utraconych", "Anna Nowak",
+            "/missing/atlas.epub", "epub", chapter = 7, lastReadAt = 1740000000000L),
+        LocalBook("e2", "Miasto na końcu mapy", "Jan Kowalski",
+            "/missing/miasto.epub", "epub"),
+        LocalBook("e3", "O naturze światła", "Maria Zielińska",
+            "/missing/swiatlo.pdf", "pdf"),
+        LocalBook("e4", "Listy z dalekich miejsc", "Aleksandra Król",
+            "/missing/listy.epub", "epub"),
+        LocalBook("e5", "Mała historia filozofii", "Piotr Michalski",
+            "/missing/historia.epub", "epub")
+    )
+
+    @Test
+    @Config(qualifiers = "w1100dp-h700dp-land")
+    fun editorialTabletLibraryUsesActualAppUI() {
+        val db = LibraryDb(RuntimeEnvironment.getApplication())
+        try {
+            rule.setContent {
+                LibrariumTheme(dark = false) {
+                    EditorialNavigationFrame(selected = 0, onSelect = {}) {
+                        LibraryScreen(
+                            books = books, db = db, todaySeconds = 1480,
+                            dailyGoalMinutes = 30, onOpen = {}, onImport = {},
+                            remove = {}, onMetadataUpdated = {}
+                        )
+                    }
+                }
+            }
+            rule.onNodeWithText("Moja biblioteka.").assertExists()
+            rule.onNodeWithText("TERAZ CZYTASZ / 001").assertExists()
+            rule.waitForIdle()
+            rule.onRoot().captureRoboImage(
+                "build/outputs/roborazzi/editorial_library_tablet.png",
+                roborazziOptions = RoborazziOptions(
+                    captureType = RoborazziOptions.CaptureType.Screenshot()
+                )
+            )
+        } finally { db.close() }
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-port")
+    fun editorialPhoneLibraryHasBottomNavigation() {
+        val db = LibraryDb(RuntimeEnvironment.getApplication())
+        try {
+            rule.setContent {
+                LibrariumTheme(dark = false) {
+                    EditorialNavigationFrame(selected = 0, onSelect = {}) {
+                        LibraryScreen(
+                            books = books, db = db, todaySeconds = 540,
+                            dailyGoalMinutes = 30, onOpen = {}, onImport = {},
+                            remove = {}, onMetadataUpdated = {}
+                        )
+                    }
+                }
+            }
+            rule.onNodeWithText("Moja biblioteka.").assertExists()
+            rule.waitForIdle()
+            rule.onRoot().captureRoboImage(
+                "build/outputs/roborazzi/editorial_library_phone.png",
+                roborazziOptions = RoborazziOptions(
+                    captureType = RoborazziOptions.CaptureType.Screenshot()
+                )
+            )
+        } finally { db.close() }
+    }
+}
