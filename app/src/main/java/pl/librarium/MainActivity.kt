@@ -532,13 +532,15 @@ private fun LibraryScreen(
                 ) else list
             }
     }
-    fun shareNotes(bookId: String? = null) {
+    fun shareNotes(bookId: String? = null, asJson: Boolean = false) {
         val list = if (bookId == null) db.allReaderNotes() else db.readerNotes(bookId)
         if (list.isEmpty()) return
-        val body = ReadingNoteExport.markdown(list, books)
+        val body = if (asJson) ReadingNoteExport.json(list, books)
+            else ReadingNoteExport.markdown(list, books)
         val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "Librarium — notatki (Markdown)")
+            type = if (asJson) "application/json" else "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, if (asJson) "Librarium — notatki (JSON)"
+                else "Librarium — notatki (Markdown)")
             putExtra(Intent.EXTRA_TEXT, body)
         }
         context.startActivity(Intent.createChooser(intent, "Eksportuj notatki"))
@@ -757,6 +759,7 @@ private fun LibraryScreen(
         onOpen = { menuFor = null; onOpen(chosen) },
         onRemove = { menuFor = null; confirmDelete = chosen },
         onExport = { shareNotes(chosen.id) },
+        onExportJson = { shareNotes(chosen.id, asJson = true) },
         onDismiss = { menuFor = null },
         onEditMetadata = { menuFor = null; editingBook = chosen }
     )
@@ -858,6 +861,7 @@ private fun LibraryScreen(
     if (showJournal) NotesJournalDialog(
         notes = remember(showJournal) { db.allReaderNotes() },
         books = books, onExport = { shareNotes() },
+        onExportJson = { shareNotes(asJson = true) },
         onDismiss = { showJournal = false }
     )
     val deleting = confirmDelete
