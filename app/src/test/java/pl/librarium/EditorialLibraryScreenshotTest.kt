@@ -25,7 +25,7 @@ class EditorialLibraryScreenshotTest {
         LocalBook("e1", "Atlas rzeczy utraconych", "Anna Nowak",
             "/missing/atlas.epub", "epub", chapter = 7, lastReadAt = 1740000000000L),
         LocalBook("e2", "Miasto na końcu mapy", "Jan Kowalski",
-            "/missing/miasto.epub", "epub"),
+            "/missing/miasto.epub", "epub", lastReadAt = 1739000000000L),
         LocalBook("e3", "O naturze światła", "Maria Zielińska",
             "/missing/swiatlo.pdf", "pdf"),
         LocalBook("e4", "Listy z dalekich miejsc", "Aleksandra Król",
@@ -44,6 +44,7 @@ class EditorialLibraryScreenshotTest {
                     EditorialNavigationFrame(selected = 0, onSelect = {}) {
                         LibraryScreen(
                             books = books, db = db, todaySeconds = 1480,
+                            recentDailySeconds = listOf(0L, 1200L, 1800L, 2400L, 0L, 1900L, 700L),
                             dailyGoalMinutes = 30, onOpen = {}, onImport = {},
                             remove = {}, onMetadataUpdated = {}
                         )
@@ -72,6 +73,7 @@ class EditorialLibraryScreenshotTest {
                     EditorialNavigationFrame(selected = 0, onSelect = {}) {
                         LibraryScreen(
                             books = books, db = db, todaySeconds = 540,
+                            recentDailySeconds = listOf(0L, 1200L, 1800L, 2400L, 0L, 1900L, 700L),
                             dailyGoalMinutes = 30, onOpen = {}, onImport = {},
                             remove = {}, onMetadataUpdated = {}
                         )
@@ -98,6 +100,7 @@ class EditorialLibraryScreenshotTest {
                     EditorialNavigationFrame(selected = 0, onSelect = {}) {
                         LibraryScreen(
                             books = books, db = db, todaySeconds = 1480,
+                            recentDailySeconds = listOf(0L, 1200L, 1800L, 2400L, 0L, 1900L, 700L),
                             dailyGoalMinutes = 30, onOpen = {}, onImport = {},
                             remove = {}, onMetadataUpdated = {}
                         )
@@ -125,6 +128,7 @@ class EditorialLibraryScreenshotTest {
                     EditorialNavigationFrame(selected = 0, onSelect = {}) {
                         LibraryScreen(
                             books = books, db = db, todaySeconds = 1480,
+                            recentDailySeconds = listOf(0L, 1200L, 1800L, 2400L, 0L, 1900L, 700L),
                             dailyGoalMinutes = 30, onOpen = {}, onImport = {},
                             remove = {}, onMetadataUpdated = {}
                         )
