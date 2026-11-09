@@ -12,8 +12,8 @@ android {
         applicationId = "pl.librarium.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "0.16.0-reader-timeline"
+        versionCode = 22
+        versionName = "0.22.0-beta1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {
