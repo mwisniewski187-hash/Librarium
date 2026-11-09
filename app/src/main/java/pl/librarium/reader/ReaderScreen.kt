@@ -124,6 +124,7 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
     var showNoteEditor by remember { mutableStateOf(false) }
     var selectedQuote by remember(book.id) { mutableStateOf("") }
     var noteDraft by remember(book.id) { mutableStateOf("") }
+    var noteColor by remember(book.id) { mutableStateOf("yellow") }
     var editingNoteId by remember(book.id) { mutableStateOf<Long?>(null) }
     var notes by remember(book.id) { mutableStateOf(db.readerNotes(book.id)) }
     var footnoteText by remember(book.id) { mutableStateOf("") }
@@ -567,6 +568,12 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                                         }
                                     }
                                     override fun onPageFinished(view: WebView?, url: String?) {
+                                        val chapterAtLoad = chapter
+                                        view?.postDelayed({
+                                            if (chapter == chapterAtLoad)
+                                                view.evaluateJavascript(
+                                                    ReadingHighlights.script(db.readerNotes(book.id), chapterAtLoad), null)
+                                        }, 650L)
                                         // Intercept only same-document note references with an existing local ID.
                                         // Cross-chapter footnotes stay ordinary links until a full EPUB locator is implemented.
                                         view?.evaluateJavascript(
@@ -807,6 +814,7 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
             showNotes = false
             selectedQuote = ""
             noteDraft = ""
+            noteColor = "yellow"
             editingNoteId = null
             showNoteEditor = true
             webView?.evaluateJavascript("window.getSelection().toString().slice(0,2000)") { raw ->
@@ -846,11 +854,13 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                     editingNoteId = note.id
                     selectedQuote = note.quote
                     noteDraft = note.comment
+                    noteColor = note.highlightColor
                     showNoteEditor = true
                 }) { Text("Edytuj") }
                 TextButton(onClick = {
                     db.deleteReaderNote(note.id)
                     notes = db.readerNotes(book.id)
+                    webView?.evaluateJavascript(ReadingHighlights.script(notes, chapter), null)
                 }) { Text("Usuń") }
             }
             Spacer(Modifier.height(9.dp))
@@ -866,6 +876,14 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                     fontSize = 12.sp
                 ) else Text("„$selectedQuote”", fontFamily = FontFamily.Serif, fontSize = 14.sp)
                 Spacer(Modifier.height(12.dp))
+                Text("Kolor podkreślenia", fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    listOf("yellow" to "Żółty", "mint" to "Miętowy",
+                        "rose" to "Różowy", "blue" to "Niebieski").forEach { (code, label) ->
+                        FilterChip(selected = noteColor == code, onClick = { noteColor = code },
+                            label = { Text(label, fontSize = 10.sp) })
+                    }
+                }
                 OutlinedTextField(value = noteDraft, onValueChange = { noteDraft = it.take(4000) },
                     label = { Text("Twoja notatka") }, minLines = 3, modifier = Modifier.fillMaxWidth())
                 if (selectedQuote.isNotBlank()) {
@@ -893,10 +911,15 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
         confirmButton = {
             TextButton(enabled = noteDraft.isNotBlank() || selectedQuote.isNotBlank(), onClick = {
                 val toUpdate = editingNoteId
-                if (toUpdate == null) db.addReaderNote(book.id, chapter, chapterFraction, selectedQuote, noteDraft)
-                else db.updateReaderNote(toUpdate, book.id, noteDraft)
+                if (toUpdate == null) db.addReaderNote(book.id, chapter, chapterFraction,
+                    selectedQuote, noteDraft, noteColor)
+                else {
+                    db.updateReaderNote(toUpdate, book.id, noteDraft)
+                    db.setNoteColor(toUpdate, book.id, noteColor)
+                }
                 editingNoteId = null
                 notes = db.readerNotes(book.id)
+                webView?.evaluateJavascript(ReadingHighlights.script(notes, chapter), null)
                 showNoteEditor = false
                 showNotes = true
             }) { Text("Zapisz") }
