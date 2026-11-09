@@ -33,6 +33,31 @@ object ReadingNoteExport {
         return body.take(250_000)
     }
 
+    /** Structured, portable JSON for other note-taking software; no hidden account data. */
+    fun json(notes: List<ReaderNote>, books: List<LocalBook>): String {
+        val index = books.associateBy { it.id }
+        val data = org.json.JSONArray()
+        notes.sortedBy { it.createdAt }.take(1000).forEach { note ->
+            val book = index[note.bookId]
+            data.put(org.json.JSONObject().apply {
+                put("book_id", note.bookId)
+                put("title", book?.title.orEmpty())
+                put("author", book?.author.orEmpty())
+                put("chapter", note.chapter)
+                put("fraction", note.fraction.toDouble())
+                put("quote", note.quote.take(2000))
+                put("comment", note.comment.take(4000))
+                put("highlight_color", note.highlightColor)
+                put("created_at", note.createdAt)
+            })
+        }
+        return org.json.JSONObject().apply {
+            put("format", "LibrariumAnnotations")
+            put("version", 1)
+            put("notes", data)
+        }.toString(2)
+    }
+
     fun format(notes: List<ReaderNote>, books: List<LocalBook>): String {
         val names = books.associateBy { it.id }
         val body = buildString {
