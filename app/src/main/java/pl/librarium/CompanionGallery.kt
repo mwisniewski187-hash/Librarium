@@ -9,7 +9,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,14 +44,25 @@ internal fun CompanionGallery(
             Text("Następna odznaka: " + nextMedal.second + " · poziom " + nextMedal.first,
                 color = scheme.onSurfaceVariant, fontSize = 11.sp)
         }
-        val shown = (readerLevel.coerceAtLeast(1) + 3).coerceAtMost(48)
+        var showLocked by remember { mutableStateOf(false) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            FilterChip(selected = !showLocked, onClick = { showLocked = false },
+                label = { Text("Zdobyte · " + readerLevel.coerceAtLeast(1)) })
+            FilterChip(selected = showLocked, onClick = { showLocked = true },
+                label = { Text("Do zdobycia") })
+        }
+        val first = if (showLocked) readerLevel.coerceAtLeast(1) + 1 else 1
+        val last = if (showLocked) readerLevel.coerceAtLeast(1) + 16
+            else readerLevel.coerceAtLeast(1)
+        val visibleLevels = if (first <= last) (first..last).toList() else emptyList()
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 135.dp),
             modifier = Modifier.fillMaxWidth().heightIn(max = 510.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            items((1..shown).toList()) { unlock ->
+            items(visibleLevels, key = { it }) { unlock ->
                 val pet = ReadingRewards.petForLevel(unlock)
                 val available = unlock <= readerLevel
                 val selected = unlock == selectedPetLevel
