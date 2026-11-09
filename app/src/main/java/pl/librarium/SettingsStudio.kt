@@ -98,8 +98,8 @@ private fun StudioPagePreview(palette: Int, font: Float, leading: Float, margin:
 @Composable
 fun SettingsStudio(
     zDomain: String, onZDomain: (String) -> Unit,
-    opdsTemplate: String, onOpdsTemplate: (String) -> Unit,
-    annaDomain: String, onAnnaDomain: (String) -> Unit,
+    opdsTemplate: String = "", onOpdsTemplate: (String) -> Unit = {},
+    annaDomain: String = "", onAnnaDomain: (String) -> Unit = {},
     darkMode: Boolean, onDarkMode: (Boolean) -> Unit,
     readingSeconds: Long, dailySeconds: List<Long>, onImport: () -> Unit,
     onBackupExport: () -> Unit = {}, onBackupImport: () -> Unit = {}, backupBusy: Boolean = false,
