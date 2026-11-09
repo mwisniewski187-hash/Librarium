@@ -38,10 +38,11 @@ data class Bookmark(val id: Long, val bookId: String, val chapter: Int, val scro
 /** EPUB marginal notes are stored locally with reflow-safe chapter fractions. */
 data class ReaderNote(
     val id: Long, val bookId: String, val chapter: Int, val fraction: Float,
-    val quote: String, val comment: String, val createdAt: Long
+    val quote: String, val comment: String, val createdAt: Long,
+    val highlightColor: String = "yellow"
 )
 
-class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", null, 6) {
+class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", null, 7) {
     private val contextFilesDir = context.applicationContext.filesDir
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE books (
@@ -60,7 +61,8 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
             book_id TEXT NOT NULL, seconds INTEGER NOT NULL, started_at INTEGER NOT NULL)""")
         db.execSQL("""CREATE TABLE reader_notes (
             id INTEGER PRIMARY KEY AUTOINCREMENT, book_id TEXT NOT NULL, chapter INTEGER NOT NULL,
-            fraction REAL NOT NULL, quote TEXT NOT NULL, comment TEXT NOT NULL, created_at INTEGER NOT NULL)""")
+            fraction REAL NOT NULL, quote TEXT NOT NULL, comment TEXT NOT NULL,
+            created_at INTEGER NOT NULL, highlight_color TEXT NOT NULL DEFAULT 'yellow')""")
         createCollections(db)
         createBookTags(db)
     }
@@ -110,6 +112,9 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
             db.execSQL("ALTER TABLE books ADD COLUMN series TEXT NOT NULL DEFAULT ''")
             db.execSQL("ALTER TABLE books ADD COLUMN series_index REAL NOT NULL DEFAULT 0")
             createBookTags(db)
+        }
+        if (oldVersion < 7) {
+            db.execSQL("ALTER TABLE reader_notes ADD COLUMN highlight_color TEXT NOT NULL DEFAULT 'yellow'")
         }
     }
 
@@ -233,7 +238,8 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
         }
     }
 
-    fun addReaderNote(bookId: String, chapter: Int, fraction: Float, quote: String, comment: String) {
+    fun addReaderNote(bookId: String, chapter: Int, fraction: Float, quote: String, comment: String,
+                      highlightColor: String = "yellow") {
         if (quote.isBlank() && comment.isBlank()) return
         val values = ContentValues().apply {
             put("book_id", bookId)
@@ -241,18 +247,19 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
             put("fraction", fraction.coerceIn(0f, 1f))
             put("quote", quote.take(2000))
             put("comment", comment.take(4000))
+            put("highlight_color", highlightColor.takeIf { it in listOf("yellow", "mint", "rose", "blue") } ?: "yellow")
             put("created_at", System.currentTimeMillis())
         }
         writableDatabase.insertOrThrow("reader_notes", null, values)
     }
 
     fun readerNotes(bookId: String): List<ReaderNote> = readableDatabase.rawQuery(
-        "SELECT id, book_id, chapter, fraction, quote, comment, created_at FROM reader_notes WHERE book_id=? ORDER BY created_at DESC",
+        "SELECT id, book_id, chapter, fraction, quote, comment, created_at, highlight_color FROM reader_notes WHERE book_id=? ORDER BY created_at DESC",
         arrayOf(bookId)
     ).use { c ->
         buildList {
             while (c.moveToNext()) add(ReaderNote(c.getLong(0), c.getString(1),
-                c.getInt(2), c.getFloat(3), c.getString(4), c.getString(5), c.getLong(6)))
+                c.getInt(2), c.getFloat(3), c.getString(4), c.getString(5), c.getLong(6), c.getString(7)))
         }
     }
 
@@ -261,6 +268,13 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
             "reader_notes", ContentValues().apply { put("comment", comment.take(4000)) },
             "id=? AND book_id=?", arrayOf(noteId.toString(), bookId)
         ) == 1
+
+    fun setNoteColor(noteId: Long, bookId: String, color: String): Boolean {
+        if (color !in listOf("yellow", "mint", "rose", "blue")) return false
+        return writableDatabase.update("reader_notes", ContentValues().apply {
+            put("highlight_color", color)
+        }, "id=? AND book_id=?", arrayOf(noteId.toString(), bookId)) == 1
+    }
 
     fun deleteReaderNote(noteId: Long) {
         writableDatabase.delete("reader_notes", "id=?", arrayOf(noteId.toString()))
@@ -381,7 +395,7 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
         null
     ).use { c -> buildList {
         while (c.moveToNext()) add(ReaderNote(c.getLong(0), c.getString(1),
-            c.getInt(2), c.getFloat(3), c.getString(4), c.getString(5), c.getLong(6)))
+            c.getInt(2), c.getFloat(3), c.getString(4), c.getString(5), c.getLong(6), c.getString(7)))
     } }
 
     /**
