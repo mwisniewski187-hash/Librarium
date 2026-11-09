@@ -1401,19 +1401,10 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                     Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
                         hits.forEach { hit ->
                             TextButton(onClick = {
-                                if (hit.chapterIndex != chapter) changeChapter(hit.chapterIndex)
-                                chapterFraction = hit.approximateFraction.coerceIn(0f, 1f)
-                                persistFraction()
-                                if (pageMode) {
-                                    pageIndex = ReadingPosition.page(chapterFraction, pageCount)
-                                    webView?.evaluateJavascript("window.scrollTo($pageIndex * window.innerWidth,0)", null)
-                                } else {
-                                    val fraction = chapterFraction
-                                    webView?.evaluateJavascript("(function(){var d=document.scrollingElement||document.documentElement;window.scrollTo(0,Math.round($fraction*Math.max(0,d.scrollHeight-window.innerHeight)));})()", null)
-                                }
+                                navigateToJump(ReaderJump.search(
+                                    hit.chapterIndex, hit.approximateFraction, searchText
+                                ))
                                 showSearch = false
-                                // WebView provides visual highlighting after the target chapter loads.
-                                webView?.postDelayed({ webView?.findAllAsync(searchText) }, 350)
                             }, modifier = Modifier.fillMaxWidth()) {
                                 Column(Modifier.fillMaxWidth()) {
                                     Text("Rozdział ${hit.chapterIndex + 1}", fontSize = 11.sp, color = Gold)
@@ -1457,33 +1448,13 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                 if (bookmarks.isEmpty()) Text("Nie masz jeszcze zakładek")
                 bookmarks.forEach { b ->
                     TextButton(onClick = {
-                        if (b.scrollY < 0) {
-                            if (!pageMode) {
-                                pageMode = true
-                                prefs.edit().putBoolean("pageMode", true).apply()
-                            }
-                            if (chapter != b.chapter) changeChapter(b.chapter)
-                            chapterFraction = b.fraction ?: ReadingPosition.fraction(-(b.scrollY + 1), pageCount)
-                            pageIndex = ReadingPosition.page(chapterFraction, pageCount)
-                            persistFraction()
-                            prefs.edit().putInt("page_${book.id}", pageIndex).apply()
-                            webView?.evaluateJavascript("window.scrollTo($pageIndex * window.innerWidth, 0);", null)
-                        } else {
-                            // Scrolling bookmarks can also remember a relative position,
-                            // which survives font changes and rotation.
-                            if (chapter != b.chapter) changeChapter(b.chapter, b.scrollY)
-                            if (b.fraction != null) {
-                                chapterFraction = b.fraction.coerceIn(0f, 1f)
-                                persistFraction()
-                                if (chapter == b.chapter && !pageMode) {
-                                    val value = chapterFraction
-                                    webView?.evaluateJavascript("(function(){var d=document.scrollingElement||document.documentElement;window.scrollTo(0,Math.round($value*Math.max(0,d.scrollHeight-window.innerHeight)));})()", null)
-                                }
-                            } else if (chapter == b.chapter) {
-                                restoreScroll = b.scrollY
-                                webView?.scrollTo(0, b.scrollY)
-                            }
+                        val isPagedBookmark = b.scrollY < 0
+                        val modeChange = pageMode != isPagedBookmark
+                        if (modeChange) {
+                            pageMode = isPagedBookmark
+                            prefs.edit().putBoolean("pageMode", isPagedBookmark).apply()
                         }
+                        navigateToJump(ReaderJump.bookmark(b), reloadLayout = modeChange)
                         showBookmarks = false
                     }) { Text(b.label + if (b.scrollY >= 0) " • pozycja ${b.scrollY}" else "") }
                 }
