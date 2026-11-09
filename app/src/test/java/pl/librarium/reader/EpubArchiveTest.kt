@@ -28,6 +28,10 @@ class EpubArchiveTest {
             }
             EpubArchive(file).use { epub ->
                 assertEquals("A test book" to "John", epub.metadata())
+                assertTrue(epub.rawChapter(0).contains("HELLO"))
+                assertEquals(epub.rawChapter(0), epub.rawChapter(0))
+                epub.prefetchNearby(0)
+                assertThrows(IllegalArgumentException::class.java) { epub.rawChapter(99) }
                 assertEquals(1, epub.chapters.size)
                 assertEquals(1, epub.tableOfContents().size)
                 assertTrue(epub.html(0, 110, false, false, paginated = true, spreadColumns = 2).contains("column-count:2"))
