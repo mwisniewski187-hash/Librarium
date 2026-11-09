@@ -22,8 +22,9 @@ class WebDavBackup(private val context: Context, private val library: LibraryBac
     internal fun endpoint(address: String): URL {
         val uri = SafeSourceUrl.https(address.trim())
         if (uri.rawQuery != null || uri.rawFragment != null ||
-            !uri.path.orEmpty().endsWith(".zip", ignoreCase = true))
-            throw IOException("Podaj pełny adres HTTPS do pliku .zip na serwerze WebDAV")
+            !(uri.path.orEmpty().endsWith(".zip", ignoreCase = true) ||
+              uri.path.orEmpty().endsWith(".lbr", ignoreCase = true)))
+            throw IOException("Podaj bezpośredni adres HTTPS pliku .zip lub .lbr na WebDAV")
         return uri.toURL()
     }
 
@@ -44,31 +45,46 @@ class WebDavBackup(private val context: Context, private val library: LibraryBac
         return conn
     }
 
-    suspend fun upload(address: String, username: String, password: String): Int =
+    suspend fun upload(address: String, username: String, password: String,
+                       archivePassword: String = ""): Int =
         withContext(Dispatchers.IO) {
             val temp = File(context.cacheDir, "webdav-export-" + UUID.randomUUID() + ".zip")
+            val sealed = File(context.cacheDir, "webdav-encrypted-" + UUID.randomUUID() + ".lbr")
             try {
+                val encrypted = archivePassword.isNotBlank()
+                if (encrypted && !address.trim().endsWith(".lbr", ignoreCase = true))
+                    throw IOException("Zaszyfrowana kopia wymaga adresu .lbr")
+                if (!encrypted && !address.trim().endsWith(".zip", ignoreCase = true))
+                    throw IOException("Zwykła kopia wymaga adresu .zip")
                 val count = temp.outputStream().use { library.exportTo(it) }
                 if (temp.length() !in 1L..maximum) throw IOException("Zbyt duża kopia WebDAV")
+                val bytes = if (encrypted) {
+                    val secret = archivePassword.toCharArray()
+                    try { EncryptedBackup.encrypt(temp, sealed, secret) }
+                    finally { secret.fill('\u0000') }
+                    sealed
+                } else temp
                 val conn = connection(address, username, password)
                 try {
                     conn.requestMethod = "PUT"
                     conn.doOutput = true
-                    conn.setRequestProperty("Content-Type", "application/zip")
+                    conn.setRequestProperty("Content-Type", if (encrypted) "application/octet-stream" else "application/zip")
                     conn.setChunkedStreamingMode(128 * 1024)
-                    conn.outputStream.use { output -> temp.inputStream().use {
+                    conn.outputStream.use { output -> bytes.inputStream().use {
                         input -> input.copyTo(output, 128 * 1024)
                     } }
                     if (conn.responseCode !in listOf(200, 201, 204))
                         throw IOException("WebDAV PUT: HTTP " + conn.responseCode)
                     count
                 } finally { conn.disconnect() }
-            } finally { temp.delete() }
+            } finally { temp.delete(); sealed.delete() }
         }
 
-    suspend fun restore(address: String, username: String, password: String):
+    suspend fun restore(address: String, username: String, password: String,
+                        archivePassword: String = ""):
         LibraryBackup.RestoreResult = withContext(Dispatchers.IO) {
         val temp = File(context.cacheDir, "webdav-import-" + UUID.randomUUID() + ".zip")
+        val plain = File(context.cacheDir, "webdav-decrypted-" + UUID.randomUUID() + ".zip")
         try {
             val conn = connection(address, username, password)
             try {
@@ -90,7 +106,17 @@ class WebDavBackup(private val context: Context, private val library: LibraryBac
                     }
                 }
             } finally { conn.disconnect() }
-            temp.inputStream().use { library.restoreFrom(it) }
-        } finally { temp.delete() }
+            if (EncryptedBackup.hasEncryptedHeader(temp)) {
+                if (archivePassword.isBlank()) throw IOException("Podaj hasło szyfrowania kopii")
+                val secret = archivePassword.toCharArray()
+                try { EncryptedBackup.decrypt(temp, plain, secret) }
+                finally { secret.fill('\u0000') }
+                plain.inputStream().use { library.restoreFrom(it) }
+            } else {
+                if (address.endsWith(".lbr", ignoreCase = true))
+                    throw IOException("Plik .lbr nie zawiera zaszyfrowanej kopii")
+                temp.inputStream().use { library.restoreFrom(it) }
+            }
+        } finally { temp.delete(); plain.delete() }
     }
 }
