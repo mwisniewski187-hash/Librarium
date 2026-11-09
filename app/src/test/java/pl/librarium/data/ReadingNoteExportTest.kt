@@ -15,6 +15,19 @@ class ReadingNoteExportTest {
         assertTrue(exported.contains("Moja uwaga"))
     }
 
+    @Test fun structuredJsonRetainsLocationAndEscapesQuotes() {
+        val book = LocalBook("b1", "Tytuł \"cytatu\"", "Autor", "/nowhere.epub", "epub")
+        val note = ReaderNote(17, "b1", 4, .42f, "Cytat \"ważny\"", "Komentarz", 1700000000000L)
+        val data = org.json.JSONObject(ReadingNoteExport.json(listOf(note), listOf(book)))
+        assertEquals("LibrariumAnnotations", data.getString("format"))
+        assertEquals(1, data.getInt("version"))
+        val item = data.getJSONArray("notes").getJSONObject(0)
+        assertEquals("Tytuł \"cytatu\"", item.getString("title"))
+        assertEquals("Cytat \"ważny\"", item.getString("quote"))
+        assertEquals(4, item.getInt("chapter"))
+        assertEquals(.42, item.getDouble("fraction"), .001)
+    }
+
     @Test fun emptyJournalDoesNotLeakOtherContent() {
         val exported = ReadingNoteExport.format(emptyList(), emptyList())
         assertTrue(exported.contains("Notatek: 0"))
