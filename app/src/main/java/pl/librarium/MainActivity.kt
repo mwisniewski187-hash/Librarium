@@ -1022,8 +1022,10 @@ private fun DiscoverScreen(
                         scope.launch {
                             accountBusy = true; error = ""; status = ""
                             try {
-                                zSession = shadow.login(zDomain, email, password)
-                                status = "Sesja aktywna; możesz wyszukiwać i pobierać książki."
+                                val candidate = shadow.login(zDomain, email, password)
+                                shadow.verifySession(zDomain, candidate)
+                                zSession = candidate
+                                status = "Sesja zweryfikowana przez profil konta."
                             } catch (e: Exception) {
                                 error = "Logowanie EAPI: " + (e.message ?: "brak dostępu") +
                                     ". Jeżeli API odrzuca poprawne hasło, użyj własnych tokenów."
@@ -1031,10 +1033,18 @@ private fun DiscoverScreen(
                         }
                     },
                     onTokenSession = { id, key ->
-                        try {
-                            zSession = shadow.session(zDomain, id, key)
-                            error = ""; status = "Sesja tokenowa jest ustawiona. Wykonaj wyszukiwanie."
-                        } catch (e: Exception) { error = e.message ?: "Błędna sesja" }
+                        scope.launch {
+                            accountBusy = true; error = ""; status = ""
+                            try {
+                                val candidate = shadow.session(zDomain, id, key)
+                                shadow.verifySession(zDomain, candidate)
+                                zSession = candidate
+                                status = "Sesja tokenowa zweryfikowana przez EAPI."
+                            } catch (e: Exception) {
+                                zSession = null
+                                error = e.message ?: "Sesja została odrzucona"
+                            } finally { accountBusy = false }
+                        }
                     },
                     onDisconnect = {
                         zSession = null
