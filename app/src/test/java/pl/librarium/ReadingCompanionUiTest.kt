@@ -34,4 +34,30 @@ class ReadingCompanionUiTest {
         rule.onNodeWithText("Sowa Luna").performClick()
         assertEquals(3, selected)
     }
+    @Test fun lockedPetsStayUnselectableUntilLevelUp() {
+        var selected = 1
+        rule.setContent {
+            LibrariumTheme(dark = false) {
+                CompanionGallery(readerLevel = 1, selectedPetLevel = selected,
+                    onChoose = { selected = it })
+            }
+        }
+        rule.onNodeWithText("Do zdobycia").performClick()
+        rule.onNodeWithText("Lis Figa").assertExists()
+        rule.onNodeWithText("Lis Figa").performClick()
+        assertEquals(1, selected)
+    }
+
+    @Test fun unlockedPetsBeyondLevel48RemainVisible() {
+        rule.setContent {
+            LibrariumTheme(dark = false) {
+                CompanionGallery(readerLevel = 50, selectedPetLevel = 50,
+                    onChoose = {})
+            }
+        }
+        rule.onNodeWithText("Zdobyte · 50").assertExists()
+        rule.onNodeWithText("Do zdobycia").performClick()
+        rule.onNodeWithText("Od poziomu 51").assertExists()
+    }
+
 }
