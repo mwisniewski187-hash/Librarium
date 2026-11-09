@@ -32,25 +32,34 @@ internal fun CompanionPortrait(
     pet: ReaderPet, modifier: Modifier = Modifier,
     animated: Boolean = true, reducedMotion: Boolean = false
 ) {
-    val transition = rememberInfiniteTransition(label = "companion")
-    val levitate by transition.animateFloat(
-        initialValue = -3f, targetValue = 3f,
-        animationSpec = infiniteRepeatable(tween(2200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse), label = "float"
-    )
-    val blink by transition.animateFloat(
-        initialValue = 1f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(keyframes {
-            durationMillis = 4200
-            1f at 0
-            1f at 3300
-            0.12f at 3400
-            1f at 3530
-            1f at 4200
-        }, repeatMode = RepeatMode.Restart), label = "blink"
-    )
-    val poseY = if (animated && !reducedMotion) levitate else 0f
-    val eyeHeight = if (animated && !reducedMotion) blink else 1f
+    // Static atlas thumbnails must not allocate perpetual animation clocks.
+    val motion = animated && !reducedMotion
+    val poseY: Float
+    val eyeHeight: Float
+    if (motion) {
+        val transition = rememberInfiniteTransition(label = "companion")
+        val levitate by transition.animateFloat(
+            initialValue = -3f, targetValue = 3f,
+            animationSpec = infiniteRepeatable(tween(2200, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse), label = "float"
+        )
+        val blink by transition.animateFloat(
+            initialValue = 1f, targetValue = 1f,
+            animationSpec = infiniteRepeatable(keyframes {
+                durationMillis = 4200
+                1f at 0
+                1f at 3300
+                0.12f at 3400
+                1f at 3530
+                1f at 4200
+            }, repeatMode = RepeatMode.Restart), label = "blink"
+        )
+        poseY = levitate
+        eyeHeight = blink
+    } else {
+        poseY = 0f
+        eyeHeight = 1f
+    }
     val colors = listOf(
         Color(0xFFD2A78B), Color(0xFFF1A16A), Color(0xFFBD9FC8),
         Color(0xFFCFB7DD), Color(0xFFAF967F), Color(0xFF83BDA3),
