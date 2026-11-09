@@ -1005,6 +1005,10 @@ private fun DiscoverScreen(
         }
         if (selected == 4 && zDomain.isNotBlank()) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp)) {
+                Text("Logujesz się do domeny: https://" + zDomain +
+                    ". Upewnij się, że jest autentyczna, zanim podasz hasło lub tokeny.",
+                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
                 ZLibraryAccountPanel(
                     connected = zSession?.host == runCatching {
                         SafeSourceUrl.configuredDomain(zDomain)
@@ -1055,6 +1059,9 @@ private fun DiscoverScreen(
         }
         if (selected == 5 && annaDomain.isNotBlank()) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 7.dp)) {
+                Text("Klucz członkowski zostanie wysłany do: https://" + annaDomain +
+                    ". Zweryfikuj domenę przed kontynuowaniem.",
+                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 AnnaMemberPanel(accountBusy) { md5, key, extension ->
                     scope.launch {
                         accountBusy = true; error = ""; status = "Sprawdzam link członkowski…"
