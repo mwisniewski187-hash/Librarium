@@ -90,6 +90,7 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
             prefs.getFloat("fraction_${book.id}", 0f).coerceIn(0f, 1f) else 0f
     ) }
     var pageCount by remember(book.id) { mutableIntStateOf(1) }
+    var animatedTarget by remember(book.id) { mutableIntStateOf(-1) }
     var jumpToEnd by remember(book.id) { mutableStateOf(false) }
     var mode by remember(book.id) { mutableIntStateOf(storedInt("mode", 0).coerceIn(0, 6)) }
     var turnAnimation by remember(book.id) { mutableIntStateOf(storedInt("turnAnimation", 1).coerceIn(0, 2)) } // 0 none, 1 slide, 2 leaf
@@ -243,7 +244,7 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
         speaking = false
         save()
         chapter = newChapter; restoreScroll = position; scroll = position
-        pageIndex = 0; pageCount = 1; jumpToEnd = lastPage
+        pageIndex = 0; pageCount = 1; jumpToEnd = lastPage; animatedTarget = -1
         chapterFraction = if (lastPage) 1f else 0f
         persistFraction()
         prefs.edit().putInt("page_${book.id}", 0).apply()
@@ -259,11 +260,13 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                 persistFraction()
                 prefs.edit().putInt("page_${book.id}", target).apply()
                 val effectiveAnimation = if (reducedMotion) 0 else turnAnimation
+                animatedTarget = if (effectiveAnimation == 0) -1 else target
                 webView?.evaluateJavascript(
                     PageTurnScript.build(target, effectiveAnimation, turnDuration.roundToInt(), direction),
                     null
                 )
                 webView?.postDelayed({
+                    if (animatedTarget == target) animatedTarget = -1
                     if (pageIndex == target) captureAnchor()
                 }, if (effectiveAnimation == 0) 110L else turnDuration.toLong() + 120L)
             } else if (direction > 0 && chapter < epub.chapters.lastIndex) {
@@ -474,7 +477,9 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                                 var lastSaved = 0L
                                 setOnScrollChangeListener { _, newX, newY, _, _ ->
                                     scroll = newY
-                                    if (pageMode && width > 0 && pageCount > 1) {
+                                    // Programmatic animation must not overwrite the chosen target
+                                    // with an intermediate page while frames are still moving.
+                                    if (pageMode && animatedTarget < 0 && width > 0 && pageCount > 1) {
                                         val newPage = PageLayout.clampPage((newX.toFloat() / width).roundToInt(), pageCount)
                                         if (newPage != pageIndex) {
                                             pageIndex = newPage
