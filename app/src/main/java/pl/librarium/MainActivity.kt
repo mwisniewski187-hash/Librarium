@@ -480,7 +480,7 @@ internal fun ContinueReadingCard(book: LocalBook, onClick: () -> Unit, wide: Boo
 }
 
 @Composable
-private fun LibraryScreen(
+internal fun LibraryScreen(
     books: List<LocalBook>, db: LibraryDb,
     todaySeconds: Long, dailyGoalMinutes: Int,
     onOpen: (LocalBook) -> Unit, onImport: () -> Unit, remove: (LocalBook) -> Unit,
