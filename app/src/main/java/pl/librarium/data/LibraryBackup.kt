@@ -25,7 +25,7 @@ import java.util.zip.ZipOutputStream
 class LibraryBackup(private val context: Context, private val helper: LibraryDb) {
     data class RestoreResult(val booksAdded: Int, val booksReused: Int, val notesAdded: Int, val shelvesAdded: Int)
     private data class BookEntry(val id: String, val name: String, val sha: String, val size: Long)
-    private val names = listOf("books", "bookmarks", "reader_notes", "reading_sessions", "collections", "collection_books")
+    private val names = listOf("books", "bookmarks", "reader_notes", "reading_sessions", "collections", "collection_books", "book_tags")
     private val bookLimit = 150L * 1024L * 1024L
     private val archiveLimit = 1024L * 1024L * 1024L
     private val manifestLimit = 24 * 1024 * 1024
@@ -66,7 +66,7 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
                 .put("entry", name).put("size", file.length()).put("sha256", sha256(file)))
             files += file to name
         }
-        val manifest = JSONObject().put("app", "Librarium").put("version", 1)
+        val manifest = JSONObject().put("app", "Librarium").put("version", 2)
             .put("exportedAt", System.currentTimeMillis()).put("tables", snapshot)
             .put("files", list).put("preferences", savePreferences())
         val bytes = manifest.toString().toByteArray(Charsets.UTF_8)
@@ -102,7 +102,7 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
                         if (entry.name != "manifest.json") throw IOException("Brak nagłówka Librarium")
                         manifest = JSONObject(String(readBounded(zip, manifestLimit), Charsets.UTF_8))
                         val m = manifest!!
-                        if (m.optString("app") != "Librarium" || m.optInt("version") != 1)
+                        if (m.optString("app") != "Librarium" || m.optInt("version") !in 1..2)
                             throw IOException("Nieobsługiwana wersja kopii")
                         val files = m.getJSONArray("files")
                         val bookRows = m.getJSONObject("tables").getJSONArray("books")
@@ -243,6 +243,18 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
                 sql.insertWithOnConflict("collection_books", null, ContentValues().apply {
                     put("book_id", bookId)
                     put("collection_id", collectionId)
+                }, SQLiteDatabase.CONFLICT_IGNORE)
+            }
+            // Version 1 archives had no tags. Version 2 preserves them across devices.
+            val tagRows = data.optJSONArray("book_tags") ?: JSONArray()
+            for (i in 0 until tagRows.length()) {
+                val row = tagRows.getJSONObject(i)
+                val mappedId = idMap[row.optString("book_id")] ?: continue
+                val tag = row.optString("tag").trim()
+                if (tag.length !in 1..60) continue
+                sql.insertWithOnConflict("book_tags", null, ContentValues().apply {
+                    put("book_id", mappedId)
+                    put("tag", tag)
                 }, SQLiteDatabase.CONFLICT_IGNORE)
             }
             for (table in listOf("bookmarks", "reader_notes", "reading_sessions")) {
