@@ -88,4 +88,58 @@ class EditorialLibraryScreenshotTest {
             )
         } finally { db.close() }
     }
+    @Test
+    @Config(qualifiers = "w1100dp-h700dp-land")
+    fun amethystPaletteOnTablet() {
+        val db = LibraryDb(RuntimeEnvironment.getApplication())
+        try {
+            rule.setContent {
+                LibrariumTheme(dark = false, palette = 1) {
+                    EditorialNavigationFrame(selected = 0, onSelect = {}) {
+                        LibraryScreen(
+                            books = books, db = db, todaySeconds = 1480,
+                            dailyGoalMinutes = 30, onOpen = {}, onImport = {},
+                            remove = {}, onMetadataUpdated = {}
+                        )
+                    }
+                }
+            }
+            rule.onNodeWithText("Moja biblioteka.").assertExists()
+            rule.waitForIdle()
+            rule.onRoot().captureRoboImage(
+                "build/outputs/roborazzi/library_amethyst_tablet.png",
+                roborazziOptions = RoborazziOptions(
+                    captureType = RoborazziOptions.CaptureType.Screenshot()
+                )
+            )
+        } finally { db.close() }
+    }
+
+    @Test
+    @Config(qualifiers = "w1100dp-h700dp-land")
+    fun warmStonePaletteOnTablet() {
+        val db = LibraryDb(RuntimeEnvironment.getApplication())
+        try {
+            rule.setContent {
+                LibrariumTheme(dark = false, palette = 2) {
+                    EditorialNavigationFrame(selected = 0, onSelect = {}) {
+                        LibraryScreen(
+                            books = books, db = db, todaySeconds = 1480,
+                            dailyGoalMinutes = 30, onOpen = {}, onImport = {},
+                            remove = {}, onMetadataUpdated = {}
+                        )
+                    }
+                }
+            }
+            rule.onNodeWithText("Moja biblioteka.").assertExists()
+            rule.waitForIdle()
+            rule.onRoot().captureRoboImage(
+                "build/outputs/roborazzi/library_sand_tablet.png",
+                roborazziOptions = RoborazziOptions(
+                    captureType = RoborazziOptions.CaptureType.Screenshot()
+                )
+            )
+        } finally { db.close() }
+    }
+
 }
