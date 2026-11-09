@@ -1116,20 +1116,25 @@ private fun DiscoverScreen(
     }
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 22.dp)) {
-            PageHeading("Katalog książek", "Odkrywaj", "Znajdź historię, którą trudno będzie odłożyć.")
-            Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface) {
-                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.TravelExplore, null, tint = MaterialTheme.colorScheme.secondary)
-                    }
-                    Spacer(Modifier.width(13.dp))
-                    Column {
-                        Text("Otwórz nowy rozdział", fontFamily = FontFamily.Serif, fontSize = 19.sp)
-                        Text("Wyszukaj, pobierz i czytaj bez opuszczania Librarium.",
-                            fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+            PageHeading("Indeks otwarty / 02", "Odkryj coś nowego.", "Tysiące historii. Jedno miejsce.")
+            Row(
+                Modifier.fillMaxWidth().background(EditorialBlue)
+                    .padding(horizontal = 24.dp, vertical = 23.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("THE OPEN CATALOGUE  /  07 SOURCES",
+                        fontSize = 9.sp, letterSpacing = 1.5.sp,
+                        color = Color.White.copy(alpha = .77f), fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Książki czekają.", fontFamily = FontFamily.Serif,
+                        fontSize = 28.sp, lineHeight = 31.sp, color = Color.White)
+                    Spacer(Modifier.height(4.dp))
+                    Text("Wybierz źródło i zacznij szukać.",
+                        fontSize = 12.sp, color = Color.White.copy(alpha = .85f))
                 }
+                Text("↗", fontFamily = FontFamily.Serif, fontSize = 66.sp,
+                    color = Color.White.copy(alpha = .82f))
             }
             Spacer(Modifier.height(10.dp))
         }
