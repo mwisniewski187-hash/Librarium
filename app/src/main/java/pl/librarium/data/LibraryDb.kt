@@ -228,6 +228,7 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
                     val delimiter = line.indexOf('\t')
                     if (delimiter <= 0) continue
                     val term = line.substring(0, delimiter).trim().take(120)
+                        .lowercase(java.util.Locale.forLanguageTag("pl"))
                     val definition = line.substring(delimiter + 1).trim().take(1800)
                     if (term.isBlank() || definition.isBlank()) continue
                     database.insertWithOnConflict(
