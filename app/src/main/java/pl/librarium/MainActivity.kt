@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -955,6 +956,8 @@ private fun DiscoverScreen(
     val scope = rememberCoroutineScope()
     var selected by remember { mutableStateOf(0) }
     var formatFilter by remember { mutableStateOf("Wszystkie formaty") }
+    var opdsUser by remember { mutableStateOf("") }
+    var opdsPassword by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
     var results by remember { mutableStateOf<List<CatalogBook>>(emptyList()) }
@@ -972,7 +975,7 @@ private fun DiscoverScreen(
                     1 -> remote.searchGutenberg(query)
                     2 -> remote.searchWolneLektury(query)
                     3 -> remote.searchOpenLibrary(query)
-                    4 -> opds.search(opdsTemplate, query)
+                    4 -> opds.search(opdsTemplate, query, opdsUser, opdsPassword)
                     5 -> shadow.search(zDomain, query, zSession)
                     else -> emptyList()
                 }
@@ -1020,6 +1023,19 @@ private fun DiscoverScreen(
         if (selected == 4 && opdsTemplate.isBlank()) {
             Text("Podaj szablon wyszukiwania OPDS w Ustawieniach z parametrem {searchTerms}.",
                 color = Brass, modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp), fontSize = 12.sp)
+        }
+        if (selected == 4 && opdsTemplate.isNotBlank()) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 4.dp)) {
+                Text("Calibre-Web / prywatny katalog OPDS — opcjonalne logowanie HTTP Basic przez HTTPS.",
+                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(value = opdsUser, onValueChange = { opdsUser = it.take(200) },
+                    label = { Text("Login OPDS (opcjonalny)") },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(value = opdsPassword, onValueChange = { opdsPassword = it },
+                    label = { Text("Hasło OPDS") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(), singleLine = true)
+            }
         }
         if (selected == 5 && zDomain.isBlank()) {
             Text("Podaj zaufaną domenę Z-Library w Ustawieniach. Nieoficjalne API może wymagać sesji.",
