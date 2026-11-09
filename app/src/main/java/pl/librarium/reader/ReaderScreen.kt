@@ -115,6 +115,7 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
     var showNoteEditor by remember { mutableStateOf(false) }
     var selectedQuote by remember(book.id) { mutableStateOf("") }
     var noteDraft by remember(book.id) { mutableStateOf("") }
+    var editingNoteId by remember(book.id) { mutableStateOf<Long?>(null) }
     var notes by remember(book.id) { mutableStateOf(db.readerNotes(book.id)) }
     var footnoteText by remember(book.id) { mutableStateOf("") }
     var showFootnote by remember { mutableStateOf(false) }
@@ -142,6 +143,9 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
 
     var tts by remember { mutableStateOf<TextToSpeech?>(null) }
     var speaking by remember { mutableStateOf(false) }
+    var ttsSpeed by remember(book.id) {
+        mutableFloatStateOf(prefs.getFloat("ttsSpeed", 1f).coerceIn(.6f, 1.8f))
+    }
     DisposableEffect(book.id) {
         val engine = TextToSpeech(context) { status ->
             if (status == TextToSpeech.SUCCESS) {
@@ -310,6 +314,7 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
     fun readAloud() {
         val source = archive ?: return
         if (speaking) { tts?.stop(); speaking = false; return }
+        tts?.setSpeechRate(ttsSpeed)
         try {
             val html = String(source.readEntry(source.chapters[chapter]))
             val plain = Html.fromHtml(html, Html.FROM_HTML_MODE_COMPACT).toString()
@@ -719,6 +724,7 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
             showNotes = false
             selectedQuote = ""
             noteDraft = ""
+            editingNoteId = null
             showNoteEditor = true
             webView?.evaluateJavascript("window.getSelection().toString().slice(0,2000)") { raw ->
                 selectedQuote = runCatching { org.json.JSONArray("[$raw]").optString(0) }.getOrDefault("").trim()
@@ -753,6 +759,13 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                     }
                 }) { Text("Przejdź") }
                 TextButton(onClick = {
+                    showNotes = false
+                    editingNoteId = note.id
+                    selectedQuote = note.quote
+                    noteDraft = note.comment
+                    showNoteEditor = true
+                }) { Text("Edytuj") }
+                TextButton(onClick = {
                     db.deleteReaderNote(note.id)
                     notes = db.readerNotes(book.id)
                 }) { Text("Usuń") }
@@ -762,7 +775,7 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
     }
     if (showNoteEditor && archive != null) AlertDialog(
         onDismissRequest = { showNoteEditor = false },
-        title = { Text("Zaznaczenie i komentarz") },
+        title = { Text(if (editingNoteId == null) "Zaznaczenie i komentarz" else "Edytuj notatkę") },
         text = {
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                 if (selectedQuote.isBlank()) Text(
@@ -796,7 +809,10 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
         },
         confirmButton = {
             TextButton(enabled = noteDraft.isNotBlank() || selectedQuote.isNotBlank(), onClick = {
-                db.addReaderNote(book.id, chapter, chapterFraction, selectedQuote, noteDraft)
+                val toUpdate = editingNoteId
+                if (toUpdate == null) db.addReaderNote(book.id, chapter, chapterFraction, selectedQuote, noteDraft)
+                else db.updateReaderNote(toUpdate, book.id, noteDraft)
+                editingNoteId = null
                 notes = db.readerNotes(book.id)
                 showNoteEditor = false
                 showNotes = true
@@ -1024,6 +1040,18 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                         prefs.edit().putBoolean("reduceMotion", it).apply()
                     })
                 }
+                Spacer(Modifier.height(10.dp))
+                Text("Czytanie na głos — tempo: " +
+                    ((ttsSpeed * 100).roundToInt()) + "%", fontWeight = FontWeight.SemiBold)
+                Slider(
+                    value = ttsSpeed, onValueChange = {
+                        ttsSpeed = it
+                        prefs.edit().putFloat("ttsSpeed", it).apply()
+                        tts?.setSpeechRate(it)
+                    }, valueRange = .6f..1.8f
+                )
+                Text("Odtwarzanie tekstu używa zainstalowanego silnika Android TTS.",
+                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("Animacja przewracania stron", fontWeight = FontWeight.SemiBold)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf("Bez animacji", "Przesuwanie", "Kartka").forEachIndexed { index, label ->
