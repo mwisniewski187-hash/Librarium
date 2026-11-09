@@ -116,6 +116,7 @@ fun SettingsStudio(
     annaDomain: String = "", onAnnaDomain: (String) -> Unit = {},
     darkMode: Boolean, onDarkMode: (Boolean) -> Unit,
     uiPalette: Int = 0, onUiPalette: (Int) -> Unit = {},
+    rewardLevel: ReaderLevel = ReadingRewards.progress(0L),
     readingSeconds: Long, dailySeconds: List<Long>, onImport: () -> Unit,
     dictionaryEntries: Int = 0, onDictionaryImport: () -> Unit = {},
     onBackupExport: () -> Unit = {}, onBackupImport: () -> Unit = {}, backupBusy: Boolean = false,
@@ -241,44 +242,62 @@ fun SettingsStudio(
                                     Switch(checked = darkMode, onCheckedChange = onDarkMode)
                                 }
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                Text("Paleta aplikacji", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    listOf(
-                                        Triple("Błękit", Color(0xFF425F91), Color(0xFFBFD1EF)),
-                                        Triple("Śliwka", Color(0xFF745887), Color(0xFFDBC7E5)),
-                                        Triple("Piaskowy", Color(0xFF77624D), Color(0xFFDBC8AD))
-                                    ).forEachIndexed { index, option ->
-                                        Surface(
-                                            onClick = { onUiPalette(index) },
-                                            modifier = Modifier.weight(1f),
-                                            shape = RoundedCornerShape(14.dp),
-                                            color = if (uiPalette == index)
-                                                MaterialTheme.colorScheme.primaryContainer
-                                            else MaterialTheme.colorScheme.surfaceVariant,
-                                            border = BorderStroke(
-                                                if (uiPalette == index) 2.dp else 1.dp,
-                                                if (uiPalette == index) MaterialTheme.colorScheme.primary
-                                                else MaterialTheme.colorScheme.outlineVariant
-                                            )
-                                        ) {
-                                            Column(Modifier.padding(9.dp),
-                                                horizontalAlignment = Alignment.CenterHorizontally) {
-                                                Box(Modifier.fillMaxWidth().height(48.dp)
-                                                    .background(
-                                                        Brush.horizontalGradient(listOf(option.second, option.third)),
-                                                        RoundedCornerShape(8.dp)
-                                                    ))
-                                                Spacer(Modifier.height(8.dp))
-                                                Text(option.first, fontSize = 11.sp,
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                    fontWeight = if (uiPalette == index) FontWeight.Bold
-                                                        else FontWeight.Normal)
-                                            }
-                                        }
-                                    }
-                                }
-                                Text("Kolorystyka zmienia się od razu i zostaje zapamiętana.",
-                                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                 Text("Palety kolekcjonerskie", fontSize = 13.sp,
+                                     fontWeight = FontWeight.SemiBold)
+                                 Text("Poziom " + rewardLevel.level + " · czytaj, aby odblokować nowe kolory.",
+                                     fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                 val paletteColumns = if (wide) 4 else 2
+                                 ReadingRewards.themes.chunked(paletteColumns).forEach { rowThemes ->
+                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                         rowThemes.forEach { option ->
+                                             val unlocked = ReadingRewards.isThemeUnlocked(
+                                                 option.id, rewardLevel.level)
+                                             Surface(
+                                                 onClick = { if (unlocked) onUiPalette(option.id) },
+                                                 enabled = unlocked,
+                                                 modifier = Modifier.weight(1f),
+                                                 shape = RoundedCornerShape(14.dp),
+                                                 color = if (uiPalette == option.id)
+                                                     MaterialTheme.colorScheme.primaryContainer
+                                                 else MaterialTheme.colorScheme.surfaceVariant,
+                                                 border = BorderStroke(
+                                                     if (uiPalette == option.id) 2.dp else 1.dp,
+                                                     if (uiPalette == option.id) MaterialTheme.colorScheme.primary
+                                                     else MaterialTheme.colorScheme.outlineVariant
+                                                 )
+                                             ) {
+                                                 Column(Modifier.padding(9.dp)) {
+                                                     Box(Modifier.fillMaxWidth().height(48.dp)
+                                                         .background(Brush.horizontalGradient(listOf(
+                                                             Color(option.swatchStart.toInt()),
+                                                             Color(option.swatchEnd.toInt())
+                                                         )), RoundedCornerShape(8.dp)),
+                                                         contentAlignment = Alignment.Center) {
+                                                         if (!unlocked) Icon(Icons.Rounded.Lock,
+                                                             "Zablokowany motyw", Modifier.size(19.dp),
+                                                             tint = Color.White)
+                                                     }
+                                                     Spacer(Modifier.height(8.dp))
+                                                     Text(option.name, fontSize = 11.sp,
+                                                         color = MaterialTheme.colorScheme.onSurface,
+                                                         fontWeight = if (uiPalette == option.id) FontWeight.Bold
+                                                             else FontWeight.Normal)
+                                                     Text(if (unlocked) {
+                                                         if (uiPalette == option.id) "Aktywny" else "Dostępny"
+                                                     } else "Poziom " + option.requiredLevel,
+                                                         fontSize = 10.sp,
+                                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                 }
+                                             }
+                                         }
+                                         repeat(paletteColumns - rowThemes.size) {
+                                             Spacer(Modifier.weight(1f))
+                                         }
+                                     }
+                                 }
+                                 Text("Pierwsze trzy motywy pozostają dostępne od początku. Nowe kolory " +
+                                     "są nagrodą za czytanie, nie za samo otwarcie książki.",
+                                     fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             StudioPanel("Papier i atrament",
                                 "Sześć motywów o dobranym kontraście. Motyw czytnika jest niezależny od motywu aplikacji.") {
@@ -651,7 +670,7 @@ fun SettingsStudio(
                             }
                         }
                     }
-                    Text("Librarium 0.33 · Reading Experience", fontSize = 11.sp,
+                    Text("Librarium 0.35 · Reading Companions", fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
