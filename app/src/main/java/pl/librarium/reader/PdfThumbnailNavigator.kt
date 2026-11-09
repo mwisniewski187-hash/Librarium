@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -45,6 +46,9 @@ fun PdfThumbnailNavigator(
                 Spacer(Modifier.height(12.dp))
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 105.dp),
+                    state = rememberLazyGridState(
+                        initialFirstVisibleItemIndex = selected.coerceIn(0, (count - 1).coerceAtLeast(0))
+                    ),
                     modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
