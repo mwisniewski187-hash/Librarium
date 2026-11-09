@@ -172,6 +172,15 @@ class ShadowCatalogClient {
             parts[0] + "/" + parts[1] + "/file", session))
     }
 
+    fun parseAnnaFastResponse(response: JSONObject): String {
+        val err = response.optString("error")
+        if (err.isNotBlank()) throw IOException("Anna’s Archive: " + err.take(150))
+        val link = response.optString("download_url")
+        if (link.isBlank()) throw IOException("API nie zwróciło linku pobrania")
+        SafeSourceUrl.https(link)
+        return link
+    }
+
     /** Official member fast-download API: requires key and an exact 32-character MD5. */
     suspend fun resolveAnnaFastDownload(
         domain: String, md5: String, memberKey: String
@@ -183,12 +192,6 @@ class ShadowCatalogClient {
             throw IOException("Podaj prawidłowy klucz członkowski")
         val url = "https://" + host + "/dyn/api/fast_download.json?md5=" +
             md5.lowercase() + "&key=" + URLEncoder.encode(memberKey, "UTF-8")
-        val obj = get(url)
-        val err = obj.optString("error")
-        if (err.isNotBlank()) throw IOException("Anna’s Archive: " + err.take(150))
-        val link = obj.optString("download_url")
-        if (link.isBlank()) throw IOException("API nie zwróciło linku pobrania")
-        SafeSourceUrl.https(link)
-        link
+        parseAnnaFastResponse(get(url))
     }
 }
