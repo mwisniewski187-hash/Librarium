@@ -220,7 +220,8 @@ private fun LibrariumApp(db: LibraryDb, darkMode: Boolean, onDarkMode: (Boolean)
                         dailyGoalMinutes = context.getSharedPreferences("reading_goals", android.content.Context.MODE_PRIVATE).getInt("daily_minutes", 30),
                         onOpen = { reading = it },
                         onImport = { picker.launch(arrayOf("application/epub+zip", "application/pdf", "application/octet-stream")) },
-                        remove = { db.deleteBook(it); refresh() }
+                        remove = { db.deleteBook(it); refresh() },
+                        onMetadataUpdated = { refresh() }
                     )
                     Tab.DISCOVER -> DiscoverScreen(remote, zDomain, ::beginDownload)
                     Tab.DOWNLOADS -> DownloadsScreen(downloadJobs, onLibrary = { tab = Tab.LIBRARY },
@@ -372,7 +373,8 @@ private fun ContinueReadingCard(book: LocalBook, onClick: () -> Unit, wide: Bool
 private fun LibraryScreen(
     books: List<LocalBook>, db: LibraryDb,
     todaySeconds: Long, dailyGoalMinutes: Int,
-    onOpen: (LocalBook) -> Unit, onImport: () -> Unit, remove: (LocalBook) -> Unit
+    onOpen: (LocalBook) -> Unit, onImport: () -> Unit, remove: (LocalBook) -> Unit,
+    onMetadataUpdated: () -> Unit
 ) {
     val wide = LocalConfiguration.current.screenWidthDp >= 840
     var filter by remember { mutableStateOf("") }
@@ -389,6 +391,7 @@ private fun LibraryScreen(
     var sortMenu by remember { mutableStateOf(false) }
     var gridMode by remember { mutableStateOf(libraryPrefs.getBoolean("grid", true)) }
     var menuFor by remember { mutableStateOf<LocalBook?>(null) }
+    var editingBook by remember { mutableStateOf<LocalBook?>(null) }
     var confirmDelete by remember { mutableStateOf<LocalBook?>(null) }
     var showCollections by remember { mutableStateOf(false) }
     var showJournal by remember { mutableStateOf(false) }
@@ -656,8 +659,50 @@ private fun LibraryScreen(
         onOpen = { menuFor = null; onOpen(chosen) },
         onRemove = { menuFor = null; confirmDelete = chosen },
         onExport = { shareNotes(chosen.id) },
-        onDismiss = { menuFor = null }
+        onDismiss = { menuFor = null },
+        onEditMetadata = { menuFor = null; editingBook = chosen }
     )
+    val currentEdit = editingBook
+    if (currentEdit != null) {
+        var newTitle by remember(currentEdit.id) { mutableStateOf(currentEdit.title) }
+        var newAuthor by remember(currentEdit.id) { mutableStateOf(currentEdit.author) }
+        var saveError by remember(currentEdit.id) { mutableStateOf(false) }
+        val valid = newTitle.trim().isNotEmpty() &&
+            newTitle.trim().length <= 200 && newAuthor.trim().length <= 200
+        AlertDialog(
+            onDismissRequest = { editingBook = null },
+            title = { Text("Edytuj informacje o książce", fontFamily = FontFamily.Serif) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Zmiany dotyczą tylko biblioteki Librarium. Oryginalny plik EPUB/PDF pozostaje bez zmian.",
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(
+                        value = newTitle, onValueChange = { newTitle = it.take(240); saveError = false },
+                        label = { Text("Tytuł") }, singleLine = true, isError = !valid && newTitle.isBlank(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = newAuthor, onValueChange = { newAuthor = it.take(240); saveError = false },
+                        label = { Text("Autor") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (saveError) Text("Nie udało się zapisać danych.",
+                        color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = valid, onClick = {
+                    if (db.updateBookMetadata(currentEdit.id, newTitle, newAuthor)) {
+                        editingBook = null
+                        onMetadataUpdated()
+                    } else saveError = true
+                }) { Text("Zapisz") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingBook = null }) { Text("Anuluj") }
+            }
+        )
+    }
     if (showCollections) CollectionManagementDialog(
         collections = collections,
         onCreate = { name ->
