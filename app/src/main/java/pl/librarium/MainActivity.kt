@@ -397,7 +397,7 @@ private fun LibraryScreen(
     }
     var sort by remember { mutableStateOf(
         libraryPrefs.getString("sort", "Ostatnio dodane").orEmpty()
-            .takeIf { it in listOf("Ostatnio dodane", "Ostatnio czytane", "Tytuł A–Z", "Autor A–Z") }
+            .takeIf { it in listOf("Ostatnio dodane", "Ostatnio czytane", "Tytuł A–Z", "Autor A–Z", "Seria i tom") }
             ?: "Ostatnio dodane"
     ) }
     var sortMenu by remember { mutableStateOf(false) }
@@ -410,10 +410,12 @@ private fun LibraryScreen(
     var collectionFilter by remember { mutableStateOf<Long?>(null) }
     var collections by remember { mutableStateOf(db.collections()) }
     var memberships by remember { mutableStateOf(db.collectionMemberships()) }
+    var tagsByBook by remember { mutableStateOf(db.bookTags()) }
     var readingStatuses by remember { mutableStateOf(db.readingStatuses()) }
     fun reloadOrganizer() {
         collections = db.collections()
         memberships = db.collectionMemberships()
+        tagsByBook = db.bookTags()
         readingStatuses = db.readingStatuses()
     }
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -426,12 +428,12 @@ private fun LibraryScreen(
     val recent = books.filter { it.lastReadAt > 0L }.maxByOrNull { it.lastReadAt } ?: books.firstOrNull()
     val minutes = (todaySeconds / 60L).toInt()
     val goal = dailyGoalMinutes.coerceAtLeast(1)
-    val filtered = remember(books, filter, sort, category, favoriteIds, collectionFilter, memberships, readingStatuses) {
+    val filtered = remember(books, filter, sort, category, favoriteIds, collectionFilter, memberships, readingStatuses, tagsByBook) {
         val underlying = when (category) {
             "Ulubione", "Do przeczytania", "Czytam", "Przeczytane" -> "Wszystkie"
             else -> category
         }
-        LibraryShelf.arrange(books, filter, underlying, sort,
+        LibraryShelf.arrange(books, "", underlying, sort,
             title = { it.title }, author = { it.author }, format = { it.format },
             lastReadAt = { it.lastReadAt }, addedAt = { it.addedAt })
             .filter { book ->
@@ -444,7 +446,18 @@ private fun LibraryScreen(
                     "Przeczytane" -> readingStatuses[book.id] == ReadingStatus.FINISHED
                     else -> true
                 }
-                hasCollection && hasStatus
+                val text = filter.trim()
+                val searchable = listOf(book.title, book.author, book.series) +
+                    tagsByBook[book.id].orEmpty()
+                val hasText = text.isEmpty() || searchable.any {
+                    it.contains(text, ignoreCase = true)
+                }
+                hasCollection && hasStatus && hasText
+            }.let { list ->
+                if (sort == "Seria i tom") list.sortedWith(
+                    compareBy<LocalBook> { it.series.ifBlank { "zzzzzz" }.lowercase() }
+                        .thenBy { it.seriesIndex }.thenBy { it.title.lowercase() }
+                ) else list
             }
     }
     fun shareNotes(bookId: String? = null) {
@@ -508,7 +521,7 @@ private fun LibraryScreen(
                     OutlinedTextField(
                         value = filter, onValueChange = { filter = it },
                         modifier = Modifier.fillMaxWidth(),
-                        placeholder = { Text("Szukaj po tytule lub autorze") },
+                        placeholder = { Text("Szukaj po tytule, autorze, serii lub tagu") },
                         leadingIcon = { Icon(Icons.Rounded.Search, null) },
                         trailingIcon = if (filter.isNotEmpty()) {{
                             IconButton(onClick = { filter = "" }) { Icon(Icons.Rounded.Close, "Wyczyść") }
@@ -663,6 +676,7 @@ private fun LibraryScreen(
         collections = collections,
         membership = memberships.filter { it.bookId == chosen.id }.map { it.collectionId }.toSet(),
         notes = remember(chosen.id) { db.readerNotes(chosen.id) },
+        tags = tagsByBook[chosen.id].orEmpty(),
         readingSeconds = remember(chosen.id) { db.bookReadingSeconds(chosen.id) },
         onStatusChange = { db.setReadingStatus(chosen.id, it); reloadOrganizer() },
         onMembership = { collectionId, include ->
@@ -678,9 +692,20 @@ private fun LibraryScreen(
     if (currentEdit != null) {
         var newTitle by remember(currentEdit.id) { mutableStateOf(currentEdit.title) }
         var newAuthor by remember(currentEdit.id) { mutableStateOf(currentEdit.author) }
+        var newSeries by remember(currentEdit.id) { mutableStateOf(currentEdit.series) }
+        var newSeriesIndex by remember(currentEdit.id) {
+            mutableStateOf(if (currentEdit.seriesIndex <= 0) "" else currentEdit.seriesIndex.toString().removeSuffix(".0"))
+        }
+        var newTags by remember(currentEdit.id) {
+            mutableStateOf(tagsByBook[currentEdit.id].orEmpty().joinToString(", "))
+        }
         var saveError by remember(currentEdit.id) { mutableStateOf(false) }
         val valid = newTitle.trim().isNotEmpty() &&
-            newTitle.trim().length <= 200 && newAuthor.trim().length <= 200
+            newTitle.trim().length <= 200 && newAuthor.trim().length <= 200 &&
+            newSeries.trim().length <= 200 && newTags.length <= 1000 &&
+            (newSeriesIndex.isBlank() || newSeriesIndex.toDoubleOrNull()?.let {
+                it.isFinite() && it >= 0.0 && it <= 99999.0
+            } == true)
         AlertDialog(
             onDismissRequest = { editingBook = null },
             title = { Text("Edytuj informacje o książce", fontFamily = FontFamily.Serif) },
@@ -698,14 +723,35 @@ private fun LibraryScreen(
                         label = { Text("Autor") }, singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    OutlinedTextField(
+                        value = newSeries, onValueChange = { newSeries = it.take(220) },
+                        label = { Text("Seria (opcjonalnie)") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = newSeriesIndex, onValueChange = { newSeriesIndex = it.take(12) },
+                        label = { Text("Numer tomu (opcjonalnie)") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = newTags, onValueChange = { newTags = it.take(1000) },
+                        label = { Text("Tagi oddzielone przecinkami") },
+                        modifier = Modifier.fillMaxWidth(), maxLines = 3
+                    )
                     if (saveError) Text("Nie udało się zapisać danych.",
                         color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                 }
             },
             confirmButton = {
                 TextButton(enabled = valid, onClick = {
-                    if (db.updateBookMetadata(currentEdit.id, newTitle, newAuthor)) {
+                    val extras = db.updateBookExtras(
+                        currentEdit.id, newSeries,
+                        newSeriesIndex.toDoubleOrNull() ?: 0.0,
+                        newTags.split(",")
+                    )
+                    if (extras && db.updateBookMetadata(currentEdit.id, newTitle, newAuthor)) {
                         editingBook = null
+                        reloadOrganizer()
                         onMetadataUpdated()
                     } else saveError = true
                 }) { Text("Zapisz") }
