@@ -75,12 +75,22 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val db = LibraryDb(this)
         setContent {
-            val dark = remember { mutableStateOf(getSharedPreferences("settings", MODE_PRIVATE).getBoolean("darkUi", false)) }
-            LibrariumTheme(dark.value) {
-                LibrariumApp(db, dark.value) {
-                    dark.value = it
-                    getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean("darkUi", it).apply()
-                }
+            val settings = remember { getSharedPreferences("settings", MODE_PRIVATE) }
+            val dark = remember { mutableStateOf(settings.getBoolean("darkUi", false)) }
+            var uiPalette by remember { mutableIntStateOf(settings.getInt("uiPalette", 0).coerceIn(0, 2)) }
+            LibrariumTheme(dark.value, uiPalette) {
+                LibrariumApp(
+                    db = db, darkMode = dark.value,
+                    onDarkMode = {
+                        dark.value = it
+                        settings.edit().putBoolean("darkUi", it).apply()
+                    },
+                    uiPalette = uiPalette,
+                    onUiPalette = {
+                        uiPalette = it.coerceIn(0, 2)
+                        settings.edit().putInt("uiPalette", uiPalette).apply()
+                    }
+                )
             }
         }
     }
@@ -89,7 +99,10 @@ class MainActivity : ComponentActivity() {
 private enum class Tab { LIBRARY, DISCOVER, DOWNLOADS, SETTINGS }
 
 @Composable
-private fun LibrariumApp(db: LibraryDb, darkMode: Boolean, onDarkMode: (Boolean) -> Unit) {
+private fun LibrariumApp(
+    db: LibraryDb, darkMode: Boolean, onDarkMode: (Boolean) -> Unit,
+    uiPalette: Int, onUiPalette: (Int) -> Unit
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     val importer = remember { BookImporter(context, db) }
@@ -281,6 +294,7 @@ private fun LibrariumApp(db: LibraryDb, darkMode: Boolean, onDarkMode: (Boolean)
                             preferences.edit().putString("annaDomain", it).apply()
                         },
                         darkMode = darkMode, onDarkMode = onDarkMode,
+                        uiPalette = uiPalette, onUiPalette = onUiPalette,
                         readingSeconds = db.readingTimeSeconds(),
                         dailySeconds = db.dailyReadingSeconds(),
                         dictionaryEntries = dictionaryCount,
