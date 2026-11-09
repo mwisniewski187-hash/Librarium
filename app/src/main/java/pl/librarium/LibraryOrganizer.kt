@@ -106,7 +106,8 @@ internal fun BookOrganizerDialog(
     onStatusChange: (ReadingStatus) -> Unit,
     onMembership: (Long, Boolean) -> Unit,
     onOpen: () -> Unit, onRemove: () -> Unit,
-    onExport: () -> Unit, onDismiss: () -> Unit
+    onExport: () -> Unit, onDismiss: () -> Unit,
+    onEditMetadata: () -> Unit = {}
 ) {
     AlertDialog(onDismissRequest = onDismiss,
         title = {
@@ -152,6 +153,11 @@ internal fun BookOrganizerDialog(
                     fontSize = 12.sp)
                 Text(if (book.format == "pdf") "Strona ${book.pdfPage + 1}"
                     else "Rozdział ${book.chapter + 1}", fontSize = 12.sp)
+                OutlinedButton(onClick = onEditMetadata) {
+                    Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Popraw tytuł i autora", fontSize = 12.sp)
+                }
                 Text("Notatki: ${notes.size}", fontSize = 12.sp)
                 notes.take(3).forEach { note ->
                     Surface(color = MaterialTheme.colorScheme.surfaceVariant,
