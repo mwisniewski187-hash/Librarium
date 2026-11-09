@@ -535,10 +535,10 @@ private fun LibraryScreen(
     fun shareNotes(bookId: String? = null) {
         val list = if (bookId == null) db.allReaderNotes() else db.readerNotes(bookId)
         if (list.isEmpty()) return
-        val body = ReadingNoteExport.format(list, books)
+        val body = ReadingNoteExport.markdown(list, books)
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "Librarium — notatki")
+            putExtra(Intent.EXTRA_SUBJECT, "Librarium — notatki (Markdown)")
             putExtra(Intent.EXTRA_TEXT, body)
         }
         context.startActivity(Intent.createChooser(intent, "Eksportuj notatki"))
