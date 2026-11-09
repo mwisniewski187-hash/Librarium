@@ -119,6 +119,9 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
             createBookTags(db)
         }
         if (oldVersion < 7) {
+            db.execSQL("""CREATE TABLE IF NOT EXISTS reader_notes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, book_id TEXT NOT NULL, chapter INTEGER NOT NULL,
+                fraction REAL NOT NULL, quote TEXT NOT NULL, comment TEXT NOT NULL, created_at INTEGER NOT NULL)""")
             db.execSQL("ALTER TABLE reader_notes ADD COLUMN highlight_color TEXT NOT NULL DEFAULT 'yellow'")
         }
         if (oldVersion < 8) createDictionary(db)
