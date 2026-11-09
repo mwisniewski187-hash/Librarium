@@ -106,6 +106,7 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
     var restoreScroll by remember(book.id) { mutableIntStateOf(book.scrollY) }
     var pdfPage by remember(book.id) { mutableIntStateOf(book.pdfPage) }
     var showPdfJump by remember(book.id) { mutableStateOf(false) }
+    var showPdfThumbnails by remember(book.id) { mutableStateOf(false) }
     var showPdfCrop by remember(book.id) { mutableStateOf(false) }
     var showPdfOcr by remember(book.id) { mutableStateOf(false) }
     var pdfOcrText by remember(book.id) { mutableStateOf("") }
@@ -381,6 +382,9 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                 }
                 IconButton(onClick = { showPdfJump = true }) {
                     Icon(Icons.Rounded.FindInPage, "Przejdź do strony PDF", tint = foreground)
+                }
+                IconButton(onClick = { showPdfThumbnails = true }) {
+                    Icon(Icons.Rounded.GridView, "Miniatury stron PDF", tint = foreground)
                 }
                 if (availableWidthDp >= 840) IconButton(onClick = {
                     pdfSpread = !pdfSpread
@@ -752,6 +756,18 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
         }
     }
 
+    if (showPdfThumbnails && book.format == "pdf") {
+        PdfThumbnailNavigator(
+            file = File(book.filePath),
+            count = pdfCount, selected = displayedPdfPage,
+            onSelect = { destination ->
+                pdfPage = PdfSpread.start(destination, pdfCount, pdfColumns == 2)
+                db.updatePdfPage(book.id, pdfPage)
+                showPdfThumbnails = false
+            },
+            onDismiss = { showPdfThumbnails = false }
+        )
+    }
     if (showPdfCrop && book.format == "pdf") AlertDialog(
         onDismissRequest = { showPdfCrop = false },
         title = { Text("Przycinanie marginesów PDF") },
