@@ -93,6 +93,7 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
     var jumpToEnd by remember(book.id) { mutableStateOf(false) }
     var mode by remember(book.id) { mutableIntStateOf(storedInt("mode", 0).coerceIn(0, 6)) }
     var turnAnimation by remember(book.id) { mutableIntStateOf(storedInt("turnAnimation", 1).coerceIn(0, 2)) } // 0 none, 1 slide, 2 leaf
+    var turnDuration by remember(book.id) { mutableFloatStateOf(storedInt("turnDuration", 350).toFloat().coerceIn(120f, 850f)) }
     var tapZonePercent by remember(book.id) { mutableIntStateOf(storedInt("tapZone", 13).coerceIn(0, 30)) }
     var reducedMotion by remember(book.id) { mutableStateOf(prefs.getBoolean("reduceMotion", false)) }
     var brightnessPercent by remember(book.id) { mutableFloatStateOf(storedInt("brightness", -1).toFloat()) }
@@ -259,12 +260,12 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                 prefs.edit().putInt("page_${book.id}", target).apply()
                 val effectiveAnimation = if (reducedMotion) 0 else turnAnimation
                 webView?.evaluateJavascript(
-                    if (effectiveAnimation == 0) "window.scrollTo($target * window.innerWidth, 0);"
-                    else if (effectiveAnimation == 1) "window.scrollTo({left:$target * window.innerWidth,top:0,behavior:'smooth'});"
-                    else "(function(){document.body.classList.remove('librarium-leaf');void document.body.offsetWidth;document.body.classList.add('librarium-leaf');window.scrollTo({left:$target * window.innerWidth,top:0,behavior:'smooth'});setTimeout(function(){document.body.classList.remove('librarium-leaf')},400)})()",
+                    PageTurnScript.build(target, effectiveAnimation, turnDuration.roundToInt(), direction),
                     null
                 )
-                webView?.postDelayed({ captureAnchor() }, if (effectiveAnimation == 0) 110L else 480L)
+                webView?.postDelayed({
+                    if (pageIndex == target) captureAnchor()
+                }, if (effectiveAnimation == 0) 110L else turnDuration.toLong() + 120L)
             } else if (direction > 0 && chapter < epub.chapters.lastIndex) {
                 changeChapter(chapter + 1)
             } else if (direction < 0 && chapter > 0) {
@@ -1059,6 +1060,15 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                             onClick = { turnAnimation = index; storeInt("turnAnimation", index) },
                             label = { Text(label, fontSize = 10.sp) })
                     }
+                }
+                if (!reducedMotion && turnAnimation != 0) {
+                    Text("Czas przewracania: " + turnDuration.roundToInt() + " ms",
+                        fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Slider(value = turnDuration,
+                        onValueChange = {
+                            turnDuration = it
+                            storeInt("turnDuration", it.roundToInt())
+                        }, valueRange = 120f..850f)
                 }
             }
         },
