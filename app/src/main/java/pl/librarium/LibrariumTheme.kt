@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.sp
 /** UI palette shared by the app shell and the reader's outer chrome. */
 internal val LocalUiPalette = compositionLocalOf { 0 }
 
-/** 0 = Ocean blue, 1 = Amethyst, 2 = Warm stone. Reader page colors stay independent. */
+/** 0–2 = existing themes; 3–7 = unlockable rewards. Reader page colors stay independent. */
 @Composable
 fun LibrariumTheme(
     dark: Boolean, palette: Int = 0, content: @Composable () -> Unit
@@ -47,7 +47,7 @@ fun LibrariumTheme(
         surfaceVariant = Color(0xFFEAF0F7), onSurfaceVariant = Color(0xFF65738B),
         outline = Color(0xFF8492A5), outlineVariant = Color(0xFFDCE3EE)
     )
-    val scheme = when (palette.coerceIn(0, 2)) {
+    val scheme = when (palette.coerceIn(0, 7)) {
         1 -> if (dark) baseScheme.copy(
             primary = Color(0xFFE1BFE5), onPrimary = Color(0xFF3A2844),
             primaryContainer = Color(0xFF593B61), onPrimaryContainer = Color(0xFFF9E4FA),
@@ -74,9 +74,64 @@ fun LibrariumTheme(
             background = Color(0xFFF7F5F0),
             surfaceVariant = Color(0xFFF0EAE0)
         )
+        3 -> if (dark) baseScheme.copy(
+            primary = Color(0xFF9CD9C9), onPrimary = Color(0xFF113C36),
+            primaryContainer = Color(0xFF244F48), onPrimaryContainer = Color(0xFFD8FFF0),
+            secondary = Color(0xFFB4D4CA), background = Color(0xFF10241F),
+            surface = Color(0xFF1D332D), surfaceVariant = Color(0xFF2C4840)
+        ) else baseScheme.copy(
+            primary = Color(0xFF286B62), onPrimary = Color.White,
+            primaryContainer = Color(0xFFD8EFE4), onPrimaryContainer = Color(0xFF17493F),
+            secondary = Color(0xFF527C6F), background = Color(0xFFF0F7F3),
+            surfaceVariant = Color(0xFFE2F1EA)
+        )
+        4 -> if (dark) baseScheme.copy(
+            primary = Color(0xFFF3B4A7), onPrimary = Color(0xFF502922),
+            primaryContainer = Color(0xFF633A37), onPrimaryContainer = Color(0xFFFFE7DC),
+            secondary = Color(0xFFDFB8A8), background = Color(0xFF281B20),
+            surface = Color(0xFF38282E), surfaceVariant = Color(0xFF51373E)
+        ) else baseScheme.copy(
+            primary = Color(0xFFAA5E56), onPrimary = Color.White,
+            primaryContainer = Color(0xFFFCE3D8), onPrimaryContainer = Color(0xFF683A35),
+            secondary = Color(0xFFAE775D), background = Color(0xFFFCF6F2),
+            surfaceVariant = Color(0xFFF7EAE3)
+        )
+        5 -> if (dark) baseScheme.copy(
+            primary = Color(0xFFC0C7FA), onPrimary = Color(0xFF263153),
+            primaryContainer = Color(0xFF37476E), onPrimaryContainer = Color(0xFFE8E9FF),
+            secondary = Color(0xFFB6B1D7), background = Color(0xFF161A2D),
+            surface = Color(0xFF242B47), surfaceVariant = Color(0xFF353D60)
+        ) else baseScheme.copy(
+            primary = Color(0xFF395687), onPrimary = Color.White,
+            primaryContainer = Color(0xFFE3E7FA), onPrimaryContainer = Color(0xFF283D68),
+            secondary = Color(0xFF6F6FAD), background = Color(0xFFF2F4FA),
+            surfaceVariant = Color(0xFFE9EBF8)
+        )
+        6 -> if (dark) baseScheme.copy(
+            primary = Color(0xFFEBCD84), onPrimary = Color(0xFF493413),
+            primaryContainer = Color(0xFF62502B), onPrimaryContainer = Color(0xFFFFEDC3),
+            secondary = Color(0xFFD8C29F), background = Color(0xFF262119),
+            surface = Color(0xFF362E22), surfaceVariant = Color(0xFF4A3F2C)
+        ) else baseScheme.copy(
+            primary = Color(0xFF98702D), onPrimary = Color.White,
+            primaryContainer = Color(0xFFF7E9C9), onPrimaryContainer = Color(0xFF62491F),
+            secondary = Color(0xFF9B7F52), background = Color(0xFFFBF7EB),
+            surfaceVariant = Color(0xFFF3EBD8)
+        )
+        7 -> if (dark) baseScheme.copy(
+            primary = Color(0xFFB4E6CD), onPrimary = Color(0xFF193B2B),
+            primaryContainer = Color(0xFF305541), onPrimaryContainer = Color(0xFFE2FFE9),
+            secondary = Color(0xFFB1D3C0), background = Color(0xFF14261F),
+            surface = Color(0xFF20392F), surfaceVariant = Color(0xFF315144)
+        ) else baseScheme.copy(
+            primary = Color(0xFF477563), onPrimary = Color.White,
+            primaryContainer = Color(0xFFDDF1E4), onPrimaryContainer = Color(0xFF285442),
+            secondary = Color(0xFF608A73), background = Color(0xFFF1F8F2),
+            surfaceVariant = Color(0xFFE5F2E8)
+        )
         else -> baseScheme
     }
-    CompositionLocalProvider(LocalUiPalette provides palette.coerceIn(0, 2)) {
+    CompositionLocalProvider(LocalUiPalette provides palette.coerceIn(0, 7)) {
     MaterialTheme(
         colorScheme = scheme,
         shapes = Shapes(
