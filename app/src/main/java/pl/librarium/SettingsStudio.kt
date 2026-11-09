@@ -103,8 +103,11 @@ fun SettingsStudio(
     darkMode: Boolean, onDarkMode: (Boolean) -> Unit,
     readingSeconds: Long, dailySeconds: List<Long>, onImport: () -> Unit,
     onBackupExport: () -> Unit = {}, onBackupImport: () -> Unit = {}, backupBusy: Boolean = false,
-    onWebDavUpload: (String, String, String) -> Unit = { _, _, _ -> },
-    onWebDavRestore: (String, String, String) -> Unit = { _, _, _ -> }
+    onWebDavUpload: (String, String, String, String) -> Unit = { _, _, _, _ -> },
+    onWebDavRestore: (String, String, String, String) -> Unit = { _, _, _, _ -> },
+    autoSyncEnabled: Boolean = false,
+    onAutoSyncEnable: (String, String, String, String) -> Unit = { _, _, _, _ -> },
+    onAutoSyncDisable: () -> Unit = {}
 ) {
     val ctx = LocalContext.current
     val prefs = remember(ctx) { ctx.getSharedPreferences("reader_settings", Context.MODE_PRIVATE) }
@@ -139,6 +142,7 @@ fun SettingsStudio(
     var davUrl by remember { mutableStateOf("") }
     var davUser by remember { mutableStateOf("") }
     var davPassword by remember { mutableStateOf("") }
+    var davArchivePassword by remember { mutableStateOf("") }
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
@@ -440,10 +444,10 @@ fun SettingsStudio(
                                 }
                             }
                             StudioPanel("WebDAV — kopia na własnym serwerze",
-                                "Ręczne przesyłanie i przywracanie biblioteki. Nie jest to jeszcze automatyczna synchronizacja w czasie rzeczywistym.") {
+                                "Ręczne kopie i opcjonalny automatyczny zaszyfrowany backup raz na dobę.") {
                                 OutlinedTextField(
                                     value = davUrl, onValueChange = { davUrl = it.take(1600) },
-                                    label = { Text("Adres HTTPS pliku .zip na serwerze WebDAV") },
+                                    label = { Text("Adres HTTPS pliku .zip lub .lbr na WebDAV") },
                                     singleLine = true, modifier = Modifier.fillMaxWidth()
                                 )
                                 OutlinedTextField(
@@ -457,24 +461,52 @@ fun SettingsStudio(
                                     label = { Text("Hasło WebDAV") },
                                     singleLine = true, modifier = Modifier.fillMaxWidth()
                                 )
-                                Text("Dane logowania nie są zapisywane. Plik ZIP nie jest szyfrowany " +
-                                    "po stronie klienta; wybieraj wyłącznie zaufany serwer HTTPS.",
+                                OutlinedTextField(
+                                    value = davArchivePassword,
+                                    onValueChange = { davArchivePassword = it },
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    label = { Text("Hasło szyfrowania .lbr (min. 12 znaków)") },
+                                    singleLine = true, modifier = Modifier.fillMaxWidth()
+                                )
+                                Text("Adres .lbr tworzy szyfrowaną kopię AES-256-GCM. Hasło pozwala " +
+                                    "przywrócić ją również na innym urządzeniu. Dla .zip pozostaw hasło puste.",
                                     fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(onClick = {
-                                        onWebDavUpload(davUrl.trim(), davUser, davPassword)
+                                        onWebDavUpload(davUrl.trim(), davUser, davPassword, davArchivePassword)
                                     }, enabled = !backupBusy && davUrl.startsWith("https://")) {
                                         Text("Wyślij kopię", fontSize = 12.sp)
                                     }
                                     OutlinedButton(onClick = {
-                                        onWebDavRestore(davUrl.trim(), davUser, davPassword)
+                                        onWebDavRestore(davUrl.trim(), davUser, davPassword, davArchivePassword)
                                     }, enabled = !backupBusy && davUrl.startsWith("https://")) {
                                         Text("Pobierz i scal", fontSize = 12.sp)
                                     }
                                 }
+                                HorizontalDivider()
+                                Text("Automatyczna zaszyfrowana kopia co 24 godziny",
+                                    fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                Text("Opcjonalnie: Wi-Fi/dostęp do sieci i naładowana bateria. " +
+                                    "To backup wysyłany w jedną stronę, nie automatyczne scalanie konfliktów. " +
+                                    "Dla każdego urządzenia wybierz inny plik .lbr.",
+                                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (autoSyncEnabled) {
+                                    OutlinedButton(onClick = onAutoSyncDisable) {
+                                        Text("Wyłącz automatyczne kopie")
+                                    }
+                                } else {
+                                    Button(
+                                        onClick = { onAutoSyncEnable(davUrl.trim(), davUser,
+                                            davPassword, davArchivePassword) },
+                                        enabled = davUrl.startsWith("https://") &&
+                                            davUrl.endsWith(".lbr", true) &&
+                                            davArchivePassword.length >= 12
+                                    ) { Text("Włącz automatyczne szyfrowane kopie") }
+                                }
                             }
                             StudioPanel("Prywatność i bezpieczeństwo") {
-                                Text("Librarium nie wysyła kopii do internetu. Plik archiwum może zawierać prywatne notatki i pełną treść książek — przechowuj go w zaufanym miejscu.",
+                                Text("Librarium wysyła dane tylko po Twoim wyborze WebDAV lub włączeniu backupu. " +
+                                    "Zwykły ZIP nie jest szyfrowany; plik .lbr jest zabezpieczony AES-GCM.",
                                     fontSize = 12.sp)
                                 Text("Przywracanie jest obecnie bezpiecznym scalaniem, bez kasowania danych. W razie błędu walidacji archiwum biblioteka pozostaje bez zmian.",
                                     fontSize = 12.sp)
