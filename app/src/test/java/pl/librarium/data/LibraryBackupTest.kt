@@ -41,6 +41,7 @@ class LibraryBackupTest {
             author = "Autor", filePath = file.absolutePath, format = "pdf", checksum = sha
         )
         db.insert(book)
+        db.updateBookExtras(book.id, "Historia Polski", 2.0, listOf("Historia", "Ulubione"))
         db.addBookmark(book.id, 0, 35, "Moja zakładka", .34f)
         db.addReaderNote(book.id, 0, .34f, "Cytat do zachowania", "Ważna uwaga")
         db.logReadingSession(book.id, 30)
@@ -77,6 +78,9 @@ class LibraryBackupTest {
             assertEquals(1, restored.allBooks().size)
             val after = restored.allBooks().single()
             assertEquals(book.title, after.title)
+            assertEquals("Historia Polski", after.series)
+            assertEquals(2.0, after.seriesIndex, .001)
+            assertEquals(setOf("Historia", "Ulubione"), restored.bookTags()[after.id]!!.toSet())
             assertTrue(File(after.filePath).isFile)
             assertEquals(1, restored.readerNotes(after.id).size)
             assertEquals(1, restored.bookmarks(after.id).size)
