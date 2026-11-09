@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Strict native screenshot gate. Edition 33 uses reviewed, exact PNG SHA-256 fixtures.
+"""Strict native screenshot gate. Edition 35 uses reviewed, exact PNG SHA-256 fixtures.
 
 The previous PNG baselines are retained for historical comparison; we do not
 silently overwrite those references when intentionally changing the design.
@@ -22,9 +22,10 @@ LEGACY = (
 EDITION_31 = LEGACY + ("editorial_library_tablet", "editorial_library_phone")
 EDITION_32 = EDITION_31 + ("library_amethyst_tablet", "library_sand_tablet")
 EDITION_33 = EDITION_32
+EDITION_35 = EDITION_33
 PINNED = next(
     (REFERENCE / candidate for candidate in
-     ("edition33.sha256", "edition32.sha256", "edition31.sha256")
+     ("edition35.sha256", "edition33.sha256", "edition32.sha256", "edition31.sha256")
      if (REFERENCE / candidate).exists()),
     REFERENCE / "edition31.sha256"
 )
@@ -48,6 +49,7 @@ if PINNED.exists():
             errors.append("Duplicate visual baseline for " + parts[1])
         digests[parts[1]] = parts[0]
     names = tuple(name + ".png" for name in (
+        EDITION_35 if PINNED.name.startswith("edition35") else
         EDITION_33 if PINNED.name.startswith("edition33") else
         EDITION_32 if PINNED.name.startswith("edition32") else EDITION_31
     ))
@@ -107,4 +109,4 @@ for error in errors:
     print("FAIL: " + error, file=sys.stderr)
 if errors:
     sys.exit(1)
-print(f"Visual regression check PASS: {len(EDITION_33 if PINNED.name.startswith('edition33') else EDITION_32 if PINNED.name.startswith('edition32') else EDITION_31 if PINNED.exists() else LEGACY)} native Compose screenshots")
+print(f"Visual regression check PASS: {len(EDITION_35 if PINNED.name.startswith('edition35') else EDITION_33 if PINNED.name.startswith('edition33') else EDITION_32 if PINNED.name.startswith('edition32') else EDITION_31 if PINNED.exists() else LEGACY)} native Compose screenshots")
