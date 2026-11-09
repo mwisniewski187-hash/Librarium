@@ -473,6 +473,12 @@ private fun LibraryScreen(
             ?: "Ostatnio dodane"
     ) }
     var sortMenu by remember { mutableStateOf(false) }
+    var multiSelect by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf(emptySet<String>()) }
+    var bulkShelfMenu by remember { mutableStateOf(false) }
+    fun selectBook(id: String) {
+        selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
+    }
     var gridMode by remember { mutableStateOf(libraryPrefs.getBoolean("grid", true)) }
     var menuFor by remember { mutableStateOf<LocalBook?>(null) }
     var editingBook by remember { mutableStateOf<LocalBook?>(null) }
@@ -634,6 +640,67 @@ private fun LibraryScreen(
                             Text("Dziennik notatek", fontSize = 11.sp)
                         }
                     }
+                    if (multiSelect) {
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            Text(selectedIds.size.toString() + " zazn.", fontSize = 12.sp)
+                            OutlinedButton(onClick = {
+                                selectedIds = filtered.map { it.id }.toSet()
+                            }) { Text("Zaznacz widoczne", fontSize = 11.sp) }
+                            ReadingStatus.entries.forEach { status ->
+                                OutlinedButton(
+                                    enabled = selectedIds.isNotEmpty(),
+                                    onClick = {
+                                        selectedIds.forEach { db.setReadingStatus(it, status) }
+                                        reloadOrganizer()
+                                        selectedIds = emptySet()
+                                        multiSelect = false
+                                    }
+                                ) { Text(status.label, fontSize = 11.sp) }
+                            }
+                            Box {
+                                OutlinedButton(onClick = { bulkShelfMenu = true },
+                                    enabled = selectedIds.isNotEmpty() && collections.isNotEmpty()) {
+                                    Text("Dodaj do półki", fontSize = 11.sp)
+                                }
+                                DropdownMenu(
+                                    expanded = bulkShelfMenu,
+                                    onDismissRequest = { bulkShelfMenu = false }
+                                ) {
+                                    collections.forEach { shelf ->
+                                        DropdownMenuItem(
+                                            text = { Text(shelf.name) },
+                                            onClick = {
+                                                selectedIds.forEach { bookId ->
+                                                    db.setBookInCollection(bookId, shelf.id, true)
+                                                }
+                                                bulkShelfMenu = false
+                                                selectedIds = emptySet()
+                                                multiSelect = false
+                                                reloadOrganizer()
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                            OutlinedButton(onClick = {
+                                favoriteIds = favoriteIds + selectedIds
+                                shelfPrefs.edit().putStringSet("favorites", favoriteIds).apply()
+                                selectedIds = emptySet()
+                                multiSelect = false
+                            }, enabled = selectedIds.isNotEmpty()) {
+                                Text("Do ulubionych", fontSize = 11.sp)
+                            }
+                            TextButton(onClick = {
+                                multiSelect = false
+                                selectedIds = emptySet()
+                            }) { Text("Anuluj") }
+                        }
+                    }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Box {
                             TextButton(onClick = { sortMenu = true }) {
@@ -642,12 +709,20 @@ private fun LibraryScreen(
                                 Text(sort, fontSize = 11.sp)
                             }
                             DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                                listOf("Ostatnio dodane", "Ostatnio czytane", "Tytuł A–Z", "Autor A–Z").forEach { option ->
+                                listOf("Ostatnio dodane", "Ostatnio czytane", "Tytuł A–Z", "Autor A–Z", "Seria i tom").forEach { option ->
                                     DropdownMenuItem(text = { Text(option) }, onClick = { sort = option; libraryPrefs.edit().putString("sort", option).apply(); sortMenu = false })
                                 }
                             }
                         }
                         Spacer(Modifier.weight(1f))
+                        TextButton(onClick = {
+                            multiSelect = !multiSelect
+                            selectedIds = emptySet()
+                        }) {
+                            Icon(Icons.Rounded.Checklist, null, Modifier.size(17.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (multiSelect) "Anuluj wybór" else "Zaznacz", fontSize = 11.sp)
+                        }
                         IconButton(onClick = { gridMode = true; libraryPrefs.edit().putBoolean("grid", true).apply() }) {
                             Icon(Icons.Rounded.GridView, "Widok siatki",
                                 tint = if (gridMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -676,10 +751,19 @@ private fun LibraryScreen(
             } else {
                 gridItems(filtered, key = { it.id }) { book ->
                     if (gridMode) {
-                        Column(Modifier.fillMaxWidth().clickable { onOpen(book) }) {
+                        Column(Modifier.fillMaxWidth().clickable {
+                            if (multiSelect) selectBook(book.id) else onOpen(book)
+                        }) {
                             Box {
                                 LocalBookCover(book, Modifier.fillMaxWidth().aspectRatio(.71f)
                                     .shadow(9.dp, RoundedCornerShape(9.dp)))
+                                if (multiSelect) Checkbox(
+                                    checked = book.id in selectedIds,
+                                    onCheckedChange = { selectBook(book.id) },
+                                    modifier = Modifier.align(Alignment.TopStart)
+                                        .background(MaterialTheme.colorScheme.surface.copy(alpha = .90f),
+                                            RoundedCornerShape(8.dp))
+                                )
                                 IconButton(
                                     onClick = { menuFor = book },
                                     modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(32.dp)
@@ -716,9 +800,15 @@ private fun LibraryScreen(
                     } else {
                         Surface(
                             color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(15.dp),
-                            modifier = Modifier.fillMaxWidth().clickable { onOpen(book) }
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                if (multiSelect) selectBook(book.id) else onOpen(book)
+                            }
                         ) {
                             Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (multiSelect) Checkbox(
+                                    checked = book.id in selectedIds,
+                                    onCheckedChange = { selectBook(book.id) }
+                                )
                                 LocalBookCover(book, Modifier.width(61.dp).height(86.dp))
                                 Spacer(Modifier.width(14.dp))
                                 Column(Modifier.weight(1f)) {
