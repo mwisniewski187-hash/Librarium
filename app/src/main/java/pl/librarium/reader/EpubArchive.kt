@@ -179,8 +179,15 @@ class EpubArchive(file: File) : Closeable {
         val filePath = href.substringBefore('#')
         val path = if (filePath.isEmpty()) chapters[sourceChapter]
             else resolveRelative(chapters[sourceChapter], filePath) ?: return null
+        return footnoteEntryText(path, targetId)
+    }
+
+    fun footnoteEntryText(entry: String, fragment: String): String? {
+        val path = safeEntry(entry) ?: return null
         if (path !in manifest.values && path !in chapters) return null
-        if (path.substringAfterLast('.').lowercase() !in listOf("xhtml", "html", "htm")) return null
+        if (fragment.length !in 1..160 ||
+            path.substringAfterLast('.').lowercase() !in listOf("xhtml", "html", "htm")) return null
+        val targetId = fragment
         return runCatching {
             val document = xml(readEntry(path))
             val elements = document.getElementsByTagName("*")
