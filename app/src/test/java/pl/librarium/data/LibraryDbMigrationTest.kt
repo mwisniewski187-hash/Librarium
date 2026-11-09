@@ -31,6 +31,12 @@ class LibraryDbMigrationTest {
         LibraryDb(context).use { db ->
             assertEquals(1, db.allBooks().size)
             assertEquals("Zachowana książka", db.allBooks().first().title)
+            assertEquals("", db.allBooks().first().series)
+            assertTrue(db.updateBookExtras("old-book", "Trylogia", 2.0,
+                listOf("Fantastyka", "Klasyka", "fantastyka")))
+            assertEquals("Trylogia", db.allBooks().first().series)
+            assertEquals(2.0, db.allBooks().first().seriesIndex, 0.0001)
+            assertEquals(setOf("Fantastyka", "Klasyka"), db.bookTags()["old-book"]!!.toSet())
             assertEquals(ReadingStatus.READING, db.readingStatuses()["old-book"])
             val shelfId = db.createCollection(" Literatura ")
             db.setBookInCollection("old-book", shelfId, true)
@@ -67,7 +73,12 @@ class LibraryDbMigrationTest {
             db.setBookInCollection(b.id, c, true)
             db.setBookInCollection(b.id, a, true) // Idempotent membership
             assertEquals(2, db.collectionMemberships().size)
+            assertTrue(db.updateBookExtras(b.id, "Seria", 3.0,
+                listOf("Naukowe", "Do powtórki")))
+            assertEquals(2, db.bookTags()[b.id]!!.size)
+            assertTrue(db.updateReaderNote(12345678, b.id, "Zmiana") == false)
             db.deleteBook(b)
+            assertTrue(db.bookTags()[b.id].isNullOrEmpty())
             assertTrue(db.collectionMemberships().isEmpty())
             assertTrue(source.exists()) // External files must never be deleted by library cleanup.
             assertEquals(2, db.collections().size)
