@@ -7,17 +7,24 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** One source of truth for the real Android app and visual snapshot tests. */
+/** UI palette shared by the app shell and the reader's outer chrome. */
+internal val LocalUiPalette = compositionLocalOf { 0 }
+
+/** 0 = Ocean blue, 1 = Amethyst, 2 = Warm stone. Reader page colors stay independent. */
 @Composable
-fun LibrariumTheme(dark: Boolean, content: @Composable () -> Unit) {
+fun LibrariumTheme(
+    dark: Boolean, palette: Int = 0, content: @Composable () -> Unit
+) {
     // Edition 32: calm contemporary library; navy, mist-blue, soft surfaces.
-    val scheme = if (dark) darkColorScheme(
+    val baseScheme = if (dark) darkColorScheme(
         primary = Color(0xFFBDCCF4), onPrimary = Color(0xFF172541),
         primaryContainer = Color(0xFF304765), onPrimaryContainer = Color(0xFFE2ECFF),
         secondary = Color(0xFFD5C2A2), onSecondary = Color(0xFF332718),
@@ -40,6 +47,36 @@ fun LibrariumTheme(dark: Boolean, content: @Composable () -> Unit) {
         surfaceVariant = Color(0xFFEAF0F7), onSurfaceVariant = Color(0xFF65738B),
         outline = Color(0xFF8492A5), outlineVariant = Color(0xFFDCE3EE)
     )
+    val scheme = when (palette.coerceIn(0, 2)) {
+        1 -> if (dark) baseScheme.copy(
+            primary = Color(0xFFE1BFE5), onPrimary = Color(0xFF3A2844),
+            primaryContainer = Color(0xFF593B61), onPrimaryContainer = Color(0xFFF9E4FA),
+            secondary = Color(0xFFD4BCD1), secondaryContainer = Color(0xFF4A3B4B),
+            background = Color(0xFF1B1723), surface = Color(0xFF2C2434),
+            surfaceVariant = Color(0xFF44384D)
+        ) else baseScheme.copy(
+            primary = Color(0xFF745887), onPrimary = Color.White,
+            primaryContainer = Color(0xFFEFE4F4), onPrimaryContainer = Color(0xFF493051),
+            secondary = Color(0xFF937591), secondaryContainer = Color(0xFFF2E6F1),
+            background = Color(0xFFF8F5F8),
+            surfaceVariant = Color(0xFFF0EAF2)
+        )
+        2 -> if (dark) baseScheme.copy(
+            primary = Color(0xFFE2C8A8), onPrimary = Color(0xFF463628),
+            primaryContainer = Color(0xFF5D4939), onPrimaryContainer = Color(0xFFF6E4CD),
+            secondary = Color(0xFFCBBFB1), secondaryContainer = Color(0xFF4D423B),
+            background = Color(0xFF211E1B), surface = Color(0xFF312A25),
+            surfaceVariant = Color(0xFF493F37)
+        ) else baseScheme.copy(
+            primary = Color(0xFF77624D), onPrimary = Color.White,
+            primaryContainer = Color(0xFFF0E6D9), onPrimaryContainer = Color(0xFF55402F),
+            secondary = Color(0xFF96836D), secondaryContainer = Color(0xFFF2E9DE),
+            background = Color(0xFFF7F5F0),
+            surfaceVariant = Color(0xFFF0EAE0)
+        )
+        else -> baseScheme
+    }
+    CompositionLocalProvider(LocalUiPalette provides palette.coerceIn(0, 2)) {
     MaterialTheme(
         colorScheme = scheme,
         shapes = Shapes(
@@ -56,4 +93,5 @@ fun LibrariumTheme(dark: Boolean, content: @Composable () -> Unit) {
         ),
         content = content
     )
+    }
 }
