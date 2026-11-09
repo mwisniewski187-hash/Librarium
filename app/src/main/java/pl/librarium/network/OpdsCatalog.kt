@@ -4,6 +4,8 @@ import android.util.Xml
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.xmlpull.v1.XmlPullParser
+import org.json.JSONObject
+import org.json.JSONArray
 import java.io.IOException
 import java.io.StringReader
 import java.net.HttpURLConnection
@@ -18,17 +20,18 @@ import java.net.URLEncoder
 class OpdsCatalog {
     suspend fun search(template: String, query: String): List<CatalogBook> = withContext(Dispatchers.IO) {
         val raw = template.trim()
-        if (!raw.contains("{searchTerms}") || raw.length > 1600)
-            throw IOException("Podaj adres wyszukiwania OPDS zawierający {searchTerms}")
+        if (!(raw.contains("{searchTerms}") || raw.contains("{?query}")) || raw.length > 1600)
+            throw IOException("Podaj szablon wyszukiwania OPDS {searchTerms} lub {?query}")
         if (raw.count { it == '{' } != 1 || raw.count { it == '}' } != 1)
             throw IOException("Nieobsługiwany szablon wyszukiwania")
-        val url = raw.replace("{searchTerms}", URLEncoder.encode(query.trim(), "UTF-8"))
+        val encoded = URLEncoder.encode(query.trim(), "UTF-8")
+        val url = raw.replace("{searchTerms}", encoded).replace("{?query}", "?query=" + encoded)
         SafeSourceUrl.https(url)
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.instanceFollowRedirects = false
         connection.connectTimeout = 12_000
         connection.readTimeout = 22_000
-        connection.setRequestProperty("Accept", "application/atom+xml")
+        connection.setRequestProperty("Accept", "application/opds+json, application/atom+xml")
         try {
             if (connection.responseCode !in 200..299)
                 throw IOException("Katalog OPDS: HTTP " + connection.responseCode)
@@ -42,8 +45,61 @@ class OpdsCatalog {
                     xml.append(buffer, 0, read)
                 }
             }
-            parse(xml.toString(), url)
+            if (xml.trimStart().startsWith("{")) parseJson(xml.toString(), url)
+            else parse(xml.toString(), url)
         } finally { connection.disconnect() }
+    }
+
+    /** OPDS 2.0 public acquisition publications, following the JSON catalog shape. */
+    fun parseJson(body: String, baseUrl: String): List<CatalogBook> {
+        SafeSourceUrl.https(baseUrl)
+        val root = JSONObject(body)
+        val publications = root.optJSONArray("publications") ?: return emptyList()
+        return buildList {
+            for (i in 0 until minOf(60, publications.length())) {
+                val book = publications.optJSONObject(i) ?: continue
+                val metadata = book.optJSONObject("metadata") ?: continue
+                val title = metadata.optString("title").take(300)
+                if (title.isBlank()) continue
+                val authors = metadata.optJSONArray("author")
+                val author = authors?.optJSONObject(0)?.optString("name")
+                    ?: authors?.optString(0)
+                    ?: metadata.optString("author")
+                val links = book.optJSONArray("links") ?: JSONArray()
+                var epub: String? = null
+                var pdf: String? = null
+                for (j in 0 until links.length()) {
+                    val link = links.optJSONObject(j) ?: continue
+                    val rel = link.optString("rel")
+                    if (!rel.contains("acquisition")) continue
+                    val resolved = runCatching {
+                        val url = URI(baseUrl).resolve(link.optString("href")).toString()
+                        SafeSourceUrl.https(url)
+                        url
+                    }.getOrNull() ?: continue
+                    when (link.optString("type").substringBefore(';').trim().lowercase()) {
+                        "application/epub+zip" -> epub = resolved
+                        "application/pdf" -> pdf = resolved
+                    }
+                }
+                if (epub == null && pdf == null) continue
+                val images = book.optJSONArray("images")
+                val image = images?.optJSONObject(0)?.optString("href")?.let { link ->
+                    runCatching {
+                        val url = URI(baseUrl).resolve(link).toString()
+                        SafeSourceUrl.https(url)
+                        url
+                    }.getOrNull()
+                }
+                add(CatalogBook(
+                    metadata.optString("identifier").ifBlank { title + "-" + i },
+                    title, author?.takeIf { it.isNotBlank() } ?: "Nieznany autor",
+                    if (epub != null) "epub" else "pdf",
+                    metadata.optString("language", "?"), image, epub ?: pdf, "OPDS 2.0",
+                    description = metadata.optString("description").take(500)
+                ))
+            }
+        }
     }
 
     fun parse(xml: String, baseUrl: String): List<CatalogBook> {
