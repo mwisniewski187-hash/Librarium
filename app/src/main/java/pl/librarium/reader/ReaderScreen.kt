@@ -74,8 +74,10 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
     var fontChoice by remember(book.id) { mutableIntStateOf(storedInt("fontChoice", 0)) }
     var savedPersonalProfile by remember(book.id) { mutableStateOf(prefs.contains("custom.font")) }
     var focusMode by remember(book.id) { mutableStateOf(false) }
-    var showTimeline by remember(book.id) { mutableStateOf(prefs.getBoolean("timeline", true)) }
     val availableWidthDp = LocalConfiguration.current.screenWidthDp
+    var showTimeline by remember(book.id) {
+        mutableStateOf(prefs.getBoolean("timeline", availableWidthDp >= 600))
+    }
     var pageMode by remember(book.id) { mutableStateOf(prefs.getBoolean("pageMode", true)) }
     var requestedSpread by remember(book.id) { mutableStateOf(prefs.getBoolean("twoPages", true)) }
     // Auto mode derives the spread from the actual window width (including split-screen).
@@ -285,10 +287,11 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
         val nextChapter = location.chapter.coerceIn(0, epub.chapters.lastIndex)
         // An old text anchor must not override the explicitly selected position.
         prefs.edit().remove("anchor_" + book.id).apply()
-        if (nextChapter != chapter) changeChapter(nextChapter)
+        val sameChapter = nextChapter == chapter
+        if (!sameChapter) changeChapter(nextChapter)
         chapterFraction = location.fraction
         persistFraction()
-        if (nextChapter == chapter) {
+        if (sameChapter) {
             if (pageMode) {
                 pageIndex = ReadingPosition.page(chapterFraction, pageCount)
                 prefs.edit().putInt("page_" + book.id, pageIndex).apply()
@@ -621,7 +624,7 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
             ReadingTimeline(
                 progress = ReadingTimelinePosition.progress(chapter, chapterFraction, chapterWords),
                 subtitle = "Rozdział " + (chapter + 1) + " z " + archive.chapters.size +
-                    "  ·  " + if (pageMode) "Strona " + (pageIndex + 1) + " z " + pageCount else "Przewijanie",
+                    "  ·  " + (if (pageMode) "Strona " + (pageIndex + 1) + " z " + pageCount else "Przewijanie"),
                 foreground = foreground, accent = readerAccent,
                 onSeek = { seekWholeBook(it) }
             )
