@@ -54,6 +54,7 @@ import pl.librarium.data.ReadingStatus
 import pl.librarium.data.BookCollection
 import pl.librarium.data.BookShelfEntry
 import pl.librarium.data.ReadingNoteExport
+import pl.librarium.data.ReadingInsights
 import android.content.Intent
 import pl.librarium.network.CatalogBook
 import pl.librarium.network.RemoteCatalog
@@ -265,6 +266,7 @@ private fun LibrariumApp(
                     Tab.LIBRARY -> LibraryScreen(books, db,
                         todaySeconds = db.dailyReadingSeconds().lastOrNull() ?: 0L,
                         dailyGoalMinutes = context.getSharedPreferences("reading_goals", android.content.Context.MODE_PRIVATE).getInt("daily_minutes", 30),
+                        recentDailySeconds = db.dailyReadingSeconds(30),
                         onOpen = { reading = it },
                         onImport = { picker.launch(arrayOf("application/epub+zip", "application/pdf", "application/octet-stream")) },
                         remove = { db.deleteBook(it); refresh() },
@@ -296,7 +298,7 @@ private fun LibrariumApp(
                         darkMode = darkMode, onDarkMode = onDarkMode,
                         uiPalette = uiPalette, onUiPalette = onUiPalette,
                         readingSeconds = db.readingTimeSeconds(),
-                        dailySeconds = db.dailyReadingSeconds(),
+                        dailySeconds = db.dailyReadingSeconds(30),
                         dictionaryEntries = dictionaryCount,
                         onDictionaryImport = { dictionaryPicker.launch(arrayOf("text/plain", "text/tab-separated-values", "application/octet-stream")) },
                         onImport = { picker.launch(arrayOf("application/epub+zip", "application/pdf")) },
@@ -529,6 +531,7 @@ internal fun ContinueReadingCard(book: LocalBook, onClick: () -> Unit, wide: Boo
 internal fun LibraryScreen(
     books: List<LocalBook>, db: LibraryDb,
     todaySeconds: Long, dailyGoalMinutes: Int,
+    recentDailySeconds: List<Long> = emptyList(),
     onOpen: (LocalBook) -> Unit, onImport: () -> Unit, remove: (LocalBook) -> Unit,
     onMetadataUpdated: () -> Unit
 ) {
@@ -578,6 +581,9 @@ internal fun LibraryScreen(
     val recent = books.filter { it.lastReadAt > 0L }.maxByOrNull { it.lastReadAt } ?: books.firstOrNull()
     val minutes = (todaySeconds / 60L).toInt()
     val goal = dailyGoalMinutes.coerceAtLeast(1)
+    val insights = remember(recentDailySeconds, goal) {
+        ReadingInsights.from(recentDailySeconds, goal)
+    }
     val filtered = remember(books, filter, sort, category, favoriteIds, collectionFilter, memberships, readingStatuses, tagsByBook) {
         val underlying = when (category) {
             "Ulubione", "Do przeczytania", "Czytam", "Przeczytane" -> "Wszystkie"
@@ -661,6 +667,10 @@ internal fun LibraryScreen(
                             LibraryStat("${(minutes * 100 / goal).coerceAtMost(100)}%", "Cel dzienny", Icons.Rounded.LocalFireDepartment)
                         }
                     }
+                    Spacer(Modifier.height(15.dp))
+                    ReadingRhythmPanel(insights, goal)
+                    Spacer(Modifier.height(23.dp))
+                    RecentBooksShelf(books, onOpen)
                     Spacer(Modifier.height(25.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Twoje książki", fontFamily = FontFamily.Serif, fontSize = 26.sp,
@@ -1052,7 +1062,7 @@ internal fun LibraryScreen(
 
 /** Smooth, asynchronous, offline covers with Coil's image memory cache. */
 @Composable
-private fun LocalBookCover(book: LocalBook, modifier: Modifier) {
+internal fun LocalBookCover(book: LocalBook, modifier: Modifier) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val lastModified = remember(book.filePath) { java.io.File(book.filePath).lastModified() }
     val cachedCover by produceState<java.io.File?>(
