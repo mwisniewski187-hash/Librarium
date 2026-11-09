@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Strict native screenshot gate. Edition 32 uses reviewed, exact PNG SHA-256 fixtures.
+"""Strict native screenshot gate. Edition 33 uses reviewed, exact PNG SHA-256 fixtures.
 
 The previous PNG baselines are retained for historical comparison; we do not
 silently overwrite those references when intentionally changing the design.
@@ -21,7 +21,13 @@ LEGACY = (
 )
 EDITION_31 = LEGACY + ("editorial_library_tablet", "editorial_library_phone")
 EDITION_32 = EDITION_31 + ("library_amethyst_tablet", "library_sand_tablet")
-PINNED = REFERENCE / ("edition32.sha256" if (REFERENCE / "edition32.sha256").exists() else "edition31.sha256")
+EDITION_33 = EDITION_32
+PINNED = next(
+    (REFERENCE / candidate for candidate in
+     ("edition33.sha256", "edition32.sha256", "edition31.sha256")
+     if (REFERENCE / candidate).exists()),
+    REFERENCE / "edition31.sha256"
+)
 DIFF = ACTUAL / "diffs"
 DIFF.mkdir(parents=True, exist_ok=True)
 errors = []
@@ -41,7 +47,10 @@ if PINNED.exists():
         if parts[1] in digests:
             errors.append("Duplicate visual baseline for " + parts[1])
         digests[parts[1]] = parts[0]
-    names = tuple(name + ".png" for name in (EDITION_32 if PINNED.name.startswith("edition32") else EDITION_31))
+    names = tuple(name + ".png" for name in (
+        EDITION_33 if PINNED.name.startswith("edition33") else
+        EDITION_32 if PINNED.name.startswith("edition32") else EDITION_31
+    ))
     if set(digests) != set(names):
         errors.append("Pinned baseline names do not match required native screenshot names")
     for name in names:
@@ -98,4 +107,4 @@ for error in errors:
     print("FAIL: " + error, file=sys.stderr)
 if errors:
     sys.exit(1)
-print(f"Visual regression check PASS: {len(EDITION_32 if PINNED.name.startswith('edition32') else EDITION_31 if PINNED.exists() else LEGACY)} native Compose screenshots")
+print(f"Visual regression check PASS: {len(EDITION_33 if PINNED.name.startswith('edition33') else EDITION_32 if PINNED.name.startswith('edition32') else EDITION_31 if PINNED.exists() else LEGACY)} native Compose screenshots")
