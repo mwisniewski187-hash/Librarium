@@ -51,16 +51,31 @@ internal fun EditorialNavigationFrame(
     val railTop = when (palette) {
         1 -> Color(0xFF594365)
         2 -> Color(0xFF625344)
+        3 -> Color(0xFF245B4D)
+        4 -> Color(0xFF88463E)
+        5 -> Color(0xFF334979)
+        6 -> Color(0xFF8B682E)
+        7 -> Color(0xFF386950)
         else -> Color(0xFF243C60)
     }
     val railBottom = when (palette) {
         1 -> Color(0xFF362A43)
         2 -> Color(0xFF40372F)
+        3 -> Color(0xFF13392F)
+        4 -> Color(0xFF522C30)
+        5 -> Color(0xFF222E50)
+        6 -> Color(0xFF524020)
+        7 -> Color(0xFF1C4331)
         else -> Color(0xFF192940)
     }
     val selectedIconColor = when (palette) {
         1 -> Color(0xFFF0DDF3)
         2 -> Color(0xFFF1E4CE)
+        3 -> Color(0xFFCDEFE0)
+        4 -> Color(0xFFFFDDD2)
+        5 -> Color(0xFFE0E0FA)
+        6 -> Color(0xFFFFE9BC)
+        7 -> Color(0xFFD4F3DF)
         else -> LibrarySoftBlue
     }
 
