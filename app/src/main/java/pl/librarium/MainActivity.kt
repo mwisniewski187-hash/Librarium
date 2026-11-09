@@ -78,7 +78,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settings = remember { getSharedPreferences("settings", MODE_PRIVATE) }
             val dark = remember { mutableStateOf(settings.getBoolean("darkUi", false)) }
-            var uiPalette by remember { mutableIntStateOf(settings.getInt("uiPalette", 0).coerceIn(0, 2)) }
+            var uiPalette by remember { mutableIntStateOf(settings.getInt("uiPalette", 0).coerceIn(0, 7)) }
             LibrariumTheme(dark.value, uiPalette) {
                 LibrariumApp(
                     db = db, darkMode = dark.value,
@@ -88,8 +88,13 @@ class MainActivity : ComponentActivity() {
                     },
                     uiPalette = uiPalette,
                     onUiPalette = {
-                        uiPalette = it.coerceIn(0, 2)
-                        settings.edit().putInt("uiPalette", uiPalette).apply()
+                        val level = ReadingRewards.progress(
+                            ReadingRewards.totalSeconds(this) { db.readingTimeSeconds() }
+                        ).level
+                        if (ReadingRewards.isThemeUnlocked(it, level)) {
+                            uiPalette = it
+                            settings.edit().putInt("uiPalette", uiPalette).apply()
+                        }
                     }
                 )
             }
@@ -106,6 +111,13 @@ private fun LibrariumApp(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
+    var rewardedSeconds by remember {
+        mutableLongStateOf(ReadingRewards.totalSeconds(context) { db.readingTimeSeconds() })
+    }
+    val rewardLevel = ReadingRewards.progress(rewardedSeconds)
+    var selectedPetLevel by remember {
+        mutableIntStateOf(ReadingRewards.selectedPet(context, rewardLevel.level))
+    }
     val importer = remember { BookImporter(context, db) }
     val remote = remember { RemoteCatalog(context) }
     val preferences = remember { context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE) }
@@ -202,7 +214,10 @@ private fun LibrariumApp(
     if (current != null) {
         ReaderScreen(
             book = current, db = db,
-            onClose = { reading = null; refresh() }
+            onClose = { reading = null; refresh() },
+            onReadingLogged = { elapsedSeconds ->
+                rewardedSeconds = ReadingRewards.credit(context, elapsedSeconds)
+            }
         )
     } else {
         EditorialNavigationFrame(
@@ -267,6 +282,16 @@ private fun LibrariumApp(
                         todaySeconds = db.dailyReadingSeconds().lastOrNull() ?: 0L,
                         dailyGoalMinutes = context.getSharedPreferences("reading_goals", android.content.Context.MODE_PRIVATE).getInt("daily_minutes", 30),
                         recentDailySeconds = db.dailyReadingSeconds(30),
+                        rewardLevel = rewardLevel,
+                        selectedPetLevel = selectedPetLevel,
+                        onChoosePet = { level ->
+                            if (ReadingRewards.choosePet(context, level, rewardLevel.level)) {
+                                selectedPetLevel = level
+                            }
+                        },
+                        showCompanion = true,
+                        reducedMotion = context.getSharedPreferences("reader_settings",
+                            android.content.Context.MODE_PRIVATE).getBoolean("reduceMotion", false),
                         onOpen = { reading = it },
                         onImport = { picker.launch(arrayOf("application/epub+zip", "application/pdf", "application/octet-stream")) },
                         remove = { db.deleteBook(it); refresh() },
@@ -297,6 +322,7 @@ private fun LibrariumApp(
                         },
                         darkMode = darkMode, onDarkMode = onDarkMode,
                         uiPalette = uiPalette, onUiPalette = onUiPalette,
+                        rewardLevel = rewardLevel,
                         readingSeconds = db.readingTimeSeconds(),
                         dailySeconds = db.dailyReadingSeconds(30),
                         dictionaryEntries = dictionaryCount,
@@ -446,6 +472,11 @@ internal fun ContinueReadingCard(book: LocalBook, onClick: () -> Unit, wide: Boo
     val featureGradient = when (LocalUiPalette.current) {
         1 -> listOf(Color(0xFF3E304E), Color(0xFF69547B), Color(0xFF9378A0))
         2 -> listOf(Color(0xFF4C4037), Color(0xFF756150), Color(0xFF9D876F))
+        3 -> listOf(Color(0xFF153F3B), Color(0xFF286B62), Color(0xFF6B9D8F))
+        4 -> listOf(Color(0xFF64352E), Color(0xFFAA5E56), Color(0xFFD5927B))
+        5 -> listOf(Color(0xFF232F59), Color(0xFF395687), Color(0xFF7D83BA))
+        6 -> listOf(Color(0xFF61451F), Color(0xFF98702D), Color(0xFFCBA45F))
+        7 -> listOf(Color(0xFF294A3A), Color(0xFF477563), Color(0xFF8DB8A5))
         else -> listOf(Color(0xFF1C3252), Color(0xFF355481), Color(0xFF5475A8))
     }
     Surface(
@@ -532,6 +563,11 @@ internal fun LibraryScreen(
     books: List<LocalBook>, db: LibraryDb,
     todaySeconds: Long, dailyGoalMinutes: Int,
     recentDailySeconds: List<Long> = emptyList(),
+    rewardLevel: ReaderLevel = ReadingRewards.progress(0L),
+    selectedPetLevel: Int = 1,
+    onChoosePet: (Int) -> Unit = {},
+    showCompanion: Boolean = false,
+    reducedMotion: Boolean = false,
     onOpen: (LocalBook) -> Unit, onImport: () -> Unit, remove: (LocalBook) -> Unit,
     onMetadataUpdated: () -> Unit
 ) {
@@ -655,6 +691,15 @@ internal fun LibraryScreen(
                         Spacer(Modifier.height(6.dp))
                         ContinueReadingCard(recent, { onOpen(recent) }, wide)
                         Spacer(Modifier.height(20.dp))
+                    }
+                    if (showCompanion) {
+                        ReadingCompanionCard(
+                            level = rewardLevel,
+                            selectedPetLevel = selectedPetLevel,
+                            onChoosePet = onChoosePet,
+                            reducedMotion = reducedMotion
+                        )
+                        Spacer(Modifier.height(18.dp))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Box(Modifier.weight(1f)) {
