@@ -12,8 +12,8 @@ android {
         applicationId = "pl.librarium.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 34
-        versionName = "0.34.0-reader-navigation"
+        versionCode = 35
+        versionName = "0.35.0-reading-companions"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {
