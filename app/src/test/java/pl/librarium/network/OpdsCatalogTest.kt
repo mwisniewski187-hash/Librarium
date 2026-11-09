@@ -37,6 +37,29 @@ class OpdsCatalogTest {
         assertEquals("pdf", books[1].format)
     }
 
+    @Test fun supportsOpds2JsonPublications() {
+        val data = """
+            {
+              "metadata": {"title":"Sample catalog"},
+              "publications": [
+                {
+                  "metadata":{"identifier":"book-1","title":"The Book","author":[{"name":"Author"}],"language":"en"},
+                  "links":[{"rel":"http://opds-spec.org/acquisition/open-access",
+                            "type":"application/epub+zip", "href":"../book.epub"}]
+                },
+                {"metadata":{"title":"Private"}, "links":[
+                    {"rel":"http://opds-spec.org/acquisition", "type":"application/epub+zip",
+                     "href":"http://127.0.0.1/private.epub"}]}
+              ]
+            }
+        """.trimIndent()
+        val found = OpdsCatalog().parseJson(data, "https://catalog.example.org/feeds/search.json")
+        assertEquals(1, found.size)
+        assertEquals("The Book", found[0].title)
+        assertEquals("Author", found[0].author)
+        assertEquals("https://catalog.example.org/book.epub", found[0].downloadUrl)
+    }
+
     @Test fun excludesNonAcquisitionAndUnsafeEndpoints() {
         val xml = """
         <feed xmlns="http://www.w3.org/2005/Atom">
