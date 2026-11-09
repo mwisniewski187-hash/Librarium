@@ -908,7 +908,8 @@ private fun DiscoverScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     val opds = remember { OpdsCatalog() }
     val shadow = remember { ShadowCatalogClient() }
-    val sources = listOf("Gutenberg", "Wolne Lektury", "Open Library", "OPDS", "Z-Library β", "Anna’s Archive")
+    val sources = listOf("Wszystkie", "Gutenberg", "Wolne Lektury", "Open Library",
+        "OPDS", "Z-Library β", "Anna’s Archive")
     fun openInBrowser(target: String) {
         try {
             SafeSourceUrl.https(target)
@@ -917,6 +918,7 @@ private fun DiscoverScreen(
     }
     val scope = rememberCoroutineScope()
     var selected by remember { mutableStateOf(0) }
+    var formatFilter by remember { mutableStateOf("Wszystkie formaty") }
     var query by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
     var results by remember { mutableStateOf<List<CatalogBook>>(emptyList()) }
@@ -930,11 +932,12 @@ private fun DiscoverScreen(
         scope.launch {
             try {
                 results = when (selected) {
-                    0 -> remote.searchGutenberg(query)
-                    1 -> remote.searchWolneLektury(query)
-                    2 -> remote.searchOpenLibrary(query)
-                    3 -> opds.search(opdsTemplate, query)
-                    4 -> shadow.search(zDomain, query, zSession)
+                    0 -> pl.librarium.network.UnifiedBookSearch.search(query, remote, opdsTemplate)
+                    1 -> remote.searchGutenberg(query)
+                    2 -> remote.searchWolneLektury(query)
+                    3 -> remote.searchOpenLibrary(query)
+                    4 -> opds.search(opdsTemplate, query)
+                    5 -> shadow.search(zDomain, query, zSession)
                     else -> emptyList()
                 }
             } catch (e: Exception) { error = e.message ?: "Nie udało się pobrać wyników" }
@@ -978,15 +981,15 @@ private fun DiscoverScreen(
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { search() })
         )
-        if (selected == 3 && opdsTemplate.isBlank()) {
+        if (selected == 4 && opdsTemplate.isBlank()) {
             Text("Podaj szablon wyszukiwania OPDS w Ustawieniach z parametrem {searchTerms}.",
                 color = Brass, modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp), fontSize = 12.sp)
         }
-        if (selected == 4 && zDomain.isBlank()) {
+        if (selected == 5 && zDomain.isBlank()) {
             Text("Podaj zaufaną domenę Z-Library w Ustawieniach. Nieoficjalne API może wymagać sesji.",
                 color = Brass, modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp), fontSize = 12.sp)
         }
-        if (selected == 5) {
+        if (selected == 6) {
             Text("Anna’s Archive nie udostępnia stabilnego API wyszukiwania. " +
                 "Otwórz zweryfikowaną domenę w przeglądarce i zaimportuj legalnie uzyskany plik.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1003,7 +1006,7 @@ private fun DiscoverScreen(
                 Text("Szukaj w przeglądarce")
             }
         }
-        if (selected == 4 && zDomain.isNotBlank()) {
+        if (selected == 5 && zDomain.isNotBlank()) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp)) {
                 Text("Logujesz się do domeny: https://" + zDomain +
                     ". Upewnij się, że jest autentyczna, zanim podasz hasło lub tokeny.",
@@ -1057,7 +1060,7 @@ private fun DiscoverScreen(
                 )
             }
         }
-        if (selected == 5 && annaDomain.isNotBlank()) {
+        if (selected == 6 && annaDomain.isNotBlank()) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 7.dp)) {
                 Text("Klucz członkowski zostanie wysłany do: https://" + annaDomain +
                     ". Zweryfikuj domenę przed kontynuowaniem.",
@@ -1092,8 +1095,24 @@ private fun DiscoverScreen(
                 Text("Twoja następna książka czeka.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
             }
         }
+        Row(Modifier.padding(horizontal = 22.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            listOf("Wszystkie formaty", "EPUB", "PDF").forEach { choice ->
+                FilterChip(selected = formatFilter == choice,
+                    onClick = { formatFilter = choice },
+                    label = { Text(choice, fontSize = 11.sp) })
+            }
+        }
+        val visibleResults = results.filter {
+            formatFilter == "Wszystkie formaty" ||
+                it.format.equals(formatFilter, ignoreCase = true)
+        }
+        if (results.isNotEmpty()) Text(
+            "Znaleziono " + visibleResults.size + " wydań · wyniki z dostępnych źródeł",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 11.sp, modifier = Modifier.padding(horizontal = 22.dp, vertical = 5.dp))
         LazyColumn(contentPadding = PaddingValues(start = 22.dp, end = 22.dp, bottom = 28.dp)) {
-            items(results, key = { "${it.provider}-${it.id}" }) { b ->
+            items(visibleResults, key = { "${it.provider}-${it.id}" }) { b ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
                     BookCover(b.title, b.format, Modifier.width(72.dp).height(100.dp))
                     Spacer(Modifier.width(15.dp))
@@ -1101,7 +1120,7 @@ private fun DiscoverScreen(
                         Text(b.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
                         Text(b.author, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
                         Spacer(Modifier.height(8.dp))
-                        Text("${b.format.uppercase()} • ${b.language}", color = Brass, fontSize = 10.sp)
+                        Text("${b.provider} · ${b.format.uppercase()} · ${b.language}", color = Brass, fontSize = 10.sp)
                         Spacer(Modifier.height(7.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                             Button(
