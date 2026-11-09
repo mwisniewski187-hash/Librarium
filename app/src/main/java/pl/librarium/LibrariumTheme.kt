@@ -16,41 +16,41 @@ import androidx.compose.ui.unit.sp
 /** One source of truth for the real Android app and visual snapshot tests. */
 @Composable
 fun LibrariumTheme(dark: Boolean, content: @Composable () -> Unit) {
-    // Edition 31: editorial print palette, intentionally unlike the former forest-green UI.
+    // Edition 32: calm contemporary library; navy, mist-blue, soft surfaces.
     val scheme = if (dark) darkColorScheme(
-        primary = Color(0xFFFFA181), onPrimary = Color(0xFF211C1B),
-        primaryContainer = Color(0xFF563A35), onPrimaryContainer = Color(0xFFFFD6C6),
-        secondary = Color(0xFFB3C4FF), onSecondary = Color(0xFF242F53),
-        secondaryContainer = Color(0xFF3B414C), onSecondaryContainer = Color(0xFFDAE0EB),
-        tertiary = Color(0xFFFFA181), onTertiary = Color(0xFF311D18),
-        tertiaryContainer = Color(0xFF563A35), onTertiaryContainer = Color(0xFFFFD6C6),
-        background = Color(0xFF14171D), onBackground = Color(0xFFF0EFEA),
-        surface = Color(0xFF22262D), onSurface = Color(0xFFF0EFEA),
-        surfaceVariant = Color(0xFF333840), onSurfaceVariant = Color(0xFFB5B6BB),
-        outline = Color(0xFF777781), outlineVariant = Color(0xFF42454F)
+        primary = Color(0xFFBDCCF4), onPrimary = Color(0xFF172541),
+        primaryContainer = Color(0xFF304765), onPrimaryContainer = Color(0xFFE2ECFF),
+        secondary = Color(0xFFD5C2A2), onSecondary = Color(0xFF332718),
+        secondaryContainer = Color(0xFF493F35), onSecondaryContainer = Color(0xFFF7E4C9),
+        tertiary = Color(0xFFA8C0D6), onTertiary = Color(0xFF1A3247),
+        tertiaryContainer = Color(0xFF344B61), onTertiaryContainer = Color(0xFFE1F0FF),
+        background = Color(0xFF131D2C), onBackground = Color(0xFFEFF3FA),
+        surface = Color(0xFF1C2A40), onSurface = Color(0xFFF0F3F9),
+        surfaceVariant = Color(0xFF2B3D55), onSurfaceVariant = Color(0xFFBAC6D5),
+        outline = Color(0xFF657B94), outlineVariant = Color(0xFF374960)
     ) else lightColorScheme(
-        primary = EditorialCoral, onPrimary = Color.White,
-        primaryContainer = Color(0xFFFFDDD3), onPrimaryContainer = Color(0xFF612916),
-        secondary = EditorialBlue, onSecondary = Color.White,
-        secondaryContainer = Color(0xFFDDD9D1), onSecondaryContainer = Color(0xFF292C33),
-        tertiary = EditorialCoral, onTertiary = Color.White,
-        tertiaryContainer = Color(0xFFFFDDD3), onTertiaryContainer = Color(0xFF612916),
-        background = EditorialPaper, onBackground = EditorialInk,
-        surface = EditorialCream, onSurface = EditorialInk,
-        surfaceVariant = Color(0xFFE7E1D6), onSurfaceVariant = Color(0xFF696963),
-        outline = Color(0xFF79756D), outlineVariant = Color(0xFFD9D3C9)
+        primary = Color(0xFF425F91), onPrimary = Color.White,
+        primaryContainer = Color(0xFFE2EAF9), onPrimaryContainer = Color(0xFF263D66),
+        secondary = Color(0xFF8D7156), onSecondary = Color.White,
+        secondaryContainer = Color(0xFFF0E5D9), onSecondaryContainer = Color(0xFF5C442E),
+        tertiary = Color(0xFF607F9F), onTertiary = Color.White,
+        tertiaryContainer = Color(0xFFDFEAF4), onTertiaryContainer = Color(0xFF294966),
+        background = Color(0xFFF3F5F9), onBackground = Color(0xFF19283D),
+        surface = Color(0xFFFFFFFF), onSurface = Color(0xFF19283D),
+        surfaceVariant = Color(0xFFEAF0F7), onSurfaceVariant = Color(0xFF65738B),
+        outline = Color(0xFF8492A5), outlineVariant = Color(0xFFDCE3EE)
     )
     MaterialTheme(
         colorScheme = scheme,
         shapes = Shapes(
-            small = RoundedCornerShape(3.dp),
-            medium = RoundedCornerShape(7.dp),
-            large = RoundedCornerShape(11.dp)
+            small = RoundedCornerShape(10.dp),
+            medium = RoundedCornerShape(16.dp),
+            large = RoundedCornerShape(24.dp)
         ),
         typography = Typography(
-            headlineLarge = TextStyle(fontFamily = FontFamily.Serif, fontSize = 40.sp, lineHeight = 45.sp),
-            headlineMedium = TextStyle(fontFamily = FontFamily.Serif, fontSize = 31.sp, lineHeight = 36.sp),
-            titleLarge = TextStyle(fontFamily = FontFamily.Serif, fontSize = 23.sp, lineHeight = 29.sp),
+            headlineLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 36.sp, lineHeight = 42.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+            headlineMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 29.sp, lineHeight = 35.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+            titleLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
             labelLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 13.sp,
                 letterSpacing = .5.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
         ),
