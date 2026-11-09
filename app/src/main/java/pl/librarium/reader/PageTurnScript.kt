@@ -17,7 +17,8 @@ object PageTurnScript {
             window.__librariumFrame = 0;
             var previous = document.getElementById('librarium-page-turn-effect');
             if (previous) previous.remove();
-            if (mode === 0 || typeof requestAnimationFrame !== 'function') {
+            if (mode === 0 || typeof requestAnimationFrame !== 'function' ||
+                (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) {
                 window.scrollTo(target, 0);
                 return;
             }
