@@ -35,19 +35,33 @@ private fun StudioPanel(
     title: String, detail: String = "",
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(21.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .6f))
+    Column(
+        Modifier.fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            .background(MaterialTheme.colorScheme.surface)
     ) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(title, fontFamily = FontFamily.Serif, fontSize = 22.sp,
-                color = MaterialTheme.colorScheme.onSurface)
-            if (detail.isNotBlank()) Text(detail, fontSize = 12.sp, lineHeight = 18.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            content()
+        Row(
+            Modifier.fillMaxWidth().padding(start = 0.dp, end = 17.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.width(5.dp).height(68.dp).background(EditorialCoral))
+            Spacer(Modifier.width(15.dp))
+            Column(Modifier.weight(1f).padding(vertical = 11.dp)) {
+                Text(title, fontSize = 20.sp, fontFamily = FontFamily.Serif,
+                    color = MaterialTheme.colorScheme.onSurface)
+                if (detail.isNotBlank()) {
+                    Spacer(Modifier.height(3.dp))
+                    Text(detail, fontSize = 11.sp, lineHeight = 15.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Column(
+            Modifier.fillMaxWidth().padding(19.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            content = content
+        )
     }
 }
 
@@ -59,7 +73,7 @@ private fun StudioPagePreview(palette: Int, font: Float, leading: Float, margin:
     val p = if (palette == 6) custom else ReadingPalettes.byId(palette)
     val bg = Color(p.background); val fg = Color(p.foreground)
     val cols = if (LocalConfiguration.current.screenWidthDp >= 880 && spread) 2 else 1
-    Surface(modifier = Modifier.fillMaxWidth(), color = bg, shape = RoundedCornerShape(15.dp),
+    Surface(modifier = Modifier.fillMaxWidth(), color = bg, shape = RoundedCornerShape(3.dp),
         border = BorderStroke(1.dp, Color(p.accent).copy(alpha = .4f))) {
         Column(Modifier.padding(15.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -150,12 +164,12 @@ fun SettingsStudio(
             Modifier.fillMaxSize().widthIn(max = 1310.dp).verticalScroll(rememberScrollState())
                 .padding(horizontal = if (wide) 35.dp else 18.dp, vertical = 22.dp)
         ) {
-            Text("PERSONALIZACJA", fontSize = 10.sp, letterSpacing = 2.sp,
+            Text("EDYCJA / 04     •     PRACOWNIA", fontSize = 10.sp, letterSpacing = 2.sp,
                 fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
             Spacer(Modifier.height(6.dp))
-            Text("Reader Studio", style = MaterialTheme.typography.headlineLarge,
+            Text("Warsztat czytelnika.", style = MaterialTheme.typography.headlineLarge,
                 color = MaterialTheme.colorScheme.onBackground)
-            Text("Dopasuj każdą stronę do swojego sposobu czytania.",
+            Text("Każda książka może wyglądać dokładnie tak, jak lubisz.",
                 fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(22.dp))
             if (!wide) {
