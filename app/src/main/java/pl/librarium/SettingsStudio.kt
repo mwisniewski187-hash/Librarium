@@ -97,6 +97,8 @@ private fun StudioPagePreview(palette: Int, font: Float, leading: Float, margin:
 @Composable
 fun SettingsStudio(
     zDomain: String, onZDomain: (String) -> Unit,
+    opdsTemplate: String, onOpdsTemplate: (String) -> Unit,
+    annaDomain: String, onAnnaDomain: (String) -> Unit,
     darkMode: Boolean, onDarkMode: (Boolean) -> Unit,
     readingSeconds: Long, dailySeconds: List<Long>, onImport: () -> Unit,
     onBackupExport: () -> Unit = {}, onBackupImport: () -> Unit = {}, backupBusy: Boolean = false
@@ -350,13 +352,36 @@ fun SettingsStudio(
                                     Text("Importuj książki")
                                 }
                             }
-                            StudioPanel("Źródła online",
-                                "Z-Library jest integracją eksperymentalną. Nie wpisuj loginu ani hasła.") {
+                            StudioPanel("Źródła książek",
+                                "Project Gutenberg, Wolne Lektury i Open Library są dostępne bez logowania.") {
+                                Text("Własny katalog OPDS 1.2",
+                                    fontWeight = FontWeight.Medium, fontSize = 13.sp)
                                 OutlinedTextField(
-                                    value = zDomain, onValueChange = onZDomain,
-                                    label = { Text("Zaufana domena Z-Library") },
+                                    value = opdsTemplate, onValueChange = onOpdsTemplate,
+                                    label = { Text("Adres wyszukiwania z {searchTerms}") },
                                     singleLine = true, modifier = Modifier.fillMaxWidth()
                                 )
+                                Text("Wprowadź adres URL OpenSearch OPDS 1.2 zawierający {searchTerms}. " +
+                                    "Obsługiwane są publiczne katalogi HTTPS.",
+                                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                HorizontalDivider()
+                                OutlinedTextField(
+                                    value = zDomain, onValueChange = onZDomain,
+                                    label = { Text("Domena Z-Library — eksperymentalnie") },
+                                    singleLine = true, modifier = Modifier.fillMaxWidth()
+                                )
+                                Text("Z-Library korzysta z nieoficjalnego API; bez poprawnej sesji " +
+                                    "linki do pobrania mogą być niedostępne. Nie wpisuj tutaj haseł.",
+                                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                HorizontalDivider()
+                                OutlinedTextField(
+                                    value = annaDomain, onValueChange = onAnnaDomain,
+                                    label = { Text("Domena Anna’s Archive — otwierana w przeglądarce") },
+                                    singleLine = true, modifier = Modifier.fillMaxWidth()
+                                )
+                                Text("Zweryfikuj domenę niezależnie. Librarium nie loguje się ani " +
+                                    "nie pobiera automatycznie z Anna’s Archive.",
+                                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
 
                             StudioPanel("Kopia całej biblioteki",
