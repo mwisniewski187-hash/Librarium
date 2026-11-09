@@ -46,6 +46,7 @@ import pl.librarium.network.BookDownloadWorker
 import pl.librarium.data.BookImporter
 import pl.librarium.data.LibraryDb
 import pl.librarium.data.LibraryBackup
+import pl.librarium.data.WebDavBackup
 import pl.librarium.data.LocalBook
 import pl.librarium.data.ReadingStatus
 import pl.librarium.data.BookCollection
@@ -98,6 +99,7 @@ private fun LibrariumApp(db: LibraryDb, darkMode: Boolean, onDarkMode: (Boolean)
     var opdsTemplate by remember { mutableStateOf(preferences.getString("opdsTemplate", "").orEmpty()) }
     var annaDomain by remember { mutableStateOf(preferences.getString("annaDomain", "").orEmpty()) }
     val backupManager = remember(context, db) { LibraryBackup(context, db) }
+    val webDavManager = remember(context, backupManager) { WebDavBackup(context, backupManager) }
     var backupBusy by remember { mutableStateOf(false) }
     var restoreArchive by remember { mutableStateOf<android.net.Uri?>(null) }
     val workManager = remember(context) { WorkManager.getInstance(context) }
@@ -251,7 +253,31 @@ private fun LibrariumApp(db: LibraryDb, darkMode: Boolean, onDarkMode: (Boolean)
                         onBackupImport = { if (!backupBusy) backupReader.launch(arrayOf(
                             "application/zip", "application/x-zip-compressed", "application/octet-stream"
                         )) },
-                        backupBusy = backupBusy
+                        backupBusy = backupBusy,
+                        onWebDavUpload = { url, username, password ->
+                            if (!backupBusy) scope.launch {
+                                backupBusy = true
+                                try {
+                                    val count = webDavManager.upload(url, username, password)
+                                    message = "Wysłano kopię WebDAV: " + count + " książek."
+                                } catch (e: Exception) {
+                                    message = "Błąd wysyłania WebDAV: " + (e.message ?: "nieznany")
+                                } finally { backupBusy = false }
+                            }
+                        },
+                        onWebDavRestore = { url, username, password ->
+                            if (!backupBusy) scope.launch {
+                                backupBusy = true
+                                try {
+                                    val status = webDavManager.restore(url, username, password)
+                                    refresh()
+                                    message = "WebDAV: dodano " + status.booksAdded +
+                                        " książek, przywrócono " + status.notesAdded + " notatek."
+                                } catch (e: Exception) {
+                                    message = "Błąd pobierania WebDAV: " + (e.message ?: "nieznany")
+                                } finally { backupBusy = false }
+                            }
+                        }
                     )
                 }
                 val toRestore = restoreArchive
