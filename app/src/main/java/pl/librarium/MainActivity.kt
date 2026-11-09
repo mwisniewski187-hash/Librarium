@@ -210,16 +210,16 @@ private fun LibrariumApp(db: LibraryDb, darkMode: Boolean, onDarkMode: (Boolean)
                                 EditorialBrand()
                             } else {
                                 Column {
-                                    Text("THE READING JOURNAL   /   ED. 31",
-                                        fontSize = 10.sp, letterSpacing = 2.sp,
-                                        fontWeight = FontWeight.Black,
+                                    Text("LIBRARIUM   /   TWOJA PRZESTRZEŃ",
+                                        fontSize = 11.sp, letterSpacing = .6.sp,
+                                        fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onBackground)
                                     Text(
                                         when (tab) {
-                                            Tab.LIBRARY -> "01  /  TWOJA CZYTELNIA"
-                                            Tab.DISCOVER -> "02  /  KATALOG KSIĄŻEK"
-                                            Tab.DOWNLOADS -> "03  /  TRANSFERY"
-                                            Tab.SETTINGS -> "04  /  PRACOWNIA CZYTELNIKA"
+                                            Tab.LIBRARY -> "Biblioteka i ostatnio czytane"
+                                            Tab.DISCOVER -> "Katalogi książek"
+                                            Tab.DOWNLOADS -> "Pobrane pliki i kolejka"
+                                            Tab.SETTINGS -> "Personalizacja czytnika"
                                         },
                                         fontSize = 9.sp, letterSpacing = 1.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -232,13 +232,13 @@ private fun LibrariumApp(db: LibraryDb, darkMode: Boolean, onDarkMode: (Boolean)
                                     onClick = { picker.launch(arrayOf(
                                         "application/epub+zip", "application/pdf", "application/octet-stream"
                                     )) },
-                                    shape = RoundedCornerShape(3.dp),
+                                    shape = RoundedCornerShape(13.dp),
                                     contentPadding = PaddingValues(horizontal = 15.dp, vertical = 8.dp)
                                 ) {
                                     Icon(Icons.Rounded.Add, null, Modifier.size(17.dp))
                                     Spacer(Modifier.width(7.dp))
-                                    Text("IMPORTUJ", fontWeight = FontWeight.Bold, letterSpacing = .5.sp,
-                                        fontSize = 11.sp)
+                                    Text("Dodaj książkę", fontWeight = FontWeight.SemiBold,
+                                        fontSize = 12.sp)
                                 }
                             }
                         }
@@ -622,7 +622,7 @@ internal fun LibraryScreen(
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) {
-                            PageHeading("Wydanie prywatne  /  Nr 01", "Moja biblioteka.", "Wszystkie światy, które chcesz mieć pod ręką.")
+                            PageHeading("Twój osobisty księgozbiór", "Moja biblioteka.", "Wróć do czytania albo odkryj coś nowego.")
                         }
                         FilledTonalIconButton(onClick = onImport, modifier = Modifier.size(46.dp)) {
                             Icon(Icons.Rounded.Add, "Dodaj książkę")
@@ -646,10 +646,10 @@ internal fun LibraryScreen(
                     }
                     Spacer(Modifier.height(25.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Na półce.", fontFamily = FontFamily.Serif, fontSize = 31.sp,
+                        Text("Twoje książki", fontFamily = FontFamily.Serif, fontSize = 26.sp,
                             color = MaterialTheme.colorScheme.onBackground)
                         Spacer(Modifier.weight(1f))
-                        Text("KOLEKCJA / " + filtered.size + " Z " + books.size, fontSize = 10.sp,
+                        Text("Wyświetlane: " + filtered.size + " z " + books.size, fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Spacer(Modifier.height(14.dp))
@@ -661,7 +661,7 @@ internal fun LibraryScreen(
                         trailingIcon = if (filter.isNotEmpty()) {{
                             IconButton(onClick = { filter = "" }) { Icon(Icons.Rounded.Close, "Wyczyść") }
                         }} else null,
-                        singleLine = true, shape = RoundedCornerShape(4.dp)
+                        singleLine = true, shape = RoundedCornerShape(13.dp)
                     )
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -806,12 +806,21 @@ internal fun LibraryScreen(
             } else {
                 gridItems(filtered, key = { it.id }) { book ->
                     if (gridMode) {
-                        Column(Modifier.fillMaxWidth().clickable {
-                            if (multiSelect) selectBook(book.id) else onOpen(book)
-                        }) {
+                        Column(
+                            Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(17.dp))
+                                .background(MaterialTheme.colorScheme.surface)
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .65f),
+                                    RoundedCornerShape(17.dp))
+                                .clickable {
+                                    if (multiSelect) selectBook(book.id) else onOpen(book)
+                                }
+                                .padding(10.dp)
+                        ) {
                             Box {
                                 LocalBookCover(book, Modifier.fillMaxWidth().aspectRatio(.71f)
-                                    .shadow(9.dp, RoundedCornerShape(2.dp)))
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .shadow(6.dp, RoundedCornerShape(8.dp)))
                                 if (multiSelect) Checkbox(
                                     checked = book.id in selectedIds,
                                     onCheckedChange = { selectBook(book.id) },
@@ -822,16 +831,16 @@ internal fun LibraryScreen(
                                 IconButton(
                                     onClick = { menuFor = book },
                                     modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(32.dp)
-                                        .background(EditorialInk.copy(alpha = .89f), RoundedCornerShape(3.dp))
+                                        .background(LibraryNavy.copy(alpha = .83f), RoundedCornerShape(12.dp))
                                 ) { Icon(Icons.Rounded.MoreVert, "Opcje książki", tint = Color.White) }
                                 IconButton(
                                     onClick = { toggleFavorite(book.id) },
                                     modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).size(35.dp)
-                                        .background(EditorialInk.copy(alpha = .89f), RoundedCornerShape(3.dp))
+                                        .background(LibraryNavy.copy(alpha = .83f), RoundedCornerShape(12.dp))
                                 ) {
                                     Icon(if (book.id in favoriteIds) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                         if (book.id in favoriteIds) "Usuń z ulubionych" else "Dodaj do ulubionych",
-                                        tint = if (book.id in favoriteIds) Color(0xFFFFAE90) else Color.White)
+                                        tint = if (book.id in favoriteIds) Color(0xFFFFD1B0) else Color.White)
                                 }
                             }
                             Spacer(Modifier.height(10.dp))
@@ -845,7 +854,7 @@ internal fun LibraryScreen(
                             Spacer(Modifier.height(5.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(book.format.uppercase(), fontSize = 9.sp, letterSpacing = 1.5.sp,
-                                    color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
+                                    color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                                 Spacer(Modifier.width(7.dp))
                                 Text((readingStatuses[book.id] ?: ReadingStatus.PLANNED).label,
                                     fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -854,7 +863,7 @@ internal fun LibraryScreen(
                         }
                     } else {
                         Surface(
-                            color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(15.dp),
+                            color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(17.dp),
                             modifier = Modifier.fillMaxWidth().clickable {
                                 if (multiSelect) selectBook(book.id) else onOpen(book)
                             }
