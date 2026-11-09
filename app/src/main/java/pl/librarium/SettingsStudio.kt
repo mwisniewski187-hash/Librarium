@@ -110,7 +110,7 @@ private fun StudioPagePreview(palette: Int, font: Float, leading: Float, margin:
 }
 
 @Composable
-fun SettingsStudio(
+internal fun SettingsStudio(
     zDomain: String, onZDomain: (String) -> Unit,
     opdsTemplate: String = "", onOpdsTemplate: (String) -> Unit = {},
     annaDomain: String = "", onAnnaDomain: (String) -> Unit = {},
