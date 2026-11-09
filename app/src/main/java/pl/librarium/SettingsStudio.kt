@@ -102,6 +102,7 @@ fun SettingsStudio(
     annaDomain: String = "", onAnnaDomain: (String) -> Unit = {},
     darkMode: Boolean, onDarkMode: (Boolean) -> Unit,
     readingSeconds: Long, dailySeconds: List<Long>, onImport: () -> Unit,
+    dictionaryEntries: Int = 0, onDictionaryImport: () -> Unit = {},
     onBackupExport: () -> Unit = {}, onBackupImport: () -> Unit = {}, backupBusy: Boolean = false,
     onWebDavUpload: (String, String, String, String) -> Unit = { _, _, _, _ -> },
     onWebDavRestore: (String, String, String, String) -> Unit = { _, _, _, _ -> },
@@ -441,6 +442,19 @@ fun SettingsStudio(
                                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                                     Text("Trwa przetwarzanie plików. Nie zamykaj aplikacji.",
                                         fontSize = 12.sp)
+                                }
+                            }
+                            StudioPanel("Słownik offline",
+                                "Własny słownik bez internetu — import pliku tekstowego UTF-8 TSV.") {
+                                Text("Zainstalowane hasła: " + dictionaryEntries,
+                                    fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                                Text("Każda linia: słowo, TAB, definicja. Maksymalnie 60 000 haseł " +
+                                    "w pliku do 12 MB. Słownik pozostaje lokalnie i jest dołączany do kopii.",
+                                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                OutlinedButton(onClick = onDictionaryImport) {
+                                    Icon(Icons.Rounded.MenuBook, null, Modifier.size(16.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Zaimportuj słownik TSV")
                                 }
                             }
                             StudioPanel("WebDAV — kopia na własnym serwerze",
