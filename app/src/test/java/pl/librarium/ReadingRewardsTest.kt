@@ -45,6 +45,15 @@ class ReadingRewardsTest {
         assertEquals(100, pets.last().unlockLevel)
     }
 
+    @Test fun milestoneMedalsUnlockAtExactLevels() {
+        assertTrue(ReadingRewards.unlockedMilestones(1).isEmpty())
+        assertEquals("Pierwsze rozdziały", ReadingRewards.nextMilestone(1)?.second)
+        assertEquals(1, ReadingRewards.unlockedMilestones(2).size)
+        assertEquals(2, ReadingRewards.unlockedMilestones(5).size)
+        assertEquals(100, ReadingRewards.milestones.last().first)
+        assertEquals(null, ReadingRewards.nextMilestone(100))
+    }
+
     @Test fun levelProgressNeverExceedsOne() {
         val result = ReadingRewards.progress(5_000_000L)
         assertTrue(result.fraction in 0f..1f)
