@@ -57,6 +57,8 @@ import pl.librarium.network.CatalogBook
 import pl.librarium.network.RemoteCatalog
 import pl.librarium.network.OpdsCatalog
 import pl.librarium.network.SafeSourceUrl
+import pl.librarium.network.ShadowCatalogClient
+import pl.librarium.network.ZLibrarySession
 import pl.librarium.reader.ReaderScreen
 
 private val Ink = Color(0xFF172D2C)
@@ -229,7 +231,14 @@ private fun LibrariumApp(db: LibraryDb, darkMode: Boolean, onDarkMode: (Boolean)
                         remove = { db.deleteBook(it); refresh() },
                         onMetadataUpdated = { refresh() }
                     )
-                    Tab.DISCOVER -> DiscoverScreen(remote, zDomain, opdsTemplate, annaDomain, ::beginDownload)
+                    Tab.DISCOVER -> DiscoverScreen(remote, zDomain, opdsTemplate, annaDomain, ::beginDownload,
+                        authenticatedImport = { book ->
+                            val temporary = remote.download(book) {}
+                            try {
+                                importer.importDownloaded(temporary, book.title, book.author)
+                                refresh()
+                            } finally { temporary.delete() }
+                        })
                     Tab.DOWNLOADS -> DownloadsScreen(downloadJobs, onLibrary = { tab = Tab.LIBRARY },
                         onCancel = { workManager.cancelWorkById(it) })
                     Tab.SETTINGS -> SettingsStudio(
@@ -893,10 +902,12 @@ private fun BookCover(title: String, format: String, modifier: Modifier = Modifi
 @Composable
 private fun DiscoverScreen(
     remote: RemoteCatalog, zDomain: String, opdsTemplate: String,
-    annaDomain: String, download: (CatalogBook) -> Unit
+    annaDomain: String, download: (CatalogBook) -> Unit,
+    authenticatedImport: suspend (CatalogBook) -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val opds = remember { OpdsCatalog() }
+    val shadow = remember { ShadowCatalogClient() }
     val sources = listOf("Gutenberg", "Wolne Lektury", "Open Library", "OPDS", "Z-Library β", "Anna’s Archive")
     fun openInBrowser(target: String) {
         try {
@@ -910,6 +921,9 @@ private fun DiscoverScreen(
     var searching by remember { mutableStateOf(false) }
     var results by remember { mutableStateOf<List<CatalogBook>>(emptyList()) }
     var error by remember { mutableStateOf("") }
+    var accountBusy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("") }
+    var zSession by remember { mutableStateOf<ZLibrarySession?>(null) }
     fun search() {
         if (query.isBlank()) return
         searching = true; error = ""; results = emptyList()
@@ -920,7 +934,7 @@ private fun DiscoverScreen(
                     1 -> remote.searchWolneLektury(query)
                     2 -> remote.searchOpenLibrary(query)
                     3 -> opds.search(opdsTemplate, query)
-                    4 -> remote.searchZLibrary(zDomain, query)
+                    4 -> shadow.search(zDomain, query, zSession)
                     else -> emptyList()
                 }
             } catch (e: Exception) { error = e.message ?: "Nie udało się pobrać wyników" }
@@ -989,6 +1003,68 @@ private fun DiscoverScreen(
                 Text("Szukaj w przeglądarce")
             }
         }
+        if (selected == 4 && zDomain.isNotBlank()) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp)) {
+                ZLibraryAccountPanel(
+                    connected = zSession?.host == runCatching {
+                        SafeSourceUrl.configuredDomain(zDomain)
+                    }.getOrNull(),
+                    busy = accountBusy,
+                    onDiagnostics = {
+                        scope.launch {
+                            accountBusy = true; status = ""; error = ""
+                            try { status = shadow.diagnostics(zDomain) }
+                            catch (e: Exception) { error = e.message ?: "Test EAPI nie powiódł się" }
+                            finally { accountBusy = false }
+                        }
+                    },
+                    onLogin = { email, password ->
+                        scope.launch {
+                            accountBusy = true; error = ""; status = ""
+                            try {
+                                zSession = shadow.login(zDomain, email, password)
+                                status = "Sesja aktywna; możesz wyszukiwać i pobierać książki."
+                            } catch (e: Exception) {
+                                error = "Logowanie EAPI: " + (e.message ?: "brak dostępu") +
+                                    ". Jeżeli API odrzuca poprawne hasło, użyj własnych tokenów."
+                            } finally { accountBusy = false }
+                        }
+                    },
+                    onTokenSession = { id, key ->
+                        try {
+                            zSession = shadow.session(zDomain, id, key)
+                            error = ""; status = "Sesja tokenowa jest ustawiona. Wykonaj wyszukiwanie."
+                        } catch (e: Exception) { error = e.message ?: "Błędna sesja" }
+                    },
+                    onDisconnect = {
+                        zSession = null
+                        status = "Sesja zamknięta."
+                    }
+                )
+            }
+        }
+        if (selected == 5 && annaDomain.isNotBlank()) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 7.dp)) {
+                AnnaMemberPanel(accountBusy) { md5, key, extension ->
+                    scope.launch {
+                        accountBusy = true; error = ""; status = "Sprawdzam link członkowski…"
+                        try {
+                            val direct = shadow.resolveAnnaFastDownload(annaDomain, md5, key)
+                            status = "Pobieram plik z uprawnionego adresu…"
+                            authenticatedImport(CatalogBook(
+                                md5, "Anna’s Archive " + md5.take(10), "Nieznany autor",
+                                extension, "?", null, direct, "Anna’s Archive"
+                            ))
+                            status = "Zaimportowano plik do biblioteki."
+                        } catch (e: Exception) { error = e.message ?: "Pobieranie nie powiodło się" }
+                        finally { accountBusy = false }
+                    }
+                }
+            }
+        }
+        if (status.isNotBlank()) Text(status, color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp), fontSize = 12.sp)
+        if (accountBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (searching) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error,
             modifier = Modifier.padding(22.dp))
@@ -1012,14 +1088,35 @@ private fun DiscoverScreen(
                         Spacer(Modifier.height(7.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                             Button(
-                                onClick = { download(b) },
-                                enabled = b.downloadUrl != null && b.format in listOf("epub", "pdf"),
+                                onClick = {
+                                    if (b.provider == "Z-Library") {
+                                        scope.launch {
+                                            accountBusy = true; error = ""
+                                            status = "Pobieram autoryzowany link Z-Library…"
+                                            try {
+                                                val active = zSession ?: throw java.io.IOException(
+                                                    "Najpierw połącz konto Z-Library")
+                                                val link = shadow.resolveZLibraryFile(zDomain, b.id, active)
+                                                status = "Pobieram książkę…"
+                                                authenticatedImport(b.copy(downloadUrl = link))
+                                                status = "Zaimportowano książkę do biblioteki."
+                                            } catch (e: Exception) {
+                                                error = e.message ?: "Pobieranie nie powiodło się"
+                                            } finally { accountBusy = false }
+                                        }
+                                    } else download(b)
+                                },
+                                enabled = !accountBusy && b.format in listOf("epub", "pdf") &&
+                                    (b.downloadUrl != null ||
+                                     (b.provider == "Z-Library" && zSession != null)),
                                 contentPadding = PaddingValues(horizontal = 13.dp, vertical = 0.dp),
                                 modifier = Modifier.height(34.dp)
                             ) {
                                 Icon(Icons.Rounded.Download, null, Modifier.size(15.dp))
                                 Spacer(Modifier.width(5.dp))
-                                Text(if (b.downloadUrl == null) "Brak pliku" else "Pobierz", fontSize = 12.sp)
+                                Text(if (b.provider == "Z-Library") "Pobierz z sesją"
+                                    else if (b.downloadUrl == null) "Brak pliku" else "Pobierz",
+                                    fontSize = 12.sp)
                             }
                             if (b.detailsUrl != null) OutlinedButton(
                                 onClick = { openInBrowser(b.detailsUrl) },
