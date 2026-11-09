@@ -25,7 +25,7 @@ import java.util.zip.ZipOutputStream
 class LibraryBackup(private val context: Context, private val helper: LibraryDb) {
     data class RestoreResult(val booksAdded: Int, val booksReused: Int, val notesAdded: Int, val shelvesAdded: Int)
     private data class BookEntry(val id: String, val name: String, val sha: String, val size: Long)
-    private val names = listOf("books", "bookmarks", "reader_notes", "reading_sessions", "collections", "collection_books", "book_tags")
+    private val names = listOf("books", "bookmarks", "reader_notes", "reading_sessions", "collections", "collection_books", "book_tags", "dictionary_entries")
     private val bookLimit = 150L * 1024L * 1024L
     private val archiveLimit = 1024L * 1024L * 1024L
     private val manifestLimit = 24 * 1024 * 1024
@@ -255,6 +255,17 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
                 sql.insertWithOnConflict("book_tags", null, ContentValues().apply {
                     put("book_id", mappedId)
                     put("tag", tag)
+                }, SQLiteDatabase.CONFLICT_IGNORE)
+            }
+            // Global offline dictionary entries can be merged without mapping book IDs.
+            val dictionaryRows = data.optJSONArray("dictionary_entries") ?: JSONArray()
+            for (i in 0 until minOf(dictionaryRows.length(), 60_000)) {
+                val row = dictionaryRows.optJSONObject(i) ?: continue
+                val term = row.optString("term").trim().take(120)
+                val definition = row.optString("definition").trim().take(1800)
+                if (term.isBlank() || definition.isBlank()) continue
+                sql.insertWithOnConflict("dictionary_entries", null, ContentValues().apply {
+                    put("term", term); put("definition", definition)
                 }, SQLiteDatabase.CONFLICT_IGNORE)
             }
             for (table in listOf("bookmarks", "reader_notes", "reading_sessions")) {
