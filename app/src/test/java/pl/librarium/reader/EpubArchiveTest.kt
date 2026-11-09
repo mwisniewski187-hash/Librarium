@@ -22,8 +22,9 @@ class EpubArchiveTest {
                     zip.write(data.toByteArray()); zip.closeEntry()
                 }
                 put("META-INF/container.xml", """<?xml version="1.0"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OPS/book.opf"/></rootfiles></container>""")
-                put("OPS/book.opf", """<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>A test book</dc:title><dc:creator>John</dc:creator></metadata><manifest><item id="a" href="chapter.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="a"/></spine></package>""")
-                put("OPS/chapter.xhtml", "<html><head></head><body><p>HELLO</p></body></html>")
+                put("OPS/book.opf", """<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>A test book</dc:title><dc:creator>John</dc:creator></metadata><manifest><item id="a" href="chapter.xhtml" media-type="application/xhtml+xml"/><item id="n" href="notes.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="a"/></spine></package>""")
+                put("OPS/chapter.xhtml", "<html><head></head><body><p>HELLO</p><a href='notes.xhtml#n1'>1</a></body></html>")
+                put("OPS/notes.xhtml", "<html><head></head><body><aside id='n1'>Treść przypisu między rozdziałami</aside></body></html>")
             }
             EpubArchive(file).use { epub ->
                 assertEquals("A test book" to "John", epub.metadata())
@@ -33,6 +34,10 @@ class EpubArchiveTest {
                 assertTrue(epub.html(0, 110, false, false).contains("HELLO"))
                 assertEquals(1, epub.searchText("hello").size)
                 assertTrue(epub.searchText("hello", 0).isEmpty())
+                assertEquals("Treść przypisu między rozdziałami",epub.footnoteText(0,"notes.xhtml#n1"))
+                assertEquals("Treść przypisu między rozdziałami",epub.footnoteEntryText("OPS/notes.xhtml","n1"))
+                assertNull(epub.footnoteText(0,"../../etc/passwd#x"))
+                assertNull(epub.footnoteText(0,"https://outside.example.org/note#x"))
             }
         } finally { file.delete() }
     }
