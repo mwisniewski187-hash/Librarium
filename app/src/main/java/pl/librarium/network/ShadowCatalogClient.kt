@@ -192,7 +192,17 @@ class ShadowCatalogClient {
 
     fun parseAnnaFastResponse(response: JSONObject): String {
         val err = response.optString("error")
-        if (err.isNotBlank()) throw IOException("Anna’s Archive: " + err.take(150))
+        if (err.isNotBlank()) {
+            val code = err.lowercase()
+            val safe = when {
+                "quota" in code || "limit" in code -> "Przekroczony limit pobrań konta"
+                "key" in code || "membership" in code || "auth" in code ->
+                    "Błędny klucz lub brak uprawnień członkowskich"
+                "md5" in code || "not_available" in code -> "Plik jest niedostępny"
+                else -> "API odmówiło dostępu"
+            }
+            throw IOException("Anna’s Archive: " + safe)
+        }
         val link = response.optString("download_url")
         if (link.isBlank()) throw IOException("API nie zwróciło linku pobrania")
         SafeSourceUrl.https(link)
@@ -210,6 +220,11 @@ class ShadowCatalogClient {
             throw IOException("Podaj prawidłowy klucz członkowski")
         val url = "https://" + host + "/dyn/api/fast_download.json?md5=" +
             md5.lowercase() + "&key=" + URLEncoder.encode(memberKey, "UTF-8")
-        parseAnnaFastResponse(get(url))
+        val payload = try { get(url) } catch (e: IOException) {
+            // Never surface a raw URL/exception: the API requires a secret key in its query.
+            val code = Regex("HTTP [0-9]{3}").find(e.message.orEmpty())?.value
+            throw IOException("Anna’s Archive: " + (code ?: "Błąd połączenia z API"))
+        }
+        parseAnnaFastResponse(payload)
     }
 }
