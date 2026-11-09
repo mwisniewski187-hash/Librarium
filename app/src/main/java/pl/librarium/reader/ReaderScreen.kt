@@ -125,6 +125,9 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
     var searchMatches by remember(book.id) { mutableIntStateOf(0) }
     var searchCurrent by remember(book.id) { mutableIntStateOf(0) }
     var showBookmarks by remember { mutableStateOf(false) }
+    var bookmarkToRename by remember(book.id) { mutableStateOf<Bookmark?>(null) }
+    var bookmarkToDelete by remember(book.id) { mutableStateOf<Bookmark?>(null) }
+    var bookmarkLabelDraft by remember(book.id) { mutableStateOf("") }
     var showNotes by remember { mutableStateOf(false) }
     var showNoteEditor by remember { mutableStateOf(false) }
     var selectedQuote by remember(book.id) { mutableStateOf("") }
@@ -1442,25 +1445,105 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
     )
     if (showBookmarks) AlertDialog(
         onDismissRequest = { showBookmarks = false },
-        title = { Text("Zakładki") },
+        title = { Text("Twoje zakładki") },
         text = {
-            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                if (bookmarks.isEmpty()) Text("Nie masz jeszcze zakładek")
-                bookmarks.forEach { b ->
-                    TextButton(onClick = {
-                        val isPagedBookmark = b.scrollY < 0
-                        val modeChange = pageMode != isPagedBookmark
-                        if (modeChange) {
-                            pageMode = isPagedBookmark
-                            prefs.edit().putBoolean("pageMode", isPagedBookmark).apply()
+            Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("Wróć do zapisanego miejsca albo uporządkuj zakładki.",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(5.dp))
+                if (bookmarks.isEmpty()) Text("Brak zapisanych zakładek", fontSize = 13.sp)
+                bookmarks.forEach { mark ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(
+                            onClick = {
+                                val paged = mark.scrollY < 0
+                                val modeChange = pageMode != paged
+                                if (modeChange) {
+                                    pageMode = paged
+                                    prefs.edit().putBoolean("pageMode", paged).apply()
+                                }
+                                navigateToJump(ReaderJump.bookmark(mark), reloadLayout = modeChange)
+                                showBookmarks = false
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column(Modifier.fillMaxWidth()) {
+                                Text(mark.label, maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
+                                Text("Rozdział " + (mark.chapter + 1),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                            }
                         }
-                        navigateToJump(ReaderJump.bookmark(b), reloadLayout = modeChange)
-                        showBookmarks = false
-                    }) { Text(b.label + if (b.scrollY >= 0) " • pozycja ${b.scrollY}" else "") }
+                        IconButton(onClick = {
+                            bookmarkToRename = mark
+                            bookmarkLabelDraft = mark.label
+                        }) {
+                            Icon(Icons.Rounded.Edit, "Zmień nazwę zakładki",
+                                modifier = Modifier.size(19.dp))
+                        }
+                        IconButton(onClick = { bookmarkToDelete = mark }) {
+                            Icon(Icons.Rounded.DeleteOutline, "Usuń zakładkę",
+                                modifier = Modifier.size(19.dp))
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { showBookmarks = false }) { Text("Zamknij") } }
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                TextButton(onClick = { addCurrentBookmark() }) {
+                    Text("Dodaj bieżącą")
+                }
+                TextButton(onClick = { showBookmarks = false }) { Text("Gotowe") }
+            }
+        }
+    )
+    val renameTarget = bookmarkToRename
+    if (renameTarget != null) AlertDialog(
+        onDismissRequest = { bookmarkToRename = null },
+        title = { Text("Zmień nazwę zakładki") },
+        text = {
+            OutlinedTextField(
+                value = bookmarkLabelDraft,
+                onValueChange = { bookmarkLabelDraft = it.take(120) },
+                label = { Text("Nazwa zakładki") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                supportingText = { Text("Maksymalnie 120 znaków") }
+            )
+        },
+        confirmButton = {
+            TextButton(
+                enabled = bookmarkLabelDraft.trim().isNotEmpty(),
+                onClick = {
+                    if (db.renameBookmark(renameTarget.id, book.id, bookmarkLabelDraft)) {
+                        bookmarks = db.bookmarks(book.id)
+                        bookmarkToRename = null
+                    }
+                }
+            ) { Text("Zapisz") }
+        },
+        dismissButton = {
+            TextButton(onClick = { bookmarkToRename = null }) { Text("Anuluj") }
+        }
+    )
+    val deleteTarget = bookmarkToDelete
+    if (deleteTarget != null) AlertDialog(
+        onDismissRequest = { bookmarkToDelete = null },
+        title = { Text("Usunąć zakładkę?") },
+        text = { Text("„" + deleteTarget.label + "” zostanie usunięta. Tekst książki pozostanie bez zmian.") },
+        confirmButton = {
+            TextButton(onClick = {
+                db.deleteBookmark(deleteTarget.id, book.id)
+                bookmarks = db.bookmarks(book.id)
+                bookmarkToDelete = null
+            }) { Text("Usuń", color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = {
+            TextButton(onClick = { bookmarkToDelete = null }) { Text("Anuluj") }
+        }
     )
 }
 
