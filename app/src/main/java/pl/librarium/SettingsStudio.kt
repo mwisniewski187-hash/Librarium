@@ -129,6 +129,9 @@ fun SettingsStudio(
     var pdfSpread by remember { mutableStateOf(prefs.getBoolean("pdfSpread", true)) }
     var timelineEnabled by remember { mutableStateOf(prefs.getBoolean("timeline", wide)) }
     var animation by remember { mutableIntStateOf(prefs.getInt("turnAnimation", 1).coerceIn(0, 2)) }
+    var animationDuration by remember {
+        mutableFloatStateOf(prefs.getInt("turnDuration", 350).toFloat().coerceIn(120f, 850f))
+    }
     var tapZone by remember { mutableIntStateOf(prefs.getInt("tapZone", 13).coerceIn(0, 30)) }
     var reduceMotion by remember { mutableStateOf(prefs.getBoolean("reduceMotion", false)) }
     var brightness by remember { mutableFloatStateOf(prefs.getInt("brightness", -1).toFloat()) }
@@ -320,6 +323,17 @@ fun SettingsStudio(
                                         }, label = { Text(n) })
                                     }
                                 }
+                                if (animation != 0 && !reduceMotion) {
+                                    Text("Czas przewracania: " + animationDuration.toInt() + " ms",
+                                        fontSize = 12.sp)
+                                    Slider(value = animationDuration, valueRange = 120f..850f,
+                                        onValueChange = {
+                                            animationDuration = it
+                                            prefs.edit().putInt("turnDuration", it.toInt()).apply()
+                                        })
+                                }
+                                Text("Animacja używa płynnej krzywej przyspieszania i nie obraca tekstu.",
+                                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text("Strefy dotykowe przy krawędziach", fontSize = 13.sp)
                                 Row(Modifier.horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(7.dp)) {
