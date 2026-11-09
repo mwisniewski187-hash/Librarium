@@ -65,16 +65,22 @@ fun PdfThumbnailNavigator(
 
 @Composable
 private fun PdfThumbnailCell(file: File, page: Int, selected: Boolean, onSelect: (Int) -> Unit) {
-    var bitmap by remember(file, page) { mutableStateOf<Bitmap?>(null) }
+    val bitmapState = remember(file, page) { mutableStateOf<Bitmap?>(null) }
+    var loadFailed by remember(file, page) { mutableStateOf(false) }
     LaunchedEffect(file, page) {
-        bitmap = withContext(Dispatchers.IO) {
+        loadFailed = false
+        val loaded = withContext(Dispatchers.IO) {
             runCatching { PdfTextTools.render(file, page, maxWidth = 230) }.getOrNull()
         }
+        bitmapState.value = loaded
+        loadFailed = loaded == null
     }
-    DisposableEffect(file, page) {
+    DisposableEffect(bitmapState) {
         onDispose {
-            bitmap?.recycle()
-            bitmap = null
+            // Read current state at disposal, not the initial null captured when
+            // this cell first entered composition.
+            bitmapState.value?.recycle()
+            bitmapState.value = null
         }
     }
     Column(
@@ -88,11 +94,16 @@ private fun PdfThumbnailCell(file: File, page: Int, selected: Boolean, onSelect:
                 .padding(5.dp),
             contentAlignment = Alignment.Center
         ) {
-            val ready = bitmap
-            if (ready != null && !ready.isRecycled) {
-                Image(ready.asImageBitmap(), "Strona " + (page + 1),
-                    modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-            } else CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+            val ready = bitmapState.value
+            when {
+                ready != null && !ready.isRecycled ->
+                    Image(ready.asImageBitmap(), "Strona " + (page + 1),
+                        modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                loadFailed ->
+                    Text("Brak miniatury", style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+            }
         }
         Spacer(Modifier.height(4.dp))
         Text(
