@@ -251,48 +251,15 @@ internal fun ReadingCompanionCard(
             title = { Text("Twoja kolekcja", fontFamily = FontFamily.Serif) },
             text = {
                 Column {
-                    Text("Co poziom dostajesz nowego pupila. Wybierz tego, który ma Ci towarzyszyć.",
-                        fontSize = 12.sp, color = scheme.onSurfaceVariant)
-                    Spacer(Modifier.height(12.dp))
-                    LazyColumn(
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 390.dp),
-                        verticalArrangement = Arrangement.spacedBy(7.dp)
-                    ) {
-                        items(level.level.coerceAtMost(10_000) + 3) { position ->
-                            val unlock = position + 1
-                            val pet = ReadingRewards.petForLevel(unlock)
-                            val available = unlock <= level.level
-                            val selected = unlock == current.unlockLevel
-                            Row(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp))
-                                    .background(if (selected) scheme.primaryContainer else scheme.surfaceVariant)
-                                    .clickable(enabled = available) {
-                                        onChoosePet(unlock)
-                                        collectionVisible = false
-                                    }
-                                    .padding(9.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(Modifier.size(53.dp), contentAlignment = Alignment.Center) {
-                                    if (available) CompanionPortrait(pet, Modifier.size(53.dp),
-                                        animated = false, reducedMotion = true)
-                                    else Icon(Icons.Rounded.Lock, null, Modifier.size(21.dp),
-                                        tint = scheme.onSurfaceVariant)
-                                }
-                                Spacer(Modifier.width(10.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(pet.name, fontSize = 13.sp,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = scheme.onSurface)
-                                    Text(if (available) "Odblokowano na poz. " + unlock
-                                        else "Odblokowanie: poziom " + unlock,
-                                        fontSize = 10.sp, color = scheme.onSurfaceVariant)
-                                }
-                                if (selected) Text("Wybrany", fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold, color = scheme.primary)
-                            }
+
+                    CompanionGallery(
+                        readerLevel = level.level,
+                        selectedPetLevel = current.unlockLevel,
+                        onChoose = { unlock ->
+                            onChoosePet(unlock)
+                            collectionVisible = false
                         }
-                    }
+                    )
                 }
             },
             confirmButton = {
