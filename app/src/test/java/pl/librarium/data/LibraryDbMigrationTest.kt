@@ -56,6 +56,11 @@ class LibraryDbMigrationTest {
             val source = File(context.cacheDir, "sample-library-test.epub").apply { writeText("sample") }
             val b = LocalBook(id="new-book",title="Test",author="",filePath=source.absolutePath,format="epub")
             db.insert(b)
+            assertTrue(db.updateBookMetadata(b.id, "  Poprawiony tytuł  ", "Nowy autor"))
+            assertEquals("Poprawiony tytuł", db.allBooks().single().title)
+            assertEquals("Nowy autor", db.allBooks().single().author)
+            assertFalse(db.updateBookMetadata(b.id, "  ", "Autor"))
+            assertEquals("Poprawiony tytuł", db.allBooks().single().title)
             val a = db.createCollection("Czytane")
             val c = db.createCollection("Kryminały")
             db.setBookInCollection(b.id, a, true)
