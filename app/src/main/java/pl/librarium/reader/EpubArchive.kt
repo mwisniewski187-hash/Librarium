@@ -164,6 +164,38 @@ class EpubArchive(file: File) : Closeable {
         }
     }
 
+    /**
+     * Resolve a footnote inside this EPUB, including references to another XHTML file.
+     * External links, traversal, missing fragments and non-manifest targets are refused.
+     */
+    fun footnoteText(sourceChapter: Int, href: String): String? {
+        if (sourceChapter !in chapters.indices || href.length !in 2..600 ||
+            href.startsWith("http:", true) || href.startsWith("https:", true) ||
+            href.startsWith("//")) return null
+        val fragment = href.substringAfter('#', "").takeIf { it.isNotBlank() } ?: return null
+        val targetId = runCatching {
+            java.net.URLDecoder.decode(fragment, "UTF-8")
+        }.getOrNull()?.takeIf { it.length in 1..160 } ?: return null
+        val filePath = href.substringBefore('#')
+        val path = if (filePath.isEmpty()) chapters[sourceChapter]
+            else resolveRelative(chapters[sourceChapter], filePath) ?: return null
+        if (path !in manifest.values && path !in chapters) return null
+        if (path.substringAfterLast('.').lowercase() !in listOf("xhtml", "html", "htm")) return null
+        return runCatching {
+            val document = xml(readEntry(path))
+            val elements = document.getElementsByTagName("*")
+            for (i in 0 until elements.length) {
+                val element = elements.item(i) as? Element ?: continue
+                if (element.getAttribute("id") == targetId ||
+                    element.getAttribute("xml:id") == targetId) {
+                    return@runCatching element.textContent.replace(Regex("\\s+"), " ")
+                        .trim().take(4000).takeIf { it.isNotEmpty() }
+                }
+            }
+            null
+        }.getOrNull()
+    }
+
     fun coverBytes(): ByteArray? = coverPath?.let { runCatching { readEntry(it) }.getOrNull() }
 
     fun metadata(): Pair<String, String> {
