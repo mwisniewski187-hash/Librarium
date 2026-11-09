@@ -736,7 +736,10 @@ private fun LibraryScreen(
             onDismissRequest = { editingBook = null },
             title = { Text("Edytuj informacje o książce", fontFamily = FontFamily.Serif) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Text("Zmiany dotyczą tylko biblioteki Librarium. Oryginalny plik EPUB/PDF pozostaje bez zmian.",
                         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(
