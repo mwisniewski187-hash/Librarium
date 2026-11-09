@@ -64,7 +64,7 @@ class LibraryDbMigrationTest {
             assertEquals(2, db.collectionMemberships().size)
             db.deleteBook(b)
             assertTrue(db.collectionMemberships().isEmpty())
-            assertFalse(source.exists())
+            assertTrue(source.exists()) // External files must never be deleted by library cleanup.
             assertEquals(2, db.collections().size)
         }
         context.deleteDatabase("librarium.db")
