@@ -12,8 +12,8 @@ android {
         applicationId = "pl.librarium.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 32
-        versionName = "0.32.0-balanced-library"
+        versionCode = 33
+        versionName = "0.33.0-reading-rhythm"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {
