@@ -53,6 +53,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.selection.SelectionContainer
 import pl.librarium.data.Bookmark
 import pl.librarium.data.LibraryDb
@@ -1132,24 +1134,53 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
     )
 
     if (showPdfJump && pdfCount > 0) {
-        var selectedPage by remember(showPdfJump) { mutableFloatStateOf((pdfPage + 1).toFloat()) }
-        AlertDialog(onDismissRequest = { showPdfJump = false },
-            title = { Text("Przejdź do strony") },
+        var pageInput by remember(showPdfJump) {
+            mutableStateOf((displayedPdfPage + 1).toString())
+        }
+        val validPage = PdfPageJump.pageIndex(pageInput, pdfCount)
+        AlertDialog(
+            onDismissRequest = { showPdfJump = false },
+            title = { Text("Przejdź do strony PDF") },
             text = {
-                Column {
-                    Text("Strona ${selectedPage.roundToInt()} z $pdfCount")
-                    if (pdfCount > 1) Slider(value = selectedPage, onValueChange = { selectedPage = it },
-                        valueRange = 1f..pdfCount.toFloat())
-                    Text("Dotknij numeru strony w pasku czytnika, aby ponownie otworzyć ten suwak.", fontSize = 11.sp)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Dokument ma " + pdfCount + " stron. Możesz wpisać dokładny numer.",
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(
+                        value = pageInput,
+                        onValueChange = { raw ->
+                            if (raw.length <= 9) pageInput = raw.filter { it in '0'..'9' }
+                        },
+                        label = { Text("Numer strony (1–" + pdfCount + ")") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        isError = validPage == null,
+                        supportingText = {
+                            if (validPage == null) Text("Wpisz numer od 1 do " + pdfCount)
+                            else Text("Przejdziesz na stronę " + (validPage + 1))
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (pdfCount > 1) {
+                        Slider(
+                            value = (validPage?.plus(1) ?: (displayedPdfPage + 1)).toFloat()
+                                .coerceIn(1f, pdfCount.toFloat()),
+                            onValueChange = { pageInput = it.roundToInt().toString() },
+                            valueRange = 1f..pdfCount.toFloat()
+                        )
+                    }
                 }
             },
-            confirmButton = { TextButton(onClick = {
-                val destination = (selectedPage.roundToInt() - 1).coerceIn(0, pdfCount - 1)
-                pdfPage = PdfSpread.start(destination, pdfCount, pdfColumns == 2)
-                db.updatePdfPage(book.id, pdfPage)
-                showPdfJump = false
-            }) { Text("Przejdź") } },
-            dismissButton = { TextButton(onClick = { showPdfJump = false }) { Text("Anuluj") } }
+            confirmButton = {
+                TextButton(enabled = validPage != null, onClick = {
+                    val destination = validPage ?: return@TextButton
+                    pdfPage = PdfSpread.start(destination, pdfCount, pdfColumns == 2)
+                    db.updatePdfPage(book.id, pdfPage)
+                    showPdfJump = false
+                }) { Text("Przejdź") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPdfJump = false }) { Text("Anuluj") }
+            }
         )
     }
     if (showAppearance) AlertDialog(
