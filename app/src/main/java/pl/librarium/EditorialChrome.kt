@@ -47,13 +47,29 @@ internal fun EditorialNavigationFrame(
 ) {
     val wide = LocalConfiguration.current.screenWidthDp >= 840
     val scheme = MaterialTheme.colorScheme
+    val palette = LocalUiPalette.current
+    val railTop = when (palette) {
+        1 -> Color(0xFF594365)
+        2 -> Color(0xFF625344)
+        else -> Color(0xFF243C60)
+    }
+    val railBottom = when (palette) {
+        1 -> Color(0xFF362A43)
+        2 -> Color(0xFF40372F)
+        else -> Color(0xFF192940)
+    }
+    val selectedIconColor = when (palette) {
+        1 -> Color(0xFFF0DDF3)
+        2 -> Color(0xFFF1E4CE)
+        else -> LibrarySoftBlue
+    }
 
     if (wide) {
         Row(Modifier.fillMaxSize().background(scheme.background)) {
             Column(
                 Modifier.width(236.dp).fillMaxHeight()
                     .background(Brush.verticalGradient(
-                        listOf(Color(0xFF243C60), Color(0xFF192940))
+                        listOf(railTop, railBottom)
                     ))
                     .padding(horizontal = 17.dp, vertical = 25.dp)
             ) {
@@ -75,11 +91,11 @@ internal fun EditorialNavigationFrame(
                     ) {
                         Box(
                             Modifier.size(35.dp).clip(RoundedCornerShape(11.dp))
-                                .background(if (active) LibrarySoftBlue else Color.White.copy(alpha = .09f)),
+                                .background(if (active) selectedIconColor else Color.White.copy(alpha = .09f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(destination.icon, destination.short, modifier = Modifier.size(19.dp),
-                                tint = if (active) LibraryNavy else Color.White.copy(alpha = .72f))
+                                tint = if (active) railBottom else Color.White.copy(alpha = .72f))
                         }
                         Spacer(Modifier.width(11.dp))
                         Column {
@@ -161,11 +177,14 @@ internal fun EditorialNavigationFrame(
 internal fun EditorialBrand(inverse: Boolean = false) {
     val labelColor = if (inverse) Color.White else MaterialTheme.colorScheme.onBackground
     Row(verticalAlignment = Alignment.CenterVertically) {
+        val brandGradient = when (LocalUiPalette.current) {
+            1 -> listOf(Color(0xFFE5CAE8), Color(0xFFB88FC8))
+            2 -> listOf(Color(0xFFF0DFC4), Color(0xFFD6B58D))
+            else -> listOf(Color(0xFF9DB8E7), Color(0xFF6689C4))
+        }
         Box(
             Modifier.size(43.dp).clip(RoundedCornerShape(13.dp))
-                .background(Brush.linearGradient(
-                    listOf(Color(0xFF9DB8E7), Color(0xFF6689C4))
-                )),
+                .background(Brush.linearGradient(brandGradient)),
             contentAlignment = Alignment.Center
         ) {
             Icon(Icons.Rounded.AutoStories, contentDescription = null,
