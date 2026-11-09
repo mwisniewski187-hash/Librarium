@@ -240,7 +240,7 @@ body{background:#e9edf4}
  justify-content:space-between;gap:10px;font-size:11px;color:var(--muted)}
 .rhythm-foot b{color:var(--ink)}
 .recent-demo{display:flex;gap:12px;overflow-x:auto;padding:3px 0 8px}
-.recent-card{display:flex;gap:12px;align-items:center;min-width:213px;width:213px;height:125px;
+.recent-card{display:flex;gap:12px;align-items:center;min-width:213px;width:213px;height:125px;appearance:none;text-align:left;font:inherit;
  padding:10px;background:var(--panel);border:1px solid var(--line);border-radius:16px;
  cursor:pointer;box-shadow:0 4px 15px #2439580c}
 .recent-card .cover{width:70px;height:100px;flex:0 0 70px}
@@ -296,8 +296,8 @@ function recentWidget(){
   return '<div class="section-title"><h2>Ostatnio otwierane</h2><small>Powrót do książki jednym dotknięciem</small></div>'+
     '<div class="recent-demo">'+
       [booklist[1],booklist[0],booklist[2]].map((b,i)=>
-        '<div class="recent-card" data-book="'+(i===0?1:i===1?0:2)+'">'+
-        cover(b,true)+'<div><b>'+html(b.title)+'</b><small>'+html(b.author)+'</small><span>'+(i===0?'Rozdz. 12':i===1?'Rozdz. 4':'Str. 32')+'</span></div></div>'
+        '<button type="button" class="recent-card" data-book="'+(i===0?1:i===1?0:2)+'">'+
+        cover(b,true)+'<div><b>'+html(b.title)+'</b><small>'+html(b.author)+'</small><span>'+(i===0?'Rozdz. 12':i===1?'Rozdz. 4':'Str. 32')+'</span></div></button>'
       ).join('')+'</div>';
 }
 function library(){return `<div class="content">${title('WYDANIE PRYWATNE / NR 01','Moja biblioteka.','Wszystkie światy, które chcesz mieć pod ręką.')}<section class="hero">${cover(booklist[1],true)}<div class="hero-copy"><div class="hero-label">TERAZ CZYTASZ / 001</div><h2>Duma i uprzedzenie</h2><p>Jane Austen · rozdział 12 z 61</p><button class="btn light" data-book="1">Czytaj dalej &nbsp; →</button><div class="progress"><i style="width:68%"></i></div><small>68% książki · 2 godz. 18 min pozostało (demo)</small></div></section><div class="cards"><div class="metric"><div class="symbol">▤</div><b>8</b><small>Książek w bibliotece</small></div><div class="metric"><div class="symbol">◷</div><b>42 min</b><small>Dzisiaj (demo)</small></div><div class="metric"><div class="symbol">✦</div><b>4 dni</b><small>Seria czytania (demo)</small></div><div class="metric"><div class="symbol">◒</div><b>3</b><small>Rozpoczęte książki</small></div></div>${readingWidget()}${recentWidget()}<div class="section-title"><h2>Na półce.</h2><small>Układ zoptymalizowany dla tabletu 13″</small></div><div class="toolbar"><label class="search">⌕ <input id="library-search" placeholder="Tytuł, autor lub ISBN..." value="${html(s.search)}" autocomplete="off"></label><select class="select" id="sort">${['Ostatnio czytane','Tytuł A–Z','Autor A–Z'].map(v=>`<option ${s.sort===v?'selected':''}>${v}</option>`).join('')}</select><div class="segmented"><button class="${s.grid?'sel':''}" data-grid="true">▦ Siatka</button><button class="${!s.grid?'sel':''}" data-grid="false">☷ Lista</button></div></div><div class="chipset">${['Wszystkie','Czytane','Nieprzeczytane','EPUB','PDF'].map(x=>`<button class="chip ${s.filter===x?'sel':''}" data-filter="${x}">${x}</button>`).join('')}</div><div id="shelf-holder">${shelf()}</div></div>`}
