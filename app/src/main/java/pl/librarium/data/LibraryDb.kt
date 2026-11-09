@@ -256,6 +256,12 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
         }
     }
 
+    fun updateReaderNote(noteId: Long, bookId: String, comment: String): Boolean =
+        writableDatabase.update(
+            "reader_notes", ContentValues().apply { put("comment", comment.take(4000)) },
+            "id=? AND book_id=?", arrayOf(noteId.toString(), bookId)
+        ) == 1
+
     fun deleteReaderNote(noteId: Long) {
         writableDatabase.delete("reader_notes", "id=?", arrayOf(noteId.toString()))
     }
