@@ -61,6 +61,23 @@ internal object ReadingRewards {
         return ReaderLevel(level, minutes, (minutes - start).coerceIn(0L, size), size)
     }
 
+    /** Milestone medals are permanent, deterministic unlocks from the lifetime level. */
+    val milestones = listOf(
+        2 to "Pierwsze rozdziały",
+        5 to "Wieczorny czytelnik",
+        10 to "Strażnik opowieści",
+        20 to "Odkrywca światów",
+        35 to "Mistrz biblioteki",
+        50 to "Legenda Librarium",
+        100 to "Wieczny czytelnik"
+    )
+
+    fun nextMilestone(level: Int): Pair<Int, String>? =
+        milestones.firstOrNull { it.first > level }
+
+    fun unlockedMilestones(level: Int): List<Pair<Int, String>> =
+        milestones.filter { it.first <= level }
+
     fun isThemeUnlocked(themeId: Int, level: Int): Boolean =
         themes.firstOrNull { it.id == themeId }?.requiredLevel?.let { level >= it } ?: false
 
