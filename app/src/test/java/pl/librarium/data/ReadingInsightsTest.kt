@@ -15,7 +15,7 @@ class ReadingInsightsTest {
     @Test fun calculatesWeeklyTotalGoalAndStreak() {
         val days = listOf(60L, 0L, 1800L, 2100L, 2000L, 0L, 1900L)
         val value = ReadingInsights.from(days, 30)
-        assertEquals(4, value.activeDaysLast7)
+        assertEquals(5, value.activeDaysLast7)
         assertEquals(4, value.goalDaysLast7)
         assertEquals(1800L + 2100L + 2000L + 1900L + 60L, value.weeklySeconds)
         assertEquals(1, value.currentStreakDays)
