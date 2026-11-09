@@ -113,6 +113,17 @@ class ShadowCatalogClient {
         "EAPI: prawidłowy JSON serwera " + host
     }
 
+    suspend fun verifySession(domain: String, session: ZLibrarySession): Boolean =
+        withContext(Dispatchers.IO) {
+            val host = SafeSourceUrl.configuredDomain(domain)
+            if (session.host != host) throw IOException("Sesja z innego serwera")
+            val profile = get("https://" + host + "/eapi/user/profile", session)
+            if (profile.optJSONObject("user") == null &&
+                profile.optJSONObject("profile") == null)
+                throw IOException("Brak profilu użytkownika w odpowiedzi EAPI")
+            true
+        }
+
     fun parseSearch(response: JSONObject, domain: String): List<CatalogBook> {
         SafeSourceUrl.configuredDomain(domain)
         val books = response.optJSONArray("books")
@@ -131,10 +142,17 @@ class ShadowCatalogClient {
                 val cover = item.optString("cover").takeIf { url ->
                     runCatching { SafeSourceUrl.https(url) }.isSuccess
                 }
+                val details = item.optString("href").takeIf { url ->
+                    runCatching {
+                        SafeSourceUrl.https(url)
+                        java.net.URI(url).host.equals(domain, ignoreCase = true)
+                    }.getOrDefault(false)
+                }
                 add(CatalogBook(
                     id + ":" + hash, item.optString("title", "Bez tytułu").take(300),
                     item.optString("author", "Nieznany autor").take(250),
                     ext, item.optString("language", "?"), cover, null, "Z-Library",
+                    detailsUrl = details,
                     description = "Pobieranie dostępne dla aktywnej sesji z odpowiednimi uprawnieniami."
                 ))
             }
