@@ -7,6 +7,32 @@ import java.time.format.DateTimeFormatter
 /** Portable UTF-8 share text. No external storage or network permission required. */
 object ReadingNoteExport {
     private val dateFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+    /** Portable Markdown with preserved quote/highlight colors. */
+    fun markdown(notes: List<ReaderNote>, books: List<LocalBook>): String {
+        val names = books.associateBy { it.id }
+        val body = buildString {
+            appendLine("# Librarium — notatki z lektur")
+            appendLine()
+            notes.sortedByDescending { it.createdAt }.take(1000).forEach { n ->
+                val book = names[n.bookId]
+                appendLine("## " + (book?.title ?: "Nieznana książka").replace("\n", " "))
+                appendLine("Rozdział " + (n.chapter + 1) + " · " +
+                    Instant.ofEpochMilli(n.createdAt).atZone(ZoneId.systemDefault()).format(dateFormat))
+                appendLine()
+                if (n.quote.isNotBlank()) {
+                    for (line in n.quote.take(2000).lines()) appendLine("> " + line)
+                    appendLine()
+                }
+                if (n.comment.isNotBlank()) appendLine(n.comment.take(4000).replace("\r", "") + "\n")
+                appendLine("*Kolor zaznaczenia: " + n.highlightColor + "*")
+                appendLine()
+                appendLine("---")
+                appendLine()
+            }
+        }
+        return body.take(250_000)
+    }
+
     fun format(notes: List<ReaderNote>, books: List<LocalBook>): String {
         val names = books.associateBy { it.id }
         val body = buildString {
