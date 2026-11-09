@@ -132,6 +132,18 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
         writableDatabase.insertOrThrow("books", null, v)
     }
 
+    /** Change imported metadata without modifying the original EPUB/PDF or reading history. */
+    fun updateBookMetadata(bookId: String, title: String, author: String): Boolean {
+        val cleanTitle = title.trim()
+        val cleanAuthor = author.trim()
+        if (cleanTitle.isEmpty() || cleanTitle.length > 200 || cleanAuthor.length > 200) return false
+        val values = ContentValues().apply {
+            put("title", cleanTitle)
+            put("author", cleanAuthor)
+        }
+        return writableDatabase.update("books", values, "id=?", arrayOf(bookId)) == 1
+    }
+
     fun updateEpubPosition(bookId: String, chapter: Int, scroll: Int) {
         val v = ContentValues().apply {
             put("chapter", chapter); put("scroll_y", scroll.coerceAtLeast(0))
