@@ -47,6 +47,7 @@ import pl.librarium.data.BookImporter
 import pl.librarium.data.LibraryDb
 import pl.librarium.data.LibraryBackup
 import pl.librarium.data.WebDavBackup
+import pl.librarium.data.WebDavAutoSync
 import pl.librarium.data.LocalBook
 import pl.librarium.data.ReadingStatus
 import pl.librarium.data.BookCollection
@@ -102,6 +103,7 @@ private fun LibrariumApp(db: LibraryDb, darkMode: Boolean, onDarkMode: (Boolean)
     var annaDomain by remember { mutableStateOf(preferences.getString("annaDomain", "").orEmpty()) }
     val backupManager = remember(context, db) { LibraryBackup(context, db) }
     val webDavManager = remember(context, backupManager) { WebDavBackup(context, backupManager) }
+    var autoSyncEnabled by remember { mutableStateOf(WebDavAutoSync.enabled(context)) }
     var backupBusy by remember { mutableStateOf(false) }
     var restoreArchive by remember { mutableStateOf<android.net.Uri?>(null) }
     val workManager = remember(context) { WorkManager.getInstance(context) }
@@ -263,22 +265,22 @@ private fun LibrariumApp(db: LibraryDb, darkMode: Boolean, onDarkMode: (Boolean)
                             "application/zip", "application/x-zip-compressed", "application/octet-stream"
                         )) },
                         backupBusy = backupBusy,
-                        onWebDavUpload = { url, username, password ->
+                        onWebDavUpload = { url, username, password, archivePassword ->
                             if (!backupBusy) scope.launch {
                                 backupBusy = true
                                 try {
-                                    val count = webDavManager.upload(url, username, password)
+                                    val count = webDavManager.upload(url, username, password, archivePassword)
                                     message = "Wysłano kopię WebDAV: " + count + " książek."
                                 } catch (e: Exception) {
                                     message = "Błąd wysyłania WebDAV: " + (e.message ?: "nieznany")
                                 } finally { backupBusy = false }
                             }
                         },
-                        onWebDavRestore = { url, username, password ->
+                        onWebDavRestore = { url, username, password, archivePassword ->
                             if (!backupBusy) scope.launch {
                                 backupBusy = true
                                 try {
-                                    val status = webDavManager.restore(url, username, password)
+                                    val status = webDavManager.restore(url, username, password, archivePassword)
                                     refresh()
                                     message = "WebDAV: dodano " + status.booksAdded +
                                         " książek, przywrócono " + status.notesAdded + " notatek."
@@ -286,6 +288,21 @@ private fun LibrariumApp(db: LibraryDb, darkMode: Boolean, onDarkMode: (Boolean)
                                     message = "Błąd pobierania WebDAV: " + (e.message ?: "nieznany")
                                 } finally { backupBusy = false }
                             }
+                        },
+                        autoSyncEnabled = autoSyncEnabled,
+                        onAutoSyncEnable = { url, username, password, archivePassword ->
+                            try {
+                                WebDavAutoSync.enable(context, url, username, password, archivePassword)
+                                autoSyncEnabled = true
+                                message = "Włączono codzienną szyfrowaną kopię WebDAV (.lbr)."
+                            } catch (e: Exception) {
+                                message = "Nie można włączyć kopii: " + (e.message ?: "błąd")
+                            }
+                        },
+                        onAutoSyncDisable = {
+                            WebDavAutoSync.disable(context)
+                            autoSyncEnabled = false
+                            message = "Wyłączono automatyczne kopie WebDAV."
                         }
                     )
                 }
