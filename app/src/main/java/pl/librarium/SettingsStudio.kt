@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import pl.librarium.data.ReadingInsights
 import pl.librarium.reader.ReadingPalettes
 import kotlin.math.roundToInt
 
@@ -582,6 +583,7 @@ fun SettingsStudio(
                         }
                         StudioTab.STATS -> {
                             val minutes = (dailySeconds.lastOrNull() ?: 0L) / 60L
+                            val insights = ReadingInsights.from(dailySeconds, goal)
                             StudioPanel("Twój dzienny cel", "Statystyki pozostają na urządzeniu.") {
                                 Text(minutes.toString() + " / " + goal + " min",
                                     fontFamily = FontFamily.Serif, fontSize = 28.sp)
@@ -593,6 +595,34 @@ fun SettingsStudio(
                                         FilterChip(selected = goal == g, onClick = {
                                             goal = g; goals.edit().putInt("daily_minutes", g).apply()
                                         }, label = { Text(g.toString() + " min") })
+                                    }
+                                }
+                            }
+                            StudioPanel("Regularność czytania",
+                                "Seria jest liczona na podstawie dni, w których faktycznie czytano. " +
+                                "Dzisiejszy dzień nie przerywa serii, dopóki się nie skończy.") {
+                                Row(Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Column {
+                                        Text(insights.currentStreakDays.toString() + " dni",
+                                            fontSize = 25.sp, fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary)
+                                        Text("Obecna seria", fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Column {
+                                        Text(insights.bestStreakInWindowDays.toString() + " dni",
+                                            fontSize = 25.sp, fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface)
+                                        Text("Najdłuższa z 30 dni", fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Column {
+                                        Text(insights.goalDaysLast7.toString() + "/7",
+                                            fontSize = 25.sp, fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface)
+                                        Text("Dni z celem", fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
                             }
@@ -612,13 +642,16 @@ fun SettingsStudio(
                                         }
                                     }
                                 }
+                                Text("W tym tygodniu: " + (insights.weeklySeconds / 3600) +
+                                    " h " + ((insights.weeklySeconds % 3600) / 60) + " min",
+                                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text("Łącznie: " + (readingSeconds / 3600) + " h " +
                                     ((readingSeconds % 3600) / 60) + " min",
                                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
-                    Text("Librarium 0.15 · Reader Position", fontSize = 11.sp,
+                    Text("Librarium 0.33 · Reading Experience", fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
