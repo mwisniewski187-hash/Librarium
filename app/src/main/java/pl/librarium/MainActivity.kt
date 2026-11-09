@@ -377,103 +377,132 @@ private fun LibrariumApp(db: LibraryDb, darkMode: Boolean, onDarkMode: (Boolean)
 
 @Composable
 private fun PageHeading(eyebrow: String, title: String, detail: String) {
-    Column(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 18.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = 15.dp, bottom = 22.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(24.dp).height(3.dp).background(EditorialCoral))
-            Spacer(Modifier.width(10.dp))
-            Text(eyebrow.uppercase(), color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 10.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
+            Box(Modifier.width(24.dp).height(3.dp).clip(RoundedCornerShape(2.dp))
+                .background(MaterialTheme.colorScheme.primary))
+            Spacer(Modifier.width(9.dp))
+            Text(eyebrow.uppercase(), color = MaterialTheme.colorScheme.primary,
+                fontSize = 10.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold)
         }
-        Spacer(Modifier.height(8.dp))
-        Text(title, fontFamily = FontFamily.Serif, fontSize = 42.sp,
-            lineHeight = 45.sp, color = MaterialTheme.colorScheme.onBackground)
-        Spacer(Modifier.height(4.dp))
-        Text(detail, fontSize = 13.sp, lineHeight = 18.sp,
+        Spacer(Modifier.height(9.dp))
+        Text(title, fontFamily = FontFamily.Serif, fontSize = 35.sp,
+            lineHeight = 40.sp, color = MaterialTheme.colorScheme.onBackground,
+            fontWeight = FontWeight.Medium)
+        Spacer(Modifier.height(7.dp))
+        Text(detail, fontSize = 13.sp, lineHeight = 19.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(17.dp))
-        HorizontalDivider(color = MaterialTheme.colorScheme.onBackground.copy(alpha = .17f))
     }
 }
 
 @Composable
 private fun LibraryStat(value: String, label: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
-    Column(
-        Modifier.fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.onBackground.copy(alpha = .19f))
-            .padding(horizontal = 16.dp, vertical = 14.dp)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(16.dp),
+        shadowElevation = 2.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f))
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(label.uppercase(), fontSize = 9.sp, fontWeight = FontWeight.Bold,
-                letterSpacing = 1.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f))
-            Icon(icon, null, Modifier.size(17.dp), tint = EditorialCoral)
+        Column(Modifier.padding(horizontal = 15.dp, vertical = 15.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(33.dp).clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center) {
+                    Icon(icon, null, Modifier.size(17.dp), tint = MaterialTheme.colorScheme.primary)
+                }
+                Spacer(Modifier.weight(1f))
+                Box(Modifier.size(5.dp).clip(RoundedCornerShape(3.dp))
+                    .background(LibraryWarmAccent))
+            }
+            Spacer(Modifier.height(9.dp))
+            Text(value, fontFamily = FontFamily.SansSerif,
+                fontWeight = FontWeight.Bold, fontSize = 23.sp, lineHeight = 28.sp,
+                color = MaterialTheme.colorScheme.onSurface)
+            Text(label, fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Spacer(Modifier.height(12.dp))
-        Text(value, fontFamily = FontFamily.Serif, fontSize = 31.sp, lineHeight = 33.sp,
-            color = MaterialTheme.colorScheme.onBackground)
     }
 }
 
 @Composable
 internal fun ContinueReadingCard(book: LocalBook, onClick: () -> Unit, wide: Boolean) {
     Surface(
-        onClick = onClick, shape = RoundedCornerShape(3.dp),
-        modifier = Modifier.fillMaxWidth().height(if (wide) 248.dp else 214.dp),
-        color = EditorialInk
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().height(if (wide) 246.dp else 211.dp),
+        shape = RoundedCornerShape(22.dp), shadowElevation = 8.dp,
+        color = LibraryNavy
     ) {
-        Row(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxHeight().width(6.dp).background(EditorialCoral))
-            Column(
-                Modifier.weight(1f).fillMaxHeight().padding(
-                    start = if (wide) 27.dp else 16.dp, end = 11.dp,
-                    top = if (wide) 24.dp else 17.dp, bottom = if (wide) 20.dp else 14.dp
-                ), verticalArrangement = Arrangement.SpaceBetween
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
+            listOf(Color(0xFF1C3252), Color(0xFF355481), Color(0xFF5475A8))
+        ))) {
+            Box(Modifier.size(288.dp).align(Alignment.TopEnd)
+                .offset(x = 48.dp, y = (-98).dp)
+                .border(1.dp, Color.White.copy(alpha = .11f),
+                    RoundedCornerShape(150.dp)))
+            Box(Modifier.size(205.dp).align(Alignment.TopEnd)
+                .offset(x = 5.dp, y = (-50).dp)
+                .border(1.dp, Color.White.copy(alpha = .09f),
+                    RoundedCornerShape(120.dp)))
+            Row(
+                Modifier.fillMaxSize().padding(
+                    start = if (wide) 27.dp else 17.dp,
+                    end = if (wide) 27.dp else 15.dp,
+                    top = if (wide) 23.dp else 17.dp,
+                    bottom = if (wide) 23.dp else 17.dp
+                ),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(7.dp).background(EditorialCoral))
-                    Spacer(Modifier.width(9.dp))
-                    Text("TERAZ CZYTASZ / 001",
-                        color = Color(0xFFFFBEAA), letterSpacing = 1.3.sp,
-                        fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                }
-                Column {
-                    Text(book.title, fontFamily = FontFamily.Serif,
-                        fontSize = if (wide) 32.sp else 23.sp,
-                        lineHeight = if (wide) 35.sp else 26.sp,
-                        maxLines = 3, overflow = TextOverflow.Ellipsis, color = Color.White)
-                    Spacer(Modifier.height(9.dp))
-                    Text(book.author.ifBlank { "Nieznany autor" },
-                        fontSize = 12.sp, color = Color(0xFFB4B7BB), maxLines = 1,
-                        overflow = TextOverflow.Ellipsis)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.ArrowForward, null,
-                        tint = Color(0xFFFFAD93), modifier = Modifier.size(19.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("KONTYNUUJ", color = Color.White,
-                        fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, fontSize = 11.sp)
-                    if (wide) {
-                        Spacer(Modifier.width(12.dp))
-                        Text(if (book.format == "pdf") "STR. " + (book.pdfPage + 1)
-                            else "ROZDZ. " + (book.chapter + 1),
-                            fontSize = 10.sp, color = Color(0xFFB4B7BB))
+                Column(Modifier.weight(1f).fillMaxHeight(),
+                    verticalArrangement = Arrangement.SpaceBetween) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(7.dp).clip(RoundedCornerShape(4.dp))
+                            .background(LibraryWarmAccent))
+                        Spacer(Modifier.width(8.dp))
+                        Text("TERAZ CZYTASZ / 001", color = Color(0xFFDCE7FA),
+                            letterSpacing = .9.sp, fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold)
+                    }
+                    Column {
+                        Text(book.title, fontFamily = FontFamily.Serif,
+                            fontSize = if (wide) 30.sp else 21.sp,
+                            lineHeight = if (wide) 34.sp else 26.sp,
+                            maxLines = 3, overflow = TextOverflow.Ellipsis,
+                            color = Color.White)
+                        Spacer(Modifier.height(7.dp))
+                        Text(book.author.ifBlank { "Nieznany autor" },
+                            fontSize = 12.sp, color = Color(0xFFCCD9EC),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Spacer(Modifier.height(9.dp))
+                        Text(
+                            if (book.format == "pdf") "PDF  •  STRONA " + (book.pdfPage + 1)
+                            else "EPUB  •  ROZDZIAŁ " + (book.chapter + 1),
+                            fontSize = 10.sp, color = Color(0xFFDDE7F7)
+                        )
+                    }
+                    Row(
+                        Modifier.clip(RoundedCornerShape(11.dp))
+                            .background(Color.White.copy(alpha = .15f))
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Czytaj dalej", color = Color.White,
+                            fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                        Spacer(Modifier.width(9.dp))
+                        Icon(Icons.Rounded.ArrowForward, null,
+                            tint = Color.White, modifier = Modifier.size(16.dp))
                     }
                 }
-            }
-            Box(
-                Modifier.width(if (wide) 216.dp else 128.dp).fillMaxHeight()
-                    .background(Brush.verticalGradient(
-                        listOf(Color(0xFFE3694C), Color(0xFFB23B2F))
-                    )),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("L", fontFamily = FontFamily.Serif, fontSize = if (wide) 204.sp else 142.sp,
-                    color = Color.White.copy(alpha = .09f), modifier = Modifier.align(Alignment.BottomEnd))
-                LocalBookCover(
-                    book, Modifier.width(if (wide) 132.dp else 89.dp)
-                        .height(if (wide) 188.dp else 135.dp)
-                        .shadow(12.dp, RoundedCornerShape(2.dp))
-                )
+                Spacer(Modifier.width(if (wide) 22.dp else 12.dp))
+                Box(
+                    Modifier.width(if (wide) 138.dp else 90.dp)
+                        .height(if (wide) 194.dp else 139.dp)
+                        .shadow(16.dp, RoundedCornerShape(5.dp))
+                        .clip(RoundedCornerShape(5.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    LocalBookCover(book, Modifier.fillMaxSize())
+                }
             }
         }
     }
