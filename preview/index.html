@@ -2,7 +2,7 @@
 <html lang="pl">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Librarium 0.32 — nowy zrównoważony interfejs | podgląd</title>
+<title>Librarium 0.33 — rytm czytania i ostatnie książki | podgląd</title>
 <style>
 :root{font-family:Inter,"Segoe UI",system-ui,-apple-system,sans-serif;font-size:14px;color-scheme:light;--bg:#f5f5f0;--panel:#fffefa;--panel2:#f0f1e9;--ink:#24372f;--muted:#67796d;--line:#dfe5db;--accent:#9b7642;--forest:#244536;--forestText:#fffef7;--faint:#edf1e9;--shadow:0 10px 40px rgba(31,49,40,.06)}
 :root[data-app-theme="dark"]{color-scheme:dark;--bg:#141c19;--panel:#1e2a24;--panel2:#27352c;--ink:#f3f1e9;--muted:#afc1b2;--line:#36473c;--accent:#d8bc88;--forest:#2e4d3c;--forestText:#fffef7;--faint:#28352c;--shadow:0 10px 45px rgba(0,0,0,.18)}
@@ -223,10 +223,37 @@ body{background:#e9edf4}
  .hero .cover.feature{width:89px;flex-basis:89px}
 }
 
+
+.reading-rhythm{margin-top:17px;padding:20px;border-radius:19px;border:1px solid var(--line);
+  background:var(--panel);box-shadow:0 4px 15px #2439580d}
+.rhythm-title{display:flex;justify-content:space-between;align-items:center}
+.rhythm-title h3{margin:0;font:22px Georgia,serif;color:var(--ink)}
+.rhythm-title p{font-size:11px;color:var(--muted);margin:5px 0}
+.rhythm-icon{font-size:23px;color:#526e9d}
+.reading-bars{display:flex;gap:8px;margin:15px 0 13px;align-items:end}
+.reading-day{flex:1;text-align:center;min-width:0}
+.reading-day strong{display:block;font-size:10px;color:var(--muted);margin-bottom:5px}
+.reading-track{height:54px;border-radius:7px;background:var(--panel2);display:flex;align-items:end;overflow:hidden}
+.reading-track i{display:block;width:100%;border-radius:6px}
+.reading-day span{font-size:10px;color:var(--muted);display:block;margin-top:5px}
+.rhythm-foot{border-top:1px solid var(--line);padding-top:11px;display:flex;
+ justify-content:space-between;gap:10px;font-size:11px;color:var(--muted)}
+.rhythm-foot b{color:var(--ink)}
+.recent-demo{display:flex;gap:12px;overflow-x:auto;padding:3px 0 8px}
+.recent-card{display:flex;gap:12px;align-items:center;min-width:213px;width:213px;height:125px;
+ padding:10px;background:var(--panel);border:1px solid var(--line);border-radius:16px;
+ cursor:pointer;box-shadow:0 4px 15px #2439580c}
+.recent-card .cover{width:70px;height:100px;flex:0 0 70px}
+.recent-card .cover .book-title{font-size:11px}
+.recent-card>div:last-child{display:flex;flex-direction:column;align-self:stretch;flex:1;min-width:0}
+.recent-card b{font-size:12px;line-height:1.35;max-height:50px;overflow:hidden;color:var(--ink)}
+.recent-card small{color:var(--muted);font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.recent-card span{margin-top:auto;color:#526e9d;font-size:10px;font-weight:700}
+
 </style>
 </head>
 <body>
-<div class="intro"><div><b>Librarium <em style="font:normal 13px system-ui;color:#777770"> / Balanced Library 0.32</em></b><div><span>Podgląd UI 0.32 · tablet 13″ · symulacja, nie Android</span></div></div><div style="display:flex;gap:9px"><button id="toggle-device">▣ Tablet / telefon</button><button id="reset-demo">↺ Przywróć ustawienia</button></div></div>
+<div class="intro"><div><b>Librarium <em style="font:normal 13px system-ui;color:#777770"> / Reading Experience 0.33</em></b><div><span>Podgląd UI 0.33 · tablet 13″ · symulacja, nie Android</span></div></div><div style="display:flex;gap:9px"><button id="toggle-device">▣ Tablet / telefon</button><button id="reset-demo">↺ Przywróć ustawienia</button></div></div>
 <div class="shell" id="shell"><aside class="sidebar"><div class="brand"><div class="mark">L</div><div><strong>LIBRARIUM</strong><small>TWÓJ CZYTNIK</small></div></div><div class="side-caption">CZYTELNIA</div><div id="nav-main"></div><div class="side-caption">NARZĘDZIA</div><div id="nav-extra"></div><div class="side-end">BALANCED LIBRARY 0.32<br>WERSJA INTERAKTYWNA<br>Przechowywanie ustawień lokalne</div></aside><section class="workspace"><header class="topbar"><div class="crumb" id="breadcrumb">Moja biblioteka / Wszystkie książki</div><div class="top-actions"><span class="pill">✧ Tryb tabletowy 13″</span><button class="iconbtn" id="quick-theme" title="Przełącz motyw aplikacji">☾</button><div class="avatar">L</div></div></header><main class="main" id="view"></main></section></div>
 <script>
 (()=>{
@@ -259,7 +286,21 @@ const headings={library:'Biblioteka / Wszystkie książki',discover:'Odkrywaj / 
 function nav(){const entries=[['library','▤','Biblioteka'],['discover','⌕','Odkrywaj'],['downloads','⇩','Pobieranie'],['notes','▧','Notatki i zakładki'],['stats','◷','Statystyki']];const extras=[['settings','⚙','Ustawienia']];const mk=([id,ico,name])=>`<button class="navbtn ${s.tab===id&&!s.book?'active':''}" data-tab="${id}"><span>${ico}</span><b>${name}</b></button>`;document.getElementById('nav-main').innerHTML=entries.map(mk).join('');document.getElementById('nav-extra').innerHTML=extras.map(mk).join('')}
 function item(b){return `<button class="book" data-book="${b.id}">${cover(b)}<div class="book-meta"><b>${html(b.t)}</b><small>${html(b.a)} · ${b.type}</small><div class="tinyprogress"><i style="width:${b.p}%"></i></div></div></button>`}
 function shelf(){const q=s.search.toLowerCase();let books=booklist.filter(b=>(s.filter==='Wszystkie'||s.filter==='Czytane'&&b.p>0||s.filter==='Nieprzeczytane'&&b.p===0||s.filter===b.type)&&`${b.t} ${b.a}`.toLowerCase().includes(q));if(s.sort==='Tytuł A–Z')books.sort((a,b)=>a.t.localeCompare(b.t,'pl'));if(s.sort==='Autor A–Z')books.sort((a,b)=>a.a.localeCompare(b.a,'pl'));return books.length?`<div class="shelf ${!s.grid?'list':''}" id="book-shelf">${books.map(item).join('')}</div>`:`<div class="empty">Nie znaleziono książek pasujących do filtrów.</div>`}
-function library(){return `<div class="content">${title('WYDANIE PRYWATNE / NR 01','Moja biblioteka.','Wszystkie światy, które chcesz mieć pod ręką.')}<section class="hero">${cover(booklist[1],true)}<div class="hero-copy"><div class="hero-label">TERAZ CZYTASZ / 001</div><h2>Duma i uprzedzenie</h2><p>Jane Austen · rozdział 12 z 61</p><button class="btn light" data-book="1">Czytaj dalej &nbsp; →</button><div class="progress"><i style="width:68%"></i></div><small>68% książki · 2 godz. 18 min pozostało (demo)</small></div></section><div class="cards"><div class="metric"><div class="symbol">▤</div><b>8</b><small>Książek w bibliotece</small></div><div class="metric"><div class="symbol">◷</div><b>42 min</b><small>Dzisiaj (demo)</small></div><div class="metric"><div class="symbol">✦</div><b>4 dni</b><small>Seria czytania (demo)</small></div><div class="metric"><div class="symbol">◒</div><b>3</b><small>Rozpoczęte książki</small></div></div><div class="section-title"><h2>Na półce.</h2><small>Układ zoptymalizowany dla tabletu 13″</small></div><div class="toolbar"><label class="search">⌕ <input id="library-search" placeholder="Tytuł, autor lub ISBN..." value="${html(s.search)}" autocomplete="off"></label><select class="select" id="sort">${['Ostatnio czytane','Tytuł A–Z','Autor A–Z'].map(v=>`<option ${s.sort===v?'selected':''}>${v}</option>`).join('')}</select><div class="segmented"><button class="${s.grid?'sel':''}" data-grid="true">▦ Siatka</button><button class="${!s.grid?'sel':''}" data-grid="false">☷ Lista</button></div></div><div class="chipset">${['Wszystkie','Czytane','Nieprzeczytane','EPUB','PDF'].map(x=>`<button class="chip ${s.filter===x?'sel':''}" data-filter="${x}">${x}</button>`).join('')}</div><div id="shelf-holder">${shelf()}</div></div>`}
+
+function readingWidget(){
+  const minutes=[18,28,42,0,33,26,42];
+  const bars=minutes.map((m,i)=>'<div class="reading-day"><strong>'+(m||'·')+'</strong><div class="reading-track"><i style="height:'+(m?Math.max(10,Math.min(100,m/30*100)):0)+'%;background:'+(m>=30?'#526e9d':'#a9bfd7')+'"></i></div><span>'+(i===6?'Dziś':'-'+(6-i)+'d')+'</span></div>').join('');
+  return '<section class="reading-rhythm"><div class="rhythm-title"><div><h3>Twój rytm czytania</h3><p>Aktywność z ostatnich 7 dni · dane demonstracyjne</p></div><span class="rhythm-icon">◷</span></div><div class="reading-bars">'+bars+'</div><div class="rhythm-foot"><b>4 dni serii</b><span>6/7 dni aktywności</span></div></section>';
+}
+function recentWidget(){
+  return '<div class="section-title"><h2>Ostatnio otwierane</h2><small>Powrót do książki jednym dotknięciem</small></div>'+
+    '<div class="recent-demo">'+
+      [booklist[1],booklist[0],booklist[2]].map((b,i)=>
+        '<div class="recent-card" data-book="'+(i===0?1:i===1?0:2)+'">'+
+        cover(b,true)+'<div><b>'+html(b.title)+'</b><small>'+html(b.author)+'</small><span>'+(i===0?'Rozdz. 12':i===1?'Rozdz. 4':'Str. 32')+'</span></div></div>'
+      ).join('')+'</div>';
+}
+function library(){return `<div class="content">${title('WYDANIE PRYWATNE / NR 01','Moja biblioteka.','Wszystkie światy, które chcesz mieć pod ręką.')}<section class="hero">${cover(booklist[1],true)}<div class="hero-copy"><div class="hero-label">TERAZ CZYTASZ / 001</div><h2>Duma i uprzedzenie</h2><p>Jane Austen · rozdział 12 z 61</p><button class="btn light" data-book="1">Czytaj dalej &nbsp; →</button><div class="progress"><i style="width:68%"></i></div><small>68% książki · 2 godz. 18 min pozostało (demo)</small></div></section><div class="cards"><div class="metric"><div class="symbol">▤</div><b>8</b><small>Książek w bibliotece</small></div><div class="metric"><div class="symbol">◷</div><b>42 min</b><small>Dzisiaj (demo)</small></div><div class="metric"><div class="symbol">✦</div><b>4 dni</b><small>Seria czytania (demo)</small></div><div class="metric"><div class="symbol">◒</div><b>3</b><small>Rozpoczęte książki</small></div></div>${readingWidget()}${recentWidget()}<div class="section-title"><h2>Na półce.</h2><small>Układ zoptymalizowany dla tabletu 13″</small></div><div class="toolbar"><label class="search">⌕ <input id="library-search" placeholder="Tytuł, autor lub ISBN..." value="${html(s.search)}" autocomplete="off"></label><select class="select" id="sort">${['Ostatnio czytane','Tytuł A–Z','Autor A–Z'].map(v=>`<option ${s.sort===v?'selected':''}>${v}</option>`).join('')}</select><div class="segmented"><button class="${s.grid?'sel':''}" data-grid="true">▦ Siatka</button><button class="${!s.grid?'sel':''}" data-grid="false">☷ Lista</button></div></div><div class="chipset">${['Wszystkie','Czytane','Nieprzeczytane','EPUB','PDF'].map(x=>`<button class="chip ${s.filter===x?'sel':''}" data-filter="${x}">${x}</button>`).join('')}</div><div id="shelf-holder">${shelf()}</div></div>`}
 function discover(){return `<div class="content">${title('ODKRYWAJ KSIĄŻKI','Nowa historia czeka.','Przeglądaj katalogi i odkrywaj literaturę.')}<div class="panel"><h3>Znajdź książkę</h3><p>Integracje online w tym podglądzie są demonstracyjne. Wersja Android wymaga połączenia z aktywnym źródłem.</p><label class="search">⌕ <input id="catalog-search" placeholder="Tytuł, autor, język lub ISBN" style="padding:3px"></label><div class="chipset">${['Wszystkie','Gutenberg','Wolne Lektury','Open Library','OPDS','Z-Library','Anna’s Archive'].map(x=>`<button class="chip ${s.source===x?'sel':''}" data-source="${x}">${x}${x==='Z-Library'?' β':''}</button>`).join('')}</div><p class="hint">${s.source==='Z-Library'?'Android obsługuje EAPI, weryfikację sesji i pobieranie przez /file. Ten podgląd nie przesyła danych logowania.':s.source==='OPDS'?'W Androidzie skonfigurujesz OPDS 1.2/2.0 i prywatne Calibre-Web (HTTP Basic po HTTPS).':'W Androidzie: wspólne wyszukiwanie, filtry EPUB/PDF, prywatne OPDS, Z-Library i Anna’s Archive. Ten podgląd nie pobiera plików.'}</p></div><div class="section-title"><h2>Klasyka literatury</h2><small>Przykładowe okładki</small></div><div class="shelf">${booklist.slice(1,7).map(item).join('')}</div></div>`}
 function downloads(){return `<div class="content">${title('TWOJE TRANSFERY','Pobieranie','Monitoruj pobierane książki i dostępne pliki.')}<div class="twocol"><div class="panel"><h3>Lista pobierania</h3><p>Brak aktywnych transferów. W podglądzie nie uruchamiamy fikcyjnego pobierania z Z-Library.</p><button class="btn" data-tab="discover">Odkrywaj książki →</button></div><div class="panel"><h3>Automatyczny import</h3><p>Docelowo książki pobrane z obsługiwanych źródeł trafiają do biblioteki, zachowując okładki i metadane.</p></div></div></div>`}
 function notes(){return `<div class="content">${title('TWOJE MYŚLI','Notatki i zakładki','Zachowaj ważne fragmenty bez opuszczania książki.')}<div class="twocol"><div class="panel"><h3>Zakładki</h3><div class="rows">${s.bookmark?`<div class="row"><div><b>Witaj w Librarium · strona ${s.page+1}</b><small>Zakładka z podglądu</small></div><button class="btn small ghost" data-open-bookmark="1">Otwórz</button></div>`:'<p>Brak zapisanych zakładek. Podczas czytania kliknij ikonę zakładki.</p>'}</div></div><div class="panel"><h3>Moje adnotacje</h3>${s.notes.length?s.notes.map(n=>`<div class="row"><div><b>${html(n.text)}</b><small>${html(n.book)} · strona ${n.page+1}</small></div></div>`).join(''):'<p>Dodawaj krótkie notatki do aktualnej strony w panelu czytnika.</p>'}</div></div></div>`}
