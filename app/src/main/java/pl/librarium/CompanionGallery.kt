@@ -33,6 +33,17 @@ internal fun CompanionGallery(
             fontFamily = FontFamily.Serif)
         Text("Każdy poziom to nowy pupil. Dotknij odblokowanego, aby zamieszkał na Twojej półce.",
             color = scheme.onSurfaceVariant, fontSize = 12.sp)
+        val medals = ReadingRewards.unlockedMilestones(readerLevel)
+        val nextMedal = ReadingRewards.nextMilestone(readerLevel)
+        if (medals.isNotEmpty()) {
+            Text("Odznaki: " + medals.joinToString(" · ") { it.second },
+                color = scheme.primary, fontSize = 11.sp,
+                fontWeight = FontWeight.Medium)
+        }
+        if (nextMedal != null) {
+            Text("Następna odznaka: " + nextMedal.second + " · poziom " + nextMedal.first,
+                color = scheme.onSurfaceVariant, fontSize = 11.sp)
+        }
         val shown = (readerLevel.coerceAtLeast(1) + 3).coerceAtMost(48)
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 135.dp),
