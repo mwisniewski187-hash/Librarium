@@ -74,6 +74,7 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
     var fontChoice by remember(book.id) { mutableIntStateOf(storedInt("fontChoice", 0)) }
     var savedPersonalProfile by remember(book.id) { mutableStateOf(prefs.contains("custom.font")) }
     var focusMode by remember(book.id) { mutableStateOf(false) }
+    var showTimeline by remember(book.id) { mutableStateOf(prefs.getBoolean("timeline", true)) }
     val availableWidthDp = LocalConfiguration.current.screenWidthDp
     var pageMode by remember(book.id) { mutableStateOf(prefs.getBoolean("pageMode", true)) }
     var requestedSpread by remember(book.id) { mutableStateOf(prefs.getBoolean("twoPages", true)) }
@@ -269,6 +270,40 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
             changeChapter(chapter - 1)
         }
     }
+    fun seekWholeBook(destination: Float) {
+        if (book.format == "pdf") {
+            if (pdfCount <= 0) return
+            val fraction = destination.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+            val next = (fraction * (pdfCount - 1).coerceAtLeast(0)).roundToInt()
+            pdfPage = PdfSpread.start(next, pdfCount, pdfColumns == 2)
+            db.updatePdfPage(book.id, pdfPage)
+            return
+        }
+        val epub = archive ?: return
+        if (epub.chapters.isEmpty()) return
+        val location = ReadingTimelinePosition.seek(destination, chapterWords)
+        val nextChapter = location.chapter.coerceIn(0, epub.chapters.lastIndex)
+        // An old text anchor must not override the explicitly selected position.
+        prefs.edit().remove("anchor_" + book.id).apply()
+        if (nextChapter != chapter) changeChapter(nextChapter)
+        chapterFraction = location.fraction
+        persistFraction()
+        if (nextChapter == chapter) {
+            if (pageMode) {
+                pageIndex = ReadingPosition.page(chapterFraction, pageCount)
+                prefs.edit().putInt("page_" + book.id, pageIndex).apply()
+                webView?.evaluateJavascript("window.scrollTo(" + pageIndex + " * window.innerWidth, 0);", null)
+            } else {
+                val part = chapterFraction
+                webView?.evaluateJavascript(
+                    "(function(){var d=document.scrollingElement||document.documentElement;" +
+                        "window.scrollTo(0,Math.round(" + part +
+                        "*Math.max(0,d.scrollHeight-window.innerHeight)));})()", null)
+            }
+            webView?.postDelayed({ captureAnchor() }, 180)
+        }
+    }
+
     fun readAloud() {
         val source = archive ?: return
         if (speaking) { tts?.stop(); speaking = false; return }
@@ -339,6 +374,14 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                 IconButton(onClick = { showAppearance = true }) {
                     Icon(Icons.Rounded.TextFields, "Wygląd tekstu", tint = foreground)
                 }
+            }
+            IconButton(onClick = {
+                showTimeline = !showTimeline
+                prefs.edit().putBoolean("timeline", showTimeline).apply()
+            }) {
+                Icon(Icons.Rounded.Timeline,
+                    if (showTimeline) "Ukryj oś postępu" else "Pokaż oś postępu",
+                    tint = foreground)
             }
             IconButton(onClick = { focusMode = true }) {
                 Icon(Icons.Rounded.Fullscreen, "Tryb skupienia", tint = foreground)
@@ -574,6 +617,25 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
             }
         }
         HorizontalDivider(color = foreground.copy(alpha = .09f))
+        if (!focusMode && showTimeline && book.format == "epub" && archive != null) {
+            ReadingTimeline(
+                progress = ReadingTimelinePosition.progress(chapter, chapterFraction, chapterWords),
+                subtitle = "Rozdział " + (chapter + 1) + " z " + archive.chapters.size +
+                    "  ·  " + if (pageMode) "Strona " + (pageIndex + 1) + " z " + pageCount else "Przewijanie",
+                foreground = foreground, accent = readerAccent,
+                onSeek = { seekWholeBook(it) }
+            )
+            HorizontalDivider(color = foreground.copy(alpha = .08f))
+        }
+        if (!focusMode && showTimeline && book.format == "pdf" && pdfCount > 0) {
+            ReadingTimeline(
+                progress = if (pdfCount <= 1) 0f else displayedPdfPage.toFloat() / (pdfCount - 1),
+                subtitle = "PDF  ·  Strona " + (displayedPdfPage + 1) + " z " + pdfCount,
+                foreground = foreground, accent = readerAccent,
+                onSeek = { seekWholeBook(it) }
+            )
+            HorizontalDivider(color = foreground.copy(alpha = .08f))
+        }
         if (!focusMode && book.format == "epub" && archive != null) {
             Row(
                 Modifier.fillMaxWidth().height(61.dp).padding(horizontal = 12.dp),
@@ -584,7 +646,7 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                     Text(if (pageMode) "Strona" else "Poprzedni", color = readerAccent, fontSize = 12.sp)
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(if (pageMode) "${pageIndex + 1} / $pageCount · ${(ReadingPosition.bookProgress(chapter, archive.chapters.size, chapterFraction) * 100).roundToInt()}%" else "${chapter + 1} / ${archive.chapters.size}",
+                    Text(if (pageMode) "${pageIndex + 1} / $pageCount · ${(ReadingTimelinePosition.progress(chapter, chapterFraction, chapterWords) * 100).roundToInt()}%" else "${chapter + 1} / ${archive.chapters.size}",
                         color = foreground.copy(alpha = .65f), fontSize = 12.sp)
                     val minutes = ReadingTime.remainingMinutes(chapterWords, chapter, chapterFraction)
                     if (minutes > 0) Text("~${minutes} min do końca", color = foreground.copy(alpha = .5f), fontSize = 10.sp)
@@ -930,6 +992,17 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                 Text("Kolory własnego papieru edytujesz w Reader Studio → Wygląd. Tekst zawsze zachowuje wysoki kontrast.",
                     fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("Kontrast tekstu automatycznie dopasowany do wybranego tła.",
+                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Oś postępu całej książki", modifier = Modifier.weight(1f), fontSize = 12.sp)
+                    Switch(checked = showTimeline, onCheckedChange = {
+                        showTimeline = it
+                        prefs.edit().putBoolean("timeline", it).apply()
+                    })
+                }
+                Text("Przesuń suwak i puść, aby przejść do wybranego miejsca. " +
+                    "Rozdziały EPUB są ważone długością tekstu.",
                     fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(10.dp))
                 Text("Strefy dotykowe zmiany strony", fontWeight = FontWeight.SemiBold)
