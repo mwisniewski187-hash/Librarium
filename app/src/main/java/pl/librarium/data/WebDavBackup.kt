@@ -19,7 +19,7 @@ import java.util.UUID
 class WebDavBackup(private val context: Context, private val library: LibraryBackup) {
     private val maximum = 1050L * 1024L * 1024L
 
-    private fun endpoint(address: String): URL {
+    internal fun endpoint(address: String): URL {
         val uri = SafeSourceUrl.https(address.trim())
         if (uri.rawQuery != null || uri.rawFragment != null ||
             !uri.path.orEmpty().endsWith(".zip", ignoreCase = true))
@@ -49,7 +49,7 @@ class WebDavBackup(private val context: Context, private val library: LibraryBac
             val temp = File(context.cacheDir, "webdav-export-" + UUID.randomUUID() + ".zip")
             try {
                 val count = temp.outputStream().use { library.exportTo(it) }
-                if (temp.length() !in 1..maximum) throw IOException("Zbyt duża kopia WebDAV")
+                if (temp.length() !in 1L..maximum) throw IOException("Zbyt duża kopia WebDAV")
                 val conn = connection(address, username, password)
                 try {
                     conn.requestMethod = "PUT"
