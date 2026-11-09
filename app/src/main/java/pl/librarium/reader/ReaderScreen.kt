@@ -140,6 +140,7 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
     var showToc by remember { mutableStateOf(false) }
     var bookmarks by remember { mutableStateOf(db.bookmarks(book.id)) }
     var webView by remember { mutableStateOf<WebView?>(null) }
+    var pendingReadingJump by remember(book.id) { mutableStateOf<ReaderJump?>(null) }
     val archive = remember(book.id) { if (book.format == "epub") runCatching { EpubArchive(File(book.filePath)) }.getOrNull() else null }
     DisposableEffect(archive) { onDispose { archive?.close() } }
     val pdfCount = remember(book.id) { if (book.format == "pdf") pdfPages(File(book.filePath)) else 0 }
@@ -289,6 +290,42 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
         prefs.edit().putInt("page_${book.id}", 0).apply()
         db.updateEpubPosition(book.id, chapter, position)
     }
+    /**
+     * Search results and bookmarks target a location in the destination chapter,
+     * not an outdated page number from the previously displayed XHTML document.
+     */
+    fun navigateToJump(jump: ReaderJump, reloadLayout: Boolean = false) {
+        val epub = archive ?: return
+        if (jump.chapter !in epub.chapters.indices) return
+        val chapterChanged = chapter != jump.chapter
+        if (chapterChanged) changeChapter(jump.chapter)
+        if (chapterChanged || reloadLayout) {
+            pendingReadingJump = jump
+            chapterFraction = jump.fraction ?: 0f
+            persistFraction()
+            return
+        }
+        chapterFraction = jump.fraction ?: 0f
+        persistFraction()
+        if (pageMode) {
+            val target = jump.pageIndex(pageCount)
+            pageIndex = target
+            prefs.edit().putInt("page_${book.id}", target).apply()
+            webView?.evaluateJavascript("window.scrollTo($target * window.innerWidth,0);", null)
+        } else if (jump.scrollY != null) {
+            webView?.scrollTo(0, jump.scrollY)
+        } else {
+            val target = chapterFraction
+            webView?.evaluateJavascript(
+                "(function(){var d=document.scrollingElement||document.documentElement;" +
+                    "window.scrollTo(0,Math.round($target*Math.max(0,d.scrollHeight-window.innerHeight)));})()",
+                null
+            )
+        }
+        jump.highlightQuery?.let { webView?.findAllAsync(it) }
+        webView?.postDelayed({ captureAnchor() }, 260L)
+    }
+
     fun turnPage(direction: Int) {
         val epub = archive ?: return
         if (pageMode) {
