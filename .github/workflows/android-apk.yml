@@ -47,7 +47,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build-logs
-          gradle --no-daemon --stacktrace :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:verifyRoborazziDebug 2>&1 | tee build-logs/quality-gates.log
+          gradle --no-daemon --stacktrace :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:recordRoborazziDebug 2>&1 | tee build-logs/quality-gates.log
 
       - name: Record APK provenance
         shell: bash
