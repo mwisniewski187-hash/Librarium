@@ -23,11 +23,11 @@ object PdfTextTools {
             PdfRenderer(fd).use { renderer ->
                 require(page in 0 until renderer.pageCount) { "Strona poza dokumentem" }
                 renderer.openPage(page).use { p ->
-                    val scale = min(3f, maxWidth.toFloat() / p.width).coerceAtLeast(.2f)
+                    val (width, height) = PdfRenderBudget.dimensions(
+                        p.width, p.height, maxWidth
+                    )
                     val image = Bitmap.createBitmap(
-                        (p.width * scale).toInt().coerceAtLeast(1),
-                        (p.height * scale).toInt().coerceAtLeast(1),
-                        Bitmap.Config.ARGB_8888
+                        width, height, Bitmap.Config.ARGB_8888
                     )
                     Canvas(image).drawColor(Color.WHITE)
                     p.render(image, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
