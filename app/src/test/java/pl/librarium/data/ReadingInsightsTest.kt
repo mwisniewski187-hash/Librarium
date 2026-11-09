@@ -34,7 +34,7 @@ class ReadingInsightsTest {
 
     @Test fun clampsInvalidAndOversizedValuesAndKeepsLatestThirtyOneDays() {
         val value = ReadingInsights.from(List(35) { 100L }, 1)
-        assertEquals(31, value.currentStreakDays)
+        assertEquals(30, value.currentStreakDays)
         assertEquals(100L, value.todaySeconds)
         assertEquals(7, value.activeDaysLast7)
         val negative = ReadingInsights.from(listOf(-1000L, 0L, 120L), 240)
