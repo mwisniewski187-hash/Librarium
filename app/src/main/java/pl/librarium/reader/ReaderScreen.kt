@@ -49,6 +49,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.text.selection.SelectionContainer
 import pl.librarium.data.Bookmark
 import pl.librarium.data.LibraryDb
 import pl.librarium.data.LocalBook
@@ -63,6 +65,7 @@ private val Gold = Color(0xFFC4A46D)
 @Composable
 fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("reader_settings", android.content.Context.MODE_PRIVATE) }
     fun storedInt(key: String, default: Int): Int = prefs.getInt("${book.id}.$key", prefs.getInt(key, default))
     fun storeInt(key: String, value: Int) { prefs.edit().putInt("${book.id}.$key", value).apply() }
@@ -104,6 +107,10 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
     var pdfPage by remember(book.id) { mutableIntStateOf(book.pdfPage) }
     var showPdfJump by remember(book.id) { mutableStateOf(false) }
     var showPdfCrop by remember(book.id) { mutableStateOf(false) }
+    var showPdfOcr by remember(book.id) { mutableStateOf(false) }
+    var pdfOcrText by remember(book.id) { mutableStateOf("") }
+    var pdfOcrBusy by remember(book.id) { mutableStateOf(false) }
+    var pdfCropBusy by remember(book.id) { mutableStateOf(false) }
     var pdfCrop by remember(book.id) { mutableFloatStateOf(storedInt("pdfCrop", 0).toFloat().coerceIn(0f, 12f)) }
     var pdfSpread by remember(book.id) { mutableStateOf(prefs.getBoolean("pdfSpread", true)) }
     val pdfColumns = PageLayout.spreadColumns(availableWidthDp, pdfSpread)
@@ -345,6 +352,24 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
             if (book.format == "pdf") {
                 TextButton(onClick = { showPdfCrop = true }) {
                     Text("Marginesy", fontSize = 12.sp, color = foreground)
+                }
+                IconButton(enabled = !pdfOcrBusy, onClick = {
+                    if (pdfOcrBusy) return@IconButton
+                    pdfOcrBusy = true
+                    scope.launch {
+                        try {
+                            pdfOcrText = PdfTextTools.recognizeLatinPage(
+                                File(book.filePath), displayedPdfPage)
+                            if (pdfOcrText.isBlank()) pdfOcrText =
+                                "Na tej stronie nie znaleziono rozpoznawalnego tekstu."
+                            showPdfOcr = true
+                        } catch (e: Exception) {
+                            pdfOcrText = "OCR nie powiodło się: " + (e.message ?: "błąd modelu")
+                            showPdfOcr = true
+                        } finally { pdfOcrBusy = false }
+                    }
+                }) {
+                    Icon(Icons.Rounded.DocumentScanner, "Rozpoznaj tekst PDF offline", tint = foreground)
                 }
                 IconButton(onClick = { showPdfJump = true }) {
                     Icon(Icons.Rounded.FindInPage, "Przejdź do strony PDF", tint = foreground)
@@ -725,6 +750,23 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                     pdfCrop = it
                     storeInt("pdfCrop", it.roundToInt())
                 }, valueRange = 0f..12f)
+                OutlinedButton(
+                    enabled = !pdfCropBusy,
+                    onClick = {
+                        pdfCropBusy = true
+                        scope.launch {
+                            try {
+                                val suggested = withContext(Dispatchers.IO) {
+                                    val bitmap = PdfTextTools.render(File(book.filePath), displayedPdfPage, 950)
+                                    try { PdfTextTools.suggestedCrop(bitmap) }
+                                    finally { bitmap.recycle() }
+                                }
+                                pdfCrop = suggested
+                                storeInt("pdfCrop", suggested.roundToInt())
+                            } finally { pdfCropBusy = false }
+                        }
+                    }
+                ) { Text(if (pdfCropBusy) "Analizuję stronę…" else "Automatycznie dobierz margines") }
                 Text("W przypadku ilustracji przy brzegu strony zmniejsz przycięcie.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
             }
@@ -733,6 +775,24 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
         dismissButton = { TextButton(onClick = { pdfCrop = 0f; storeInt("pdfCrop", 0) }) { Text("Reset") } }
     )
 
+    if (showPdfOcr && book.format == "pdf") ReaderSidePanel(
+        title = "Tekst ze strony PDF (OCR offline)",
+        background = background, foreground = foreground, onDismiss = { showPdfOcr = false }
+    ) {
+        Text("Strona " + (displayedPdfPage + 1) +
+            ". Rozpoznawanie łacińskiego alfabetu działa bez internetu.",
+            color = foreground.copy(alpha = .7f), fontSize = 12.sp)
+        Spacer(Modifier.height(10.dp))
+        SelectionContainer {
+            Text(pdfOcrText, color = foreground, fontSize = 15.sp, lineHeight = 23.sp)
+        }
+        Spacer(Modifier.height(15.dp))
+        OutlinedButton(onClick = {
+            val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                as android.content.ClipboardManager
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Librarium OCR", pdfOcrText))
+        }) { Text("Kopiuj rozpoznany tekst") }
+    }
     if (showFootnote) ReaderSidePanel(
         title = "Przypis", background = background, foreground = foreground,
         onDismiss = { showFootnote = false }
