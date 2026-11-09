@@ -21,7 +21,9 @@ data class CatalogBook(
     val language: String,
     val coverUrl: String?,
     val downloadUrl: String?,
-    val provider: String
+    val provider: String,
+    val detailsUrl: String? = null,
+    val description: String = ""
 )
 
 class RemoteCatalog(private val context: Context) {
@@ -79,6 +81,78 @@ class RemoteCatalog(private val context: Context) {
                     b.optJSONArray("languages")?.optString(0) ?: "?",
                     formats.optString("image/jpeg").takeIf { it.startsWith("https://") },
                     link.takeIf { it.startsWith("https://") }, "Project Gutenberg"
+                ))
+            }
+        }
+    }
+
+
+    // Wolne Lektury do not offer a server-side keyword filter for /api/books/.
+    // Cache the bounded public index for this app session and filter titles/authors locally.
+    @Volatile private var wolneIndex: JSONArray? = null
+
+    private fun getArray(url: String, limit: Int = 8_000_000): JSONArray {
+        val connection = connection(url)
+        return try {
+            if (connection.responseCode !in 200..299) throw IOException("HTTP " + connection.responseCode)
+            JSONArray(readLimitedText(connection, limit))
+        } finally { connection.disconnect() }
+    }
+
+    suspend fun searchWolneLektury(query: String): List<CatalogBook> = withContext(Dispatchers.IO) {
+        val index = wolneIndex ?: getArray("https://wolnelektury.pl/api/books/?format=json").also {
+            wolneIndex = it
+        }
+        val needle = query.trim().lowercase(java.util.Locale.forLanguageTag("pl"))
+        if (needle.length < 2) return@withContext emptyList()
+        val candidates = buildList {
+            for (i in 0 until index.length()) {
+                val entry = index.optJSONObject(i) ?: continue
+                val text = entry.optString("title") + " " + entry.optString("author")
+                if (text.lowercase(java.util.Locale.forLanguageTag("pl")).contains(needle)) {
+                    add(entry)
+                    if (size >= 16) break
+                }
+            }
+        }
+        candidates.mapNotNull { entry ->
+            val slug = entry.optString("slug")
+            if (!slug.matches(Regex("[a-zA-Z0-9-]{1,160}"))) return@mapNotNull null
+            val details = runCatching {
+                getJson("https://wolnelektury.pl/api/books/" + slug + "/?format=json")
+            }.getOrNull()
+            val epub = details?.optString("epub")?.takeIf { it.startsWith("https://") }
+            val pdf = details?.optString("pdf")?.takeIf { it.startsWith("https://") }
+            CatalogBook(
+                slug, entry.optString("title", "Bez tytułu"), entry.optString("author", "Nieznany autor"),
+                if (epub != null) "epub" else "pdf", "pl",
+                entry.optString("simple_thumb").takeIf { it.startsWith("https://") },
+                epub ?: pdf, "Wolne Lektury",
+                entry.optString("url").takeIf { it.startsWith("https://") }
+            )
+        }
+    }
+
+    /** Open Library is a metadata catalog: a listing does NOT imply a freely downloadable EPUB. */
+    suspend fun searchOpenLibrary(query: String): List<CatalogBook> = withContext(Dispatchers.IO) {
+        val url = "https://openlibrary.org/search.json?q=" +
+            URLEncoder.encode(query.trim(), "UTF-8") +
+            "&limit=30&fields=key,title,author_name,cover_i,language,ebook_access"
+        val docs = getJson(url).optJSONArray("docs") ?: JSONArray()
+        buildList {
+            for (i in 0 until docs.length()) {
+                val book = docs.optJSONObject(i) ?: continue
+                val key = book.optString("key")
+                if (!key.matches(Regex("/works/OL[0-9]+W"))) continue
+                val coverId = book.optLong("cover_i", 0L)
+                add(CatalogBook(
+                    key, book.optString("title", "Bez tytułu"),
+                    book.optJSONArray("author_name")?.optString(0) ?: "Nieznany autor",
+                    "epub", book.optJSONArray("language")?.optString(0) ?: "?",
+                    if (coverId > 0L) "https://covers.openlibrary.org/b/id/" + coverId + "-M.jpg" else null,
+                    null, "Open Library",
+                    "https://openlibrary.org" + key,
+                    "Katalog metadanych. Pobieranie zależy od licencji i dostępności wydania."
                 ))
             }
         }
