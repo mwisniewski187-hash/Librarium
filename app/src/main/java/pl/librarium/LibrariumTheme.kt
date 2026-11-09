@@ -16,34 +16,37 @@ import androidx.compose.ui.unit.sp
 /** One source of truth for the real Android app and visual snapshot tests. */
 @Composable
 fun LibrariumTheme(dark: Boolean, content: @Composable () -> Unit) {
+    // Edition 31: editorial print palette, intentionally unlike the former forest-green UI.
     val scheme = if (dark) darkColorScheme(
-        primary = Color(0xFFDEC18B), onPrimary = Color(0xFF26352C),
-        primaryContainer = Color(0xFF345648), onPrimaryContainer = Color(0xFFECE7D7),
-        secondary = Color(0xFFC5D3C9), onSecondary = Color(0xFF1C3029),
-        background = Color(0xFF101A18), onBackground = Color(0xFFF1F0E8),
-        surface = Color(0xFF192822), onSurface = Color(0xFFF1F0E8),
-        surfaceVariant = Color(0xFF293D33), onSurfaceVariant = Color(0xFFADBDB0),
-        outlineVariant = Color(0xFF3B4C42)
+        primary = Color(0xFFFFA181), onPrimary = Color(0xFF211C1B),
+        primaryContainer = Color(0xFF563A35), onPrimaryContainer = Color(0xFFFFD6C6),
+        secondary = Color(0xFFB3C4FF), onSecondary = Color(0xFF242F53),
+        background = Color(0xFF14171D), onBackground = Color(0xFFF0EFEA),
+        surface = Color(0xFF22262D), onSurface = Color(0xFFF0EFEA),
+        surfaceVariant = Color(0xFF333840), onSurfaceVariant = Color(0xFFB5B6BB),
+        outline = Color(0xFF777781), outlineVariant = Color(0xFF42454F)
     ) else lightColorScheme(
-        primary = Color(0xFF24463D), onPrimary = Color.White,
-        primaryContainer = Color(0xFFDEE9DE), onPrimaryContainer = Color(0xFF193A31),
-        secondary = Color(0xFFA27B47), onSecondary = Color.White,
-        background = Color(0xFFF7F5EF), onBackground = Color(0xFF172D2C),
-        surface = Color(0xFFFEFDF9), onSurface = Color(0xFF172D2C),
-        surfaceVariant = Color(0xFFEDECE5), onSurfaceVariant = Color(0xFF66756B),
-        outlineVariant = Color(0xFFD9DED3)
+        primary = EditorialCoral, onPrimary = Color.White,
+        primaryContainer = Color(0xFFFFDDD3), onPrimaryContainer = Color(0xFF612916),
+        secondary = EditorialBlue, onSecondary = Color.White,
+        background = EditorialPaper, onBackground = EditorialInk,
+        surface = EditorialCream, onSurface = EditorialInk,
+        surfaceVariant = Color(0xFFE7E1D6), onSurfaceVariant = Color(0xFF696963),
+        outline = Color(0xFF79756D), outlineVariant = Color(0xFFD9D3C9)
     )
     MaterialTheme(
         colorScheme = scheme,
         shapes = Shapes(
-            small = RoundedCornerShape(10.dp),
-            medium = RoundedCornerShape(16.dp),
-            large = RoundedCornerShape(26.dp)
+            small = RoundedCornerShape(3.dp),
+            medium = RoundedCornerShape(7.dp),
+            large = RoundedCornerShape(11.dp)
         ),
         typography = Typography(
-            headlineLarge = TextStyle(fontFamily = FontFamily.Serif, fontSize = 38.sp, lineHeight = 43.sp),
-            headlineMedium = TextStyle(fontFamily = FontFamily.Serif, fontSize = 29.sp, lineHeight = 35.sp),
-            titleLarge = TextStyle(fontFamily = FontFamily.Serif, fontSize = 22.sp, lineHeight = 29.sp)
+            headlineLarge = TextStyle(fontFamily = FontFamily.Serif, fontSize = 40.sp, lineHeight = 45.sp),
+            headlineMedium = TextStyle(fontFamily = FontFamily.Serif, fontSize = 31.sp, lineHeight = 36.sp),
+            titleLarge = TextStyle(fontFamily = FontFamily.Serif, fontSize = 23.sp, lineHeight = 29.sp),
+            labelLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 13.sp,
+                letterSpacing = .5.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
         ),
         content = content
     )
