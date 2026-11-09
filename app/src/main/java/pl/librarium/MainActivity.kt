@@ -593,7 +593,7 @@ private fun LibraryScreen(
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) {
-                            PageHeading("Twoja czytelnia", "Biblioteka", "Dobre historie zasługują na własne miejsce.")
+                            PageHeading("Wydanie prywatne  /  Nr 01", "Moja biblioteka.", "Wszystkie światy, które chcesz mieć pod ręką.")
                         }
                         FilledTonalIconButton(onClick = onImport, modifier = Modifier.size(46.dp)) {
                             Icon(Icons.Rounded.Add, "Dodaj książkę")
@@ -617,10 +617,10 @@ private fun LibraryScreen(
                     }
                     Spacer(Modifier.height(25.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Twoja półka", fontFamily = FontFamily.Serif, fontSize = 25.sp,
+                        Text("Na półce.", fontFamily = FontFamily.Serif, fontSize = 31.sp,
                             color = MaterialTheme.colorScheme.onBackground)
                         Spacer(Modifier.weight(1f))
-                        Text("${filtered.size} z ${books.size}", fontSize = 12.sp,
+                        Text("KOLEKCJA / " + filtered.size + " Z " + books.size, fontSize = 10.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Spacer(Modifier.height(14.dp))
@@ -632,7 +632,7 @@ private fun LibraryScreen(
                         trailingIcon = if (filter.isNotEmpty()) {{
                             IconButton(onClick = { filter = "" }) { Icon(Icons.Rounded.Close, "Wyczyść") }
                         }} else null,
-                        singleLine = true, shape = RoundedCornerShape(18.dp)
+                        singleLine = true, shape = RoundedCornerShape(4.dp)
                     )
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -782,7 +782,7 @@ private fun LibraryScreen(
                         }) {
                             Box {
                                 LocalBookCover(book, Modifier.fillMaxWidth().aspectRatio(.71f)
-                                    .shadow(9.dp, RoundedCornerShape(9.dp)))
+                                    .shadow(9.dp, RoundedCornerShape(2.dp)))
                                 if (multiSelect) Checkbox(
                                     checked = book.id in selectedIds,
                                     onCheckedChange = { selectBook(book.id) },
@@ -793,16 +793,16 @@ private fun LibraryScreen(
                                 IconButton(
                                     onClick = { menuFor = book },
                                     modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(32.dp)
-                                        .background(Color(0xCC132521), RoundedCornerShape(10.dp))
+                                        .background(EditorialInk.copy(alpha = .89f), RoundedCornerShape(3.dp))
                                 ) { Icon(Icons.Rounded.MoreVert, "Opcje książki", tint = Color.White) }
                                 IconButton(
                                     onClick = { toggleFavorite(book.id) },
                                     modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).size(35.dp)
-                                        .background(Color(0xD9162D27), RoundedCornerShape(11.dp))
+                                        .background(EditorialInk.copy(alpha = .89f), RoundedCornerShape(3.dp))
                                 ) {
                                     Icon(if (book.id in favoriteIds) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                         if (book.id in favoriteIds) "Usuń z ulubionych" else "Dodaj do ulubionych",
-                                        tint = if (book.id in favoriteIds) Color(0xFFFFD49B) else Color.White)
+                                        tint = if (book.id in favoriteIds) Color(0xFFFFAE90) else Color.White)
                                 }
                             }
                             Spacer(Modifier.height(10.dp))
@@ -1005,7 +1005,7 @@ private fun LocalBookCover(book: LocalBook, modifier: Modifier) {
     ) {
         value = pl.librarium.data.LocalCoverThumbnails.get(context, book)
     }
-    Box(modifier.clip(RoundedCornerShape(7.dp))) {
+    Box(modifier.clip(RoundedCornerShape(2.dp))) {
         // A typeset fallback always exists while the first-page thumbnail loads.
         BookCover(book.title, book.format, Modifier.fillMaxSize())
         val cover = cachedCover
@@ -1025,33 +1025,44 @@ private fun LocalBookCover(book: LocalBook, modifier: Modifier) {
 
 @Composable
 private fun BookCover(title: String, format: String, modifier: Modifier = Modifier) {
-    val palettes = listOf(
-        Color(0xFF365A4A) to Color(0xFF142C28),
-        Color(0xFF926E5A) to Color(0xFF3C292A),
-        Color(0xFF747B98) to Color(0xFF2B344D),
-        Color(0xFF9E815D) to Color(0xFF433528),
-        Color(0xFF706A84) to Color(0xFF302F43),
-        Color(0xFF5A7D7B) to Color(0xFF28413D)
+    val jackets = listOf(
+        Color(0xFF283A50) to Color(0xFFFC9C65),
+        Color(0xFFB7503A) to Color(0xFFFFD3A5),
+        Color(0xFF625276) to Color(0xFFF1B6A0),
+        Color(0xFF3C6069) to Color(0xFFF5C87D),
+        Color(0xFF78623F) to Color(0xFFF3DBC5),
+        Color(0xFF583C47) to Color(0xFFF4B699),
+        Color(0xFF293342) to Color(0xFFB9C5FF)
     )
-    val index = ((title.hashCode().toLong() and 0x7FFFFFFFL) % palettes.size).toInt()
-    val pair = palettes[index]
-    Box(modifier.clip(RoundedCornerShape(7.dp)).background(Brush.verticalGradient(listOf(pair.first, pair.second)))) {
-        Box(Modifier.fillMaxSize().padding(7.dp).border(.75.dp, Color(0x55E4D2A6), RoundedCornerShape(2.dp)))
-        Column(Modifier.fillMaxSize().padding(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween) {
-            Text("L I B R A R I U M", color = Color(0xFFDEC99F), fontSize = 6.sp,
-                fontWeight = FontWeight.Medium, maxLines = 1)
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Rounded.AutoStories, contentDescription = null,
-                    tint = Color(0xFFE9D5A9), modifier = Modifier.size(23.dp))
-                Spacer(Modifier.height(9.dp))
-                Text(title, color = Color.White, fontFamily = FontFamily.Serif,
-                    fontSize = 13.sp, lineHeight = 16.sp, maxLines = 5,
-                    textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
+    val index = ((title.hashCode().toLong() and 0x7FFFFFFFL) % jackets.size).toInt()
+    val (ink, highlight) = jackets[index]
+    Box(modifier.background(ink)) {
+        Box(Modifier.align(Alignment.TopEnd).fillMaxHeight().width(9.dp)
+            .background(highlight))
+        Column(
+            Modifier.fillMaxSize().padding(start = 13.dp, end = 18.dp, top = 15.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("L / PRESS", fontSize = 8.sp, letterSpacing = .7.sp,
+                    fontWeight = FontWeight.ExtraBold, color = highlight,
+                    modifier = Modifier.weight(1f), maxLines = 1)
+                Text("ED.31", color = Color.White.copy(alpha = .6f), fontSize = 7.sp)
             }
-            Text(format.uppercase(), color = Color(0xFFE2CCA0),
-                fontSize = 8.sp, letterSpacing = 1.5.sp)
+            Column {
+                Box(Modifier.width(22.dp).height(2.dp).background(highlight))
+                Spacer(Modifier.height(10.dp))
+                Text(title, color = Color.White, fontFamily = FontFamily.Serif,
+                    fontSize = 17.sp, lineHeight = 20.sp,
+                    maxLines = 5, overflow = TextOverflow.Ellipsis)
+            }
+            Column {
+                HorizontalDivider(color = Color.White.copy(alpha = .28f))
+                Spacer(Modifier.height(7.dp))
+                Text(format.uppercase() + "  /  LIBRARIUM",
+                    color = highlight, fontSize = 8.sp,
+                    letterSpacing = .8.sp, maxLines = 1)
+            }
         }
     }
 }
