@@ -441,15 +441,18 @@ private fun LibraryStat(value: String, label: String, icon: androidx.compose.ui.
 
 @Composable
 internal fun ContinueReadingCard(book: LocalBook, onClick: () -> Unit, wide: Boolean) {
+    val featureGradient = when (LocalUiPalette.current) {
+        1 -> listOf(Color(0xFF3E304E), Color(0xFF69547B), Color(0xFF9378A0))
+        2 -> listOf(Color(0xFF4C4037), Color(0xFF756150), Color(0xFF9D876F))
+        else -> listOf(Color(0xFF1C3252), Color(0xFF355481), Color(0xFF5475A8))
+    }
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().height(if (wide) 246.dp else 211.dp),
         shape = RoundedCornerShape(22.dp), shadowElevation = 8.dp,
         color = LibraryNavy
     ) {
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
-            listOf(Color(0xFF1C3252), Color(0xFF355481), Color(0xFF5475A8))
-        ))) {
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(featureGradient))) {
             Box(Modifier.size(288.dp).align(Alignment.TopEnd)
                 .offset(x = 48.dp, y = (-98).dp)
                 .border(1.dp, Color.White.copy(alpha = .11f),
@@ -1176,7 +1179,10 @@ private fun DiscoverScreen(
         Column(Modifier.padding(horizontal = 22.dp)) {
             PageHeading("Indeks otwarty / 02", "Odkryj coś nowego.", "Tysiące historii. Jedno miejsce.")
             Row(
-                Modifier.fillMaxWidth().background(EditorialBlue)
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                    .background(Brush.horizontalGradient(
+                        listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary)
+                    ))
                     .padding(horizontal = 24.dp, vertical = 23.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
