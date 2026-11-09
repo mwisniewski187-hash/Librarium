@@ -139,6 +139,23 @@ private fun LibrariumApp(db: LibraryDb, darkMode: Boolean, onDarkMode: (Boolean)
             message = "Zaimportowano: $imported" + if (errors.isEmpty()) "" else " • ${errors.first()}"
         }
     }
+    var dictionaryCount by remember { mutableIntStateOf(db.dictionarySize()) }
+    val dictionaryPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) scope.launch {
+            try {
+                val loaded = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { db.importDictionary(it) }
+                        ?: throw java.io.IOException("Nie udało się otworzyć pliku słownika")
+                }
+                dictionaryCount = db.dictionarySize()
+                message = "Dodano " + loaded + " haseł słownika offline."
+            } catch (e: Exception) {
+                message = "Błąd słownika: " + (e.message ?: "plik niedostępny")
+            }
+        }
+    }
     val backupWriter = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip")
     ) { uri ->
@@ -259,6 +276,8 @@ private fun LibrariumApp(db: LibraryDb, darkMode: Boolean, onDarkMode: (Boolean)
                         darkMode = darkMode, onDarkMode = onDarkMode,
                         readingSeconds = db.readingTimeSeconds(),
                         dailySeconds = db.dailyReadingSeconds(),
+                        dictionaryEntries = dictionaryCount,
+                        onDictionaryImport = { dictionaryPicker.launch(arrayOf("text/plain", "text/tab-separated-values", "application/octet-stream")) },
                         onImport = { picker.launch(arrayOf("application/epub+zip", "application/pdf")) },
                         onBackupExport = { if (!backupBusy) backupWriter.launch("Librarium-backup.zip") },
                         onBackupImport = { if (!backupBusy) backupReader.launch(arrayOf(
