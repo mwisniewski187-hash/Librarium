@@ -129,6 +129,9 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
     var notes by remember(book.id) { mutableStateOf(db.readerNotes(book.id)) }
     var footnoteText by remember(book.id) { mutableStateOf("") }
     var showFootnote by remember { mutableStateOf(false) }
+    var showDictionary by remember(book.id) { mutableStateOf(false) }
+    var dictionaryWord by remember(book.id) { mutableStateOf("") }
+    var dictionaryDefinition by remember(book.id) { mutableStateOf("") }
     var showToc by remember { mutableStateOf(false) }
     var bookmarks by remember { mutableStateOf(db.bookmarks(book.id)) }
     var webView by remember { mutableStateOf<WebView?>(null) }
@@ -800,6 +803,26 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
             clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Librarium OCR", pdfOcrText))
         }) { Text("Kopiuj rozpoznany tekst") }
     }
+    if (showDictionary) ReaderSidePanel(
+        title = "Słownik offline", background = background, foreground = foreground,
+        onDismiss = { showDictionary = false }
+    ) {
+        Text(dictionaryWord, fontFamily = FontFamily.Serif, fontSize = 22.sp,
+            color = foreground, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(10.dp))
+        SelectionContainer {
+            Text(dictionaryDefinition.ifBlank {
+                "Brak hasła w słowniku. Dodaj plik TSV w Ustawienia → Biblioteka → Słownik offline."
+            }, fontSize = 16.sp, color = foreground, lineHeight = 24.sp)
+        }
+        Spacer(Modifier.height(12.dp))
+        OutlinedButton(onClick = {
+            runCatching {
+                context.startActivity(Intent(Intent.ACTION_VIEW,
+                    Uri.parse("https://pl.wiktionary.org/wiki/" + Uri.encode(dictionaryWord.take(100)))))
+            }
+        }) { Text("Sprawdź również w Wikisłowniku") }
+    }
     if (showFootnote) ReaderSidePanel(
         title = "Przypis", background = background, foreground = foreground,
         onDismiss = { showFootnote = false }
@@ -892,11 +915,11 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                     Row {
                         TextButton(onClick = {
                             val word = selectedQuote.split(Regex("\\s+")).firstOrNull().orEmpty()
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW,
-                                    Uri.parse("https://pl.wiktionary.org/wiki/" + Uri.encode(word.take(100)))))
-                            }
-                        }) { Text("Słownik") }
+                                .trim { !it.isLetter() && !it.isDigit() }.take(120)
+                            dictionaryWord = word
+                            dictionaryDefinition = db.defineOffline(word).orEmpty()
+                            showDictionary = true
+                        }) { Text("Słownik offline") }
                         TextButton(onClick = {
                             runCatching {
                                 context.startActivity(Intent(Intent.ACTION_VIEW,
