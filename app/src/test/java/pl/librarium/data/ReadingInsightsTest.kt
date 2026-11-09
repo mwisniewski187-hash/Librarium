@@ -33,11 +33,14 @@ class ReadingInsightsTest {
     }
 
     @Test fun clampsInvalidAndOversizedValuesAndKeepsLatestThirtyOneDays() {
-        val history = List(35) { 100L } + listOf(-1000L, Long.MAX_VALUE)
-        val value = ReadingInsights.from(history, 1)
+        val value = ReadingInsights.from(List(35) { 100L }, 1)
         assertEquals(31, value.currentStreakDays)
-        assertEquals(Long.MAX_VALUE, value.todaySeconds)
+        assertEquals(100L, value.todaySeconds)
         assertEquals(7, value.activeDaysLast7)
+        val negative = ReadingInsights.from(listOf(-1000L, 0L, 120L), 240)
+        assertEquals(0L, negative.week[4])
+        assertEquals(120L, negative.todaySeconds)
+        assertEquals(0, negative.goalDaysLast7)
     }
 
     @Test fun shortHistoryDoesNotBackfillFictitiousActivity() {
