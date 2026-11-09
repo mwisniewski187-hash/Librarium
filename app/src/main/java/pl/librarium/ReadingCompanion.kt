@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.sp
  * Portraits share an intentional soft-toy visual language, but have distinct silhouettes.
  */
 @Composable
-private fun CompanionPortrait(
+internal fun CompanionPortrait(
     pet: ReaderPet, modifier: Modifier = Modifier,
     animated: Boolean = true, reducedMotion: Boolean = false
 ) {
@@ -185,6 +185,7 @@ internal fun ReadingCompanionCard(
     val wide = LocalConfiguration.current.screenWidthDp >= 720
     val current = ReadingRewards.petForLevel(selectedPetLevel.coerceIn(1, level.level))
     var collectionVisible by remember { mutableStateOf(false) }
+    var petReaction by remember { mutableIntStateOf(0) }
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
@@ -218,18 +219,28 @@ internal fun ReadingCompanionCard(
                 Spacer(Modifier.height(6.dp))
                 Text("Jeszcze " + level.remainingMinutes + " min do kolejnego pupila",
                     fontSize = 10.sp, color = scheme.onPrimaryContainer.copy(alpha = .85f))
+                if (petReaction > 0) {
+                    Text(listOf("Mrrr! ♥", "Miło Cię widzieć!", "Jeszcze jeden rozdział?",
+                        "Dobrze się razem czyta.")[((petReaction - 1) % 4)],
+                        fontSize = 11.sp, fontWeight = FontWeight.Medium,
+                        color = scheme.primary)
+                }
                 Spacer(Modifier.height(6.dp))
                 TextButton(onClick = { collectionVisible = true },
                     contentPadding = PaddingValues(0.dp)) {
                     Text("Kolekcja pupili · " + level.level + " odblokowanych", fontSize = 11.sp)
                 }
             }
-            Surface(onClick = { collectionVisible = true },
+            Surface(onClick = { petReaction++ },
                 shape = RoundedCornerShape(20.dp),
                 color = scheme.surface.copy(alpha = .6f)) {
-                CompanionPortrait(current,
-                    modifier = Modifier.size(if (wide) 140.dp else 106.dp),
-                    reducedMotion = reducedMotion)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CompanionPortrait(current,
+                        modifier = Modifier.size(if (wide) 140.dp else 106.dp),
+                        reducedMotion = reducedMotion)
+                    Text("Dotknij, aby pogłaskać", fontSize = 9.sp,
+                        color = scheme.onSurfaceVariant)
+                }
             }
         }
     }
