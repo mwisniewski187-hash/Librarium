@@ -30,7 +30,7 @@ android {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
             it.systemProperties["robolectric.pixelCopyRenderMode"] = "hardware"
-            it.systemProperties["robolectric.dependency.repo.url"] = "https://repo.maven.apache.org/maven2"
+            it.systemProperties["robolectric.dependency.repo.url"] = "https://maven-central.storage-download.googleapis.com/maven2"
         }
     }
     buildFeatures { compose = true }
