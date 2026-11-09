@@ -122,6 +122,7 @@ fun SettingsStudio(
     var adaptive by remember { mutableStateOf(prefs.getBoolean("adaptiveSpread", true)) }
     var spread by remember { mutableStateOf(prefs.getBoolean("twoPages", true)) }
     var pdfSpread by remember { mutableStateOf(prefs.getBoolean("pdfSpread", true)) }
+    var timelineEnabled by remember { mutableStateOf(prefs.getBoolean("timeline", wide)) }
     var animation by remember { mutableIntStateOf(prefs.getInt("turnAnimation", 1).coerceIn(0, 2)) }
     var tapZone by remember { mutableIntStateOf(prefs.getInt("tapZone", 13).coerceIn(0, 30)) }
     var reduceMotion by remember { mutableStateOf(prefs.getBoolean("reduceMotion", false)) }
@@ -293,6 +294,13 @@ fun SettingsStudio(
                                 option("Rozkładówka PDF", pdfSpread) {
                                     pdfSpread = it; prefs.edit().putBoolean("pdfSpread", it).apply()
                                 }
+                                option("Oś postępu całej książki", timelineEnabled) {
+                                    timelineEnabled = it
+                                    prefs.edit().putBoolean("timeline", it).apply()
+                                }
+                                Text("Przesuń suwak czytnika, aby przejść do rozdziału EPUB lub strony PDF. " +
+                                    "Przeskok następuje dopiero po puszczeniu suwaka.",
+                                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             StudioPanel("Animacja i jasność") {
                                 Text("Przewracanie strony", fontSize = 13.sp)
