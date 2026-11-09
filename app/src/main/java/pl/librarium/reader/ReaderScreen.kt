@@ -734,13 +734,19 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                                         )
                                         if (pageMode) {
                                             view?.postDelayed({
+                                                if (chapter != chapterAtLoad) return@postDelayed
                                                 view.evaluateJavascript("(function(){return Math.max(1, Math.ceil(document.documentElement.scrollWidth / window.innerWidth));})()") { result ->
+                                                    if (chapter != chapterAtLoad) return@evaluateJavascript
+                                                    val jump = pendingReadingJump?.takeIf { it.overridesSavedAnchor(chapterAtLoad) }
                                                     pageCount = result.trim('"').toIntOrNull()?.coerceIn(1, 100000) ?: 1
                                                     val toEnd = jumpToEnd
                                                     jumpToEnd = false
-                                                    val fallback = if (toEnd) pageCount - 1 else
-                                                        ReadingPosition.page(chapterFraction, pageCount)
-                                                    val saved = if (toEnd) null else EpubAnchors.parse(
+                                                    val fallback = when {
+                                                        jump != null -> jump.pageIndex(pageCount)
+                                                        toEnd -> pageCount - 1
+                                                        else -> ReadingPosition.page(chapterFraction, pageCount)
+                                                    }
+                                                    val saved = if (toEnd || jump != null) null else EpubAnchors.parse(
                                                         prefs.getString("anchor_" + book.id, null), chapter)
                                                     fun showPage(index: Int, alreadyScrolled: Boolean) {
                                                         pageIndex = index.coerceIn(0, pageCount - 1)
@@ -749,6 +755,17 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                                                         if (!alreadyScrolled) view.evaluateJavascript(
                                                             "window.scrollTo($pageIndex * window.innerWidth, 0);", null)
                                                         prefs.edit().putInt("page_" + book.id, pageIndex).apply()
+                                                        if (jump != null) {
+                                                            pendingReadingJump = null
+                                                            jump.highlightQuery?.let { phrase ->
+                                                                view.postDelayed({
+                                                                    if (chapter == chapterAtLoad) view.findAllAsync(phrase)
+                                                                }, 250L)
+                                                            }
+                                                            view.postDelayed({
+                                                                if (chapter == chapterAtLoad) captureAnchor()
+                                                            }, 300L)
+                                                        }
                                                     }
                                                     if (saved == null) showPage(fallback, false)
                                                     else view.evaluateJavascript(EpubAnchors.restoreScript(saved, true)) { raw ->
@@ -760,17 +777,34 @@ fun ReaderScreen(book: LocalBook, db: LibraryDb, onClose: () -> Unit) {
                                                 }
                                             }, 200)
                                         } else view?.postDelayed({
+                                            if (chapter != chapterAtLoad) return@postDelayed
+                                            val jump = pendingReadingJump?.takeIf {
+                                                it.overridesSavedAnchor(chapterAtLoad)
+                                            }
                                             fun fallbackScroll() {
-                                                if (chapterFraction > 0f || restoreScroll == 0) {
-                                                    val fraction = chapterFraction.coerceIn(0f, 1f)
+                                                if (jump?.scrollY != null) {
+                                                    view.scrollTo(0, jump.scrollY)
+                                                } else if (chapterFraction > 0f || restoreScroll == 0 || jump != null) {
+                                                    val fraction = (jump?.fraction ?: chapterFraction).coerceIn(0f, 1f)
                                                     view.evaluateJavascript("(function(){var d=document.scrollingElement||document.documentElement;window.scrollTo(0,Math.round($fraction*Math.max(0,d.scrollHeight-window.innerHeight)));})()", null)
                                                 } else view.scrollTo(0, restoreScroll)
                                             }
-                                            val saved = EpubAnchors.parse(
-                                                prefs.getString("anchor_" + book.id, null), chapter)
+                                            val saved = if (jump == null) EpubAnchors.parse(
+                                                prefs.getString("anchor_" + book.id, null), chapter) else null
                                             if (saved == null) fallbackScroll()
                                             else view.evaluateJavascript(EpubAnchors.restoreScript(saved, false)) { raw ->
                                                 if (raw.trim('"') != "ok") fallbackScroll()
+                                            }
+                                            if (jump != null) {
+                                                pendingReadingJump = null
+                                                jump.highlightQuery?.let { phrase ->
+                                                    view.postDelayed({
+                                                        if (chapter == chapterAtLoad) view.findAllAsync(phrase)
+                                                    }, 260L)
+                                                }
+                                                view.postDelayed({
+                                                    if (chapter == chapterAtLoad) captureAnchor()
+                                                }, 350L)
                                             }
                                         }, 180)
                                     }
