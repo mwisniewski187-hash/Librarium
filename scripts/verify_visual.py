@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Strict native screenshot gate. Edition 31 uses reviewed, exact PNG SHA-256 fixtures.
+"""Strict native screenshot gate. Edition 32 uses reviewed, exact PNG SHA-256 fixtures.
 
 The previous PNG baselines are retained for historical comparison; we do not
 silently overwrite those references when intentionally changing the design.
@@ -20,7 +20,8 @@ LEGACY = (
     "paper_themes_tablet", "custom_paper_tablet", "color_picker_dialog"
 )
 EDITION_31 = LEGACY + ("editorial_library_tablet", "editorial_library_phone")
-PINNED = REFERENCE / "edition31.sha256"
+EDITION_32 = EDITION_31 + ("library_amethyst_tablet", "library_sand_tablet")
+PINNED = REFERENCE / ("edition32.sha256" if (REFERENCE / "edition32.sha256").exists() else "edition31.sha256")
 DIFF = ACTUAL / "diffs"
 DIFF.mkdir(parents=True, exist_ok=True)
 errors = []
@@ -40,9 +41,9 @@ if PINNED.exists():
         if parts[1] in digests:
             errors.append("Duplicate visual baseline for " + parts[1])
         digests[parts[1]] = parts[0]
-    names = tuple(name + ".png" for name in EDITION_31)
+    names = tuple(name + ".png" for name in (EDITION_32 if PINNED.name.startswith("edition32") else EDITION_31))
     if set(digests) != set(names):
-        errors.append("Pinned baseline names do not match required eight native screenshot names")
+        errors.append("Pinned baseline names do not match required native screenshot names")
     for name in names:
         actual = ACTUAL / name
         if not actual.is_file():
@@ -72,7 +73,7 @@ if PINNED.exists():
                                 DIFF / (name[:-4] + "_diff.png"))
                 except Exception:
                     pass
-            errors.append(f"{name}: screenshot differs from manually reviewed Edition 31 baseline")
+            errors.append(f"{name}: screenshot differs from the reviewed {PINNED.name} baseline")
 else:
     for name in LEGACY:
         original = REFERENCE / (name + ".png")
@@ -97,4 +98,4 @@ for error in errors:
     print("FAIL: " + error, file=sys.stderr)
 if errors:
     sys.exit(1)
-print(f"Visual regression check PASS: {len(EDITION_31 if PINNED.exists() else LEGACY)} native Compose screenshots")
+print(f"Visual regression check PASS: {len(EDITION_32 if PINNED.name.startswith('edition32') else EDITION_31 if PINNED.exists() else LEGACY)} native Compose screenshots")
