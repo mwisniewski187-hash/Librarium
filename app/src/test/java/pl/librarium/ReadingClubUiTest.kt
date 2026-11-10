@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
+import java.time.LocalDate
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,7 +25,7 @@ class ReadingClubTabletUiTest {
     @get:Rule val rule = createComposeRule()
     private val demo = GameStats(
         185L, listOf(0L, 1200L, 1600L, 1800L, 1900L, 1500L, 2700L),
-        9, 3, 5, 7
+        9, 3, 5, 7, LocalDate.of(2026, 11, 15)
     )
     @Test fun tabletClubAndHabitatAreNativeCompose() {
         rule.setContent {
@@ -54,7 +55,7 @@ class ReadingClubPhoneUiTest {
                 Surface { Column(Modifier.padding(12.dp)) {
                     ReadingClubPanel(
                         stats = GameStats(65L, listOf(0L, 0L, 0L, 600L, 600L, 1300L, 1700L),
-                            3, 1, 1, 3),
+                            3, 1, 1, 3, LocalDate.of(2026, 11, 15)),
                         selectedPetLevel = 1,
                         reducedMotion = true
                     )
