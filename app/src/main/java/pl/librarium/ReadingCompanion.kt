@@ -224,12 +224,90 @@ internal fun CompanionPortrait(
             drawLine(ink.copy(alpha = .45f), Offset(94f * unit, (81f + poseY) * unit),
                 Offset(115f * unit, (76f + poseY) * unit), unit)
         }
-        // A unique halo for every later evolution.
+        // Distinctive details distinguish the species at small thumbnail sizes.
+        when (pet.species) {
+            0 -> {
+                oval(57f, 79f, 26f, 10f, soft)
+                circle(48f, 81f, 2f, ink)
+                circle(92f, 81f, 2f, ink)
+            }
+            1 -> {
+                triangle(53f, 75f, 87f, 75f, 70f, 98f, Color(0xFFFFEDE0))
+                circle(70f, 83f, 3f, Color(0xFF6B4A43))
+            }
+            2 -> {
+                triangle(64f, 72f, 76f, 72f, 70f, 87f, Color(0xFFE7B85D))
+                oval(51f, 96f, 38f, 16f, Color.White.copy(alpha = .36f))
+            }
+            3 -> {
+                oval(58f, 79f, 24f, 13f, soft)
+                circle(60f, 84f, 2.5f, blush)
+                circle(80f, 84f, 2.5f, blush)
+            }
+            4 -> {
+                oval(54f, 77f, 32f, 20f, soft)
+                circle(70f, 81f, 5f, ink)
+            }
+            5 -> {
+                circle(59f, 83f, 2f, ink)
+                circle(81f, 83f, 2f, ink)
+            }
+            6 -> {
+                oval(56f, 78f, 28f, 20f, Color.White.copy(alpha = .82f))
+                circle(70f, 80f, 4f, ink)
+            }
+            else -> {
+                circle(35f, 66f, 3.5f, blush)
+                circle(105f, 66f, 3.5f, blush)
+            }
+        }
+        // Evolutions add visible accessories, not merely palette swaps.
         if (pet.evolution > 0) {
-            val accent = listOf(Color(0xFFD7A44C), Color(0xFF8E9CD7),
-                Color(0xFF76C1B4), Color(0xFFD29BB9))[pet.evolution % 4]
-            circle(111f, 20f, 8f, accent)
-            circle(111f, 20f, 3f, Color.White)
+            when ((pet.evolution - 1) % 7) {
+                0 -> {
+                    triangle(48f, 27f, 52f, 7f, 64f, 23f, Color(0xFFE9C363))
+                    triangle(62f, 23f, 70f, 3f, 78f, 23f, Color(0xFFE9C363))
+                    triangle(76f, 23f, 90f, 7f, 92f, 27f, Color(0xFFE9C363))
+                    circle(70f, 17f, 4f, Color(0xFFFCF3B4))
+                }
+                1 -> {
+                    circle(109f, 20f, 10f, Color(0xFFE6E7FA))
+                    circle(114f, 16f, 10f, Color(0xFF9CADD7))
+                    circle(26f, 18f, 3f, Color(0xFFFFE6A4))
+                }
+                2 -> {
+                    triangle(24f, 28f, 29f, 12f, 34f, 28f, Color(0xFFFEF1AF))
+                    triangle(18f, 21f, 40f, 21f, 29f, 28f, Color(0xFFFEF1AF))
+                    circle(110f, 17f, 5f, Color(0xFFC7F0D8))
+                }
+                3 -> {
+                    triangle(34f, 39f, 26f, 10f, 46f, 24f, Color(0xFF8AC7C1))
+                    triangle(94f, 24f, 114f, 10f, 106f, 39f, Color(0xFF8AC7C1))
+                    circle(110f, 18f, 5f, Color.White)
+                }
+                4 -> {
+                    circle(26f, 23f, 7f, Color(0xFFDCF0FF))
+                    circle(112f, 31f, 5f, Color(0xFFDCF0FF))
+                    triangle(60f, 18f, 70f, 4f, 80f, 18f, Color(0xFFB3D6ED))
+                }
+                5 -> {
+                    circle(26f, 23f, 6f, Color(0xFFE5AFCE))
+                    circle(112f, 24f, 6f, Color(0xFF9CCFE2))
+                    circle(70f, 9f, 6f, Color(0xFFF3D582))
+                }
+                else -> {
+                    triangle(53f, 25f, 70f, 3f, 87f, 25f, Color(0xFFE2B7E4))
+                    circle(70f, 12f, 4f, Color.White)
+                }
+            }
+        }
+        // Tap-to-pet: a spring hop and fading particle hearts.
+        if (affection.value > .01f) {
+            val alpha = affection.value.coerceIn(0f, 1f)
+            circle(113f, 15f - (1f - alpha) * 12f, 7f * alpha,
+                Color(0xFFFF779F).copy(alpha = alpha))
+            circle(29f, 22f - (1f - alpha) * 8f, 4f * alpha,
+                Color(0xFFFFC7D6).copy(alpha = alpha))
         }
     }
 }
