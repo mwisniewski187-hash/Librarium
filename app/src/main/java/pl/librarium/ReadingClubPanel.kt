@@ -259,7 +259,7 @@ internal fun ReadingHabitatPreview(
             else -> "▤        ▤"
         }, modifier = Modifier.align(Alignment.TopCenter).padding(top = 9.dp),
             fontSize = 24.sp, color = if (dusk) Color(0xFFF8DCA6) else Color(0xFF8B7162))
-        CompanionPortrait(pet, Modifier.size(portraitSize).align(Alignment.Center),
+        PremiumCompanionPortrait(pet, Modifier.size(portraitSize).align(Alignment.Center),
             animated = true, reducedMotion = reducedMotion)
         Text(when(decorationId) {
             "cosmos" -> "KOSMICZNA BIBLIOTEKA"
