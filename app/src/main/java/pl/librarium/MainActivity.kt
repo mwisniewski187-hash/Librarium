@@ -78,7 +78,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settings = remember { getSharedPreferences("settings", MODE_PRIVATE) }
             val dark = remember { mutableStateOf(settings.getBoolean("darkUi", false)) }
-            var uiPalette by remember { mutableIntStateOf(settings.getInt("uiPalette", 0).coerceIn(0, 7)) }
+            var uiPalette by remember { mutableIntStateOf(settings.getInt("uiPalette", 0).coerceIn(0, 11)) }
             LibrariumTheme(dark.value, uiPalette) {
                 LibrariumApp(
                     db = db, darkMode = dark.value,
@@ -697,6 +697,19 @@ internal fun LibraryScreen(
                             level = rewardLevel,
                             selectedPetLevel = selectedPetLevel,
                             onChoosePet = onChoosePet,
+                            reducedMotion = reducedMotion
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        ReadingClubPanel(
+                            stats = GameStats(
+                                lifetimeMinutes = rewardLevel.totalMinutes,
+                                dailySeconds = recentDailySeconds,
+                                totalBooks = books.size,
+                                finishedBooks = readingStatuses.values.count { it == ReadingStatus.FINISHED },
+                                notes = db.allReaderNotes().size,
+                                level = rewardLevel.level
+                            ),
+                            selectedPetLevel = selectedPetLevel,
                             reducedMotion = reducedMotion
                         )
                         Spacer(Modifier.height(18.dp))
