@@ -25,7 +25,7 @@ class ReadingGameTest {
         minutes: Long = 15L,
         daily: List<Long> = listOf(0, 0, 0, 60, 90, 180, 600).map { it.toLong() },
         books: Int = 2, completed: Int = 1, notes: Int = 0, level: Int = 2
-    ) = GameStats(minutes, daily, books, completed, notes, level)
+    ) = GameStats(minutes, daily, books, completed, notes, level, LocalDate.of(2026, 11, 15))
 
     @Test fun dailyAndWeeklyMinutesAreDerivedFromRealHistory() {
         val s = stats(daily = listOf(600L, 1200L, 1800L, 2400L, 600L, 1200L, 3000L))
