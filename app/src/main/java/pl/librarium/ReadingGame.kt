@@ -11,10 +11,13 @@ internal data class GameStats(
     val totalBooks: Int,
     val finishedBooks: Int,
     val notes: Int,
-    val level: Int
+    val level: Int,
+    val calendarDate: LocalDate = LocalDate.now()
 ) {
     val todayMinutes: Long get() = (dailySeconds.lastOrNull() ?: 0L) / 60L
-    val weekMinutes: Long get() = dailySeconds.takeLast(7).sumOf { it.coerceAtLeast(0L) } / 60L
+    // ISO week, Monday through today; never count the previous week's reading.
+    val weekMinutes: Long get() = dailySeconds.takeLast(calendarDate.dayOfWeek.value)
+        .sumOf { it.coerceAtLeast(0L) } / 60L
     val streak: Int get() {
         val days = dailySeconds.asReversed()
         // The current calendar day may not have started yet; only completed days form a streak.
