@@ -326,6 +326,7 @@ internal fun ReadingCompanionCard(
     val current = ReadingRewards.petForLevel(selectedPetLevel.coerceIn(1, level.level))
     var collectionVisible by remember { mutableStateOf(false) }
     var petReaction by remember { mutableIntStateOf(0) }
+    var sleeping by remember { mutableStateOf(false) }
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
@@ -380,17 +381,25 @@ internal fun ReadingCompanionCard(
                     Text("Kolekcja pupili · " + level.level + " odblokowanych", fontSize = 11.sp)
                 }
             }
-            Surface(onClick = { petReaction++ },
+            Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = scheme.surface.copy(alpha = .6f)) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     PremiumCompanionPortrait(current,
-                        modifier = Modifier.size(if (wide) 140.dp else 106.dp),
+                        modifier = Modifier.size(if (wide) 172.dp else 120.dp),
                         reducedMotion = reducedMotion,
                         reactionKey = petReaction,
-                        onTap = { petReaction++ })
+                        sleeping = sleeping,
+                        onTap = {
+                            sleeping = false
+                            petReaction++
+                        })
                     Text("Dotknij, aby pogłaskać", fontSize = 9.sp,
                         color = scheme.onSurfaceVariant)
+                    TextButton(onClick = { sleeping = !sleeping },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                        Text(if (sleeping) "Obudź" else "Uśpij", fontSize = 10.sp)
+                    }
                 }
             }
         }
