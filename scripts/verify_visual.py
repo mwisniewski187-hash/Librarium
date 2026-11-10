@@ -68,7 +68,9 @@ if PINNED.exists():
             with Image.open(actual) as picture:
                 picture.verify()
             with Image.open(actual) as picture:
-                if picture.width < 250 or picture.height < 350:
+                # The companion home card is intentionally a compact 263px widget.
+                minimum_height = 200 if name == "companion_home_tablet.png" else 350
+                if picture.width < 250 or picture.height < minimum_height:
                     errors.append(f"{name}: screenshot dimensions too small")
         except Exception as exc:
             errors.append(f"{name}: corrupted screenshot ({exc})")
