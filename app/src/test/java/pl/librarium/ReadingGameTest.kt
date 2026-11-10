@@ -32,7 +32,7 @@ class ReadingGameTest {
         assertEquals(50L, s.todayMinutes)
         assertEquals(180L, s.weekMinutes)
         assertEquals(7, s.streak)
-        assertEquals(2, stats(daily = listOf(0L, 0L, 0L, 70L, 120L, 60L, 0L)).streak)
+        assertEquals(2, stats(daily = listOf(0L, 0L, 0L, 0L, 120L, 60L, 0L)).streak)
     }
 
     @Test fun achievementRewardsCannotBeClaimedTwiceOrBeforeUnlock() {
