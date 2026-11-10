@@ -42,7 +42,7 @@ internal fun ReadingClubPanel(
     val sparks = remember(revision) { ReadingGame.sparks(context) }
     val equipped = remember(revision) { ReadingGame.equipped(context) }
     val unlocked = ReadingGame.achievements.count { it.complete(stats) }
-    val today = LocalDate.now()
+    val today = stats.calendarDate
 
     Surface(modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
