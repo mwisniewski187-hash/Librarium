@@ -384,10 +384,11 @@ internal fun ReadingCompanionCard(
                 shape = RoundedCornerShape(20.dp),
                 color = scheme.surface.copy(alpha = .6f)) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CompanionPortrait(current,
+                    PremiumCompanionPortrait(current,
                         modifier = Modifier.size(if (wide) 140.dp else 106.dp),
                         reducedMotion = reducedMotion,
-                        reactionKey = petReaction)
+                        reactionKey = petReaction,
+                        onTap = { petReaction++ })
                     Text("Dotknij, aby pogłaskać", fontSize = 9.sp,
                         color = scheme.onSurfaceVariant)
                 }
