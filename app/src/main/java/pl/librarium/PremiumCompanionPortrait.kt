@@ -16,7 +16,6 @@ import android.webkit.WebViewClient
 import android.view.View
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
@@ -38,6 +37,7 @@ internal fun PremiumCompanionPortrait(
     animated: Boolean = true,
     reducedMotion: Boolean = false,
     reactionKey: Int = 0,
+    sleeping: Boolean = false,
     onTap: (() -> Unit)? = null
 ) {
     val robolectric = Build.FINGERPRINT.lowercase().contains("robolectric")
@@ -45,6 +45,7 @@ internal fun PremiumCompanionPortrait(
     var lastReaction by remember(pet.unlockLevel) { mutableIntStateOf(0) }
     var lastLevel by remember { mutableIntStateOf(-1) }
     var lastReduced by remember { mutableStateOf<Boolean?>(null) }
+    var lastSleeping by remember { mutableStateOf<Boolean?>(null) }
 
     Box(modifier) {
         // Cached bitmap is also the fully detailed no-motion fallback and the
@@ -94,14 +95,24 @@ internal fun PremiumCompanionPortrait(
                     if (lastLevel != pet.unlockLevel || lastReduced != newReduced) {
                         web.loadUrl(
                             "file:///android_asset/companions/librarium_mascot_runtime.html" +
-                                "#level=${pet.unlockLevel}&reduced=${if (newReduced) 1 else 0}"
+                                "#level=${pet.unlockLevel}&reduced=${if (newReduced) 1 else 0}&pose=${if (sleeping) "sleep" else "idle"}"
                         )
                         lastLevel = pet.unlockLevel
                         lastReduced = newReduced
+                        lastSleeping = sleeping
                         lastReaction = reactionKey
-                    } else if (reactionKey != lastReaction && reactionKey > 0) {
-                        web.evaluateJavascript("window.reactPet && window.reactPet();", null)
-                        lastReaction = reactionKey
+                    } else {
+                        if (lastSleeping != sleeping) {
+                            web.evaluateJavascript(
+                                "window.setPose && window.setPose('${if (sleeping) "sleep" else "idle"}');",
+                                null
+                            )
+                            lastSleeping = sleeping
+                        }
+                        if (reactionKey != lastReaction && reactionKey > 0) {
+                            web.evaluateJavascript("window.reactPet && window.reactPet();", null)
+                            lastReaction = reactionKey
+                        }
                     }
                 },
                 modifier = Modifier.fillMaxSize()
