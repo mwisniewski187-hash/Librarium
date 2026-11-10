@@ -1,0 +1,71 @@
+package pl.librarium
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.dp
+import com.github.takahirom.roborazzi.RoborazziOptions
+import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w1100dp-h700dp-land")
+class ReadingClubTabletUiTest {
+    @get:Rule val rule = createComposeRule()
+    private val demo = GameStats(
+        185L, listOf(0L, 1200L, 1600L, 1800L, 1900L, 1500L, 2700L),
+        9, 3, 5, 7
+    )
+    @Test fun tabletClubAndHabitatAreNativeCompose() {
+        rule.setContent {
+            LibrariumTheme(dark = false, palette = 3) {
+                Surface { Column(Modifier.padding(20.dp)) {
+                    ReadingClubPanel(demo, 2, reducedMotion = true)
+                } }
+            }
+        }
+        rule.waitForIdle()
+        rule.onRoot().captureRoboImage("build/outputs/roborazzi/reading_club_tablet.png",
+            roborazziOptions = RoborazziOptions(captureType = RoborazziOptions.CaptureType.Screenshot()))
+        rule.onNodeWithText("Otwórz pokoik, zadania i osiągnięcia").performClick()
+        rule.onNodeWithText("Zadania").performClick()
+        rule.onNodeWithText("Rozgrzewka").assertExists()
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w390dp-h844dp-port")
+class ReadingClubPhoneUiTest {
+    @get:Rule val rule = createComposeRule()
+    @Test fun phoneClubShowsAchievementsAndAllowsNavigation() {
+        rule.setContent {
+            LibrariumTheme(dark = false, palette = 1) {
+                Surface { Column(Modifier.padding(12.dp)) {
+                    ReadingClubPanel(
+                        stats = GameStats(65L, listOf(0L, 0L, 0L, 600L, 600L, 1300L, 1700L),
+                            3, 1, 1, 3),
+                        selectedPetLevel = 1,
+                        reducedMotion = true
+                    )
+                } }
+            }
+        }
+        rule.waitForIdle()
+        rule.onRoot().captureRoboImage("build/outputs/roborazzi/reading_club_phone.png",
+            roborazziOptions = RoborazziOptions(captureType = RoborazziOptions.CaptureType.Screenshot()))
+        rule.onNodeWithText("Otwórz pokoik, zadania i osiągnięcia").performClick()
+        rule.onNodeWithText("Osiągnięcia").performClick()
+        rule.onNodeWithText("Pierwsza iskra").assertExists()
+    }
+}
