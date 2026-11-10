@@ -57,7 +57,7 @@ internal fun CompanionGallery(
             else readerLevel.coerceAtLeast(1)
         val visibleLevels = if (first <= last) (first..last).toList() else emptyList()
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 135.dp),
+            columns = GridCells.Adaptive(minSize = 158.dp),
             modifier = Modifier.fillMaxWidth().heightIn(max = 510.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -76,11 +76,11 @@ internal fun CompanionGallery(
                 ) {
                     Column(Modifier.fillMaxWidth().padding(12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(Modifier.size(105.dp)
+                        Box(Modifier.size(124.dp)
                             .clip(RoundedCornerShape(18.dp))
                             .background(if (available) scheme.surface else scheme.surface.copy(alpha = .5f)),
                             contentAlignment = Alignment.Center) {
-                            PremiumCompanionPortrait(pet, Modifier.size(100.dp), animated = false,
+                            PremiumCompanionPortrait(pet, Modifier.size(120.dp), animated = false,
                                 reducedMotion = true)
                             if (!available) Surface(
                                 color = scheme.scrim.copy(alpha = .48f),
@@ -90,7 +90,7 @@ internal fun CompanionGallery(
                         }
                         Spacer(Modifier.height(7.dp))
                         Text(pet.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                            maxLines = 1, color = scheme.onSurface)
+                            maxLines = 2, lineHeight = 15.sp, color = scheme.onSurface)
                         Text(when {
                             selected -> "Twój towarzysz"
                             available -> "Poziom $unlock · zdobyty"
