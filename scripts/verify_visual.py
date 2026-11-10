@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Strict native screenshot gate. Edition 40 uses reviewed, exact PNG SHA-256 fixtures.
+"""Strict native screenshot gate. Edition 41 uses reviewed, exact PNG SHA-256 fixtures.
 
 The previous PNG baselines are retained for historical comparison; we do not
 silently overwrite those references when intentionally changing the design.
@@ -26,9 +26,10 @@ EDITION_35 = EDITION_33
 EDITION_40 = EDITION_35 + ("reading_club_tablet", "reading_club_phone",
                            "companion_gallery_tablet", "companion_gallery_phone",
                            "companion_home_tablet")
+EDITION_41 = EDITION_40
 PINNED = next(
     (REFERENCE / candidate for candidate in
-     ("edition40.sha256", "edition35.sha256", "edition33.sha256", "edition32.sha256", "edition31.sha256")
+     ("edition41.sha256", "edition40.sha256", "edition35.sha256", "edition33.sha256", "edition32.sha256", "edition31.sha256")
      if (REFERENCE / candidate).exists()),
     REFERENCE / "edition31.sha256"
 )
@@ -52,6 +53,7 @@ if PINNED.exists():
             errors.append("Duplicate visual baseline for " + parts[1])
         digests[parts[1]] = parts[0]
     names = tuple(name + ".png" for name in (
+        EDITION_41 if PINNED.name.startswith("edition41") else
         EDITION_40 if PINNED.name.startswith("edition40") else
         EDITION_35 if PINNED.name.startswith("edition35") else
         EDITION_33 if PINNED.name.startswith("edition33") else
@@ -115,4 +117,4 @@ for error in errors:
     print("FAIL: " + error, file=sys.stderr)
 if errors:
     sys.exit(1)
-print(f"Visual regression check PASS: {len(EDITION_40 if PINNED.name.startswith('edition40') else EDITION_35 if PINNED.name.startswith('edition35') else EDITION_33 if PINNED.name.startswith('edition33') else EDITION_32 if PINNED.name.startswith('edition32') else EDITION_31 if PINNED.exists() else LEGACY)} native Compose screenshots")
+print(f"Visual regression check PASS: {len(EDITION_41 if PINNED.name.startswith('edition41') else EDITION_40 if PINNED.name.startswith('edition40') else EDITION_35 if PINNED.name.startswith('edition35') else EDITION_33 if PINNED.name.startswith('edition33') else EDITION_32 if PINNED.name.startswith('edition32') else EDITION_31 if PINNED.exists() else LEGACY)} native Compose screenshots")
