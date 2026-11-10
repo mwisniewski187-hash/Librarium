@@ -118,6 +118,7 @@ private fun LibrariumApp(
     var selectedPetLevel by remember {
         mutableIntStateOf(ReadingRewards.selectedPet(context, rewardLevel.level))
     }
+    var levelToCelebrate by remember { mutableIntStateOf(0) }
     val importer = remember { BookImporter(context, db) }
     val remote = remember { RemoteCatalog(context) }
     val preferences = remember { context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE) }
@@ -216,7 +217,11 @@ private fun LibrariumApp(
             book = current, db = db,
             onClose = { reading = null; refresh() },
             onReadingLogged = { elapsedSeconds ->
-                rewardedSeconds = ReadingRewards.credit(context, elapsedSeconds)
+                val oldLevel = ReadingRewards.progress(rewardedSeconds).level
+                val nextSeconds = ReadingRewards.credit(context, elapsedSeconds)
+                val nextLevel = ReadingRewards.progress(nextSeconds).level
+                rewardedSeconds = nextSeconds
+                if (nextLevel > oldLevel) levelToCelebrate = nextLevel
             }
         )
     } else {
@@ -413,6 +418,14 @@ private fun LibrariumApp(
                 }
             }
         }
+    }
+    if (levelToCelebrate > 0) {
+        ReadingLevelCelebration(
+            level = levelToCelebrate,
+            reducedMotion = context.getSharedPreferences("reader_settings",
+                android.content.Context.MODE_PRIVATE).getBoolean("reduceMotion", false),
+            onClose = { levelToCelebrate = 0 }
+        )
     }
     }
 }
