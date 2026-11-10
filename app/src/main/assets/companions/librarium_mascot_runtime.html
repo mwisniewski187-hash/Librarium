@@ -210,6 +210,7 @@ function portrait(level,style='') {
 const params=new URLSearchParams(location.hash.slice(1));
 let level=Math.max(1,Math.min(1000,Number(params.get('level'))||1));
 if(params.get('reduced')==='1')document.body.classList.add('reduce-motion');
+s.petPose=params.get('pose')==='sleep'?'sleep':'idle';
 function draw(){document.getElementById('mascot').innerHTML=portrait(level,'native-pet')}
 function setLevel(value){level=Math.max(1,Math.min(1000,Number(value)||1));s.petReaction=0;draw()}
 function reactPet(){s.petPose='idle';s.petReaction++;draw()}
