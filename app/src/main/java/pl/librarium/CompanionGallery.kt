@@ -80,7 +80,7 @@ internal fun CompanionGallery(
                             .clip(RoundedCornerShape(18.dp))
                             .background(if (available) scheme.surface else scheme.surface.copy(alpha = .5f)),
                             contentAlignment = Alignment.Center) {
-                            CompanionPortrait(pet, Modifier.size(100.dp), animated = false,
+                            PremiumCompanionPortrait(pet, Modifier.size(100.dp), animated = false,
                                 reducedMotion = true)
                             if (!available) Surface(
                                 color = scheme.scrim.copy(alpha = .48f),
