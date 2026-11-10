@@ -38,7 +38,11 @@ internal object ReadingRewards {
         RewardTheme(4, "Zachód", 5, 0xFFAA5E56, 0xFFF2B79C),
         RewardTheme(5, "Atrament", 8, 0xFF395687, 0xFFA4A8D9),
         RewardTheme(6, "Bursztyn", 12, 0xFF98702D, 0xFFE5C77C),
-        RewardTheme(7, "Mięta", 16, 0xFF477563, 0xFFB6DECD)
+        RewardTheme(7, "Mięta", 16, 0xFF477563, 0xFFB6DECD),
+        RewardTheme(8, "Liliowy sen", 22, 0xFF7666A2, 0xFFE4D9FC),
+        RewardTheme(9, "Ocean", 30, 0xFF176F82, 0xFF9EDFE8),
+        RewardTheme(10, "Różany zmierzch", 40, 0xFF9F526D, 0xFFF6BED4),
+        RewardTheme(11, "Północny las", 50, 0xFF44654F, 0xFFA2C7AB)
     )
 
     private val petNames = listOf("Kot Koko", "Lis Figa", "Sowa Luna", "Królik Puszek",
@@ -118,6 +122,7 @@ internal object ReadingRewards {
         val addition = sessionSeconds.coerceAtMost(90 * 60).toLong()
         val next = if (Long.MAX_VALUE - prior < addition) Long.MAX_VALUE else prior + addition
         prefs.edit().putLong(TOTAL_SECONDS, next).apply()
+        ReadingGame.earnForReading(context, prior, next)
         return next
     }
 
