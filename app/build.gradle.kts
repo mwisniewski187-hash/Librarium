@@ -12,8 +12,8 @@ android {
         applicationId = "pl.librarium.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 40
-        versionName = "0.40.0-reading-world"
+        versionCode = 41
+        versionName = "0.41.0-companion-motion"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {
@@ -53,6 +53,8 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     // Coil 3.3.0 matches the Kotlin 2.2 toolchain. Local images only; no network fetcher.
     implementation("io.coil-kt.coil3:coil-compose:3.3.0")
+    // Offline SVG rasterization for atlas thumbnails; animated portraits use bundled HTML.
+    implementation("com.caverock:androidsvg-aar:1.4")
     // Custom EPUB paper/ink color wheel, pinned to Kotlin-2.2-compatible line.
     implementation("com.github.skydoves:colorpicker-compose:1.1.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
