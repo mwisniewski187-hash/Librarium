@@ -1,6 +1,15 @@
 package pl.librarium
 
 import android.graphics.Color as AndroidColor
+import android.graphics.Bitmap
+import android.graphics.Canvas as AndroidCanvas
+import android.util.LruCache
+import com.caverock.androidsvg.SVG
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import android.os.Build
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -10,7 +19,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 
 /**
@@ -33,20 +41,30 @@ internal fun PremiumCompanionPortrait(
     onTap: (() -> Unit)? = null
 ) {
     val robolectric = Build.FINGERPRINT.lowercase().contains("robolectric")
+    val still = remember(pet.species) { PremiumMascotBitmapCache.still(pet.species) }
     var lastReaction by remember(pet.unlockLevel) { mutableIntStateOf(0) }
     var lastLevel by remember { mutableIntStateOf(-1) }
     var lastReduced by remember { mutableStateOf<Boolean?>(null) }
 
     Box(modifier) {
-        // Reliable fully local preview while the SVG runtime initializes; also a
-        // fallback for Robolectric which does not render hardware WebView surfaces.
-        CompanionPortrait(
-            pet = pet,
-            modifier = Modifier.fillMaxSize(),
-            animated = false,
-            reducedMotion = true
-        )
-        if (!robolectric) {
+        // Cached bitmap is also the fully detailed no-motion fallback and the
+        // gallery rendering; no per-tile WebView is created for static portraits.
+        if (still != null) {
+            Image(
+                bitmap = still,
+                contentDescription = pet.name,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Fit
+            )
+        } else {
+            CompanionPortrait(
+                pet = pet,
+                modifier = Modifier.fillMaxSize(),
+                animated = false,
+                reducedMotion = true
+            )
+        }
+        if (!robolectric && animated && !reducedMotion) {
             AndroidView(
                 factory = { context ->
                     WebView(context).apply {
@@ -96,5 +114,25 @@ internal fun PremiumCompanionPortrait(
                 )
             )
         }
+    }
+}
+
+
+/** A bounded 8-species LRU cache. Rasterization happens once, not per lazy-grid cell. */
+private object PremiumMascotBitmapCache {
+    private val images = LruCache<Int, ImageBitmap>(8)
+
+    @Synchronized
+    fun still(species: Int): ImageBitmap? {
+        val key = species.coerceIn(0, PremiumMascotArt.speciesSvg.lastIndex)
+        images.get(key)?.let { return it }
+        val bitmap = runCatching {
+            val source = SVG.getFromString(PremiumMascotArt.speciesSvg[key])
+            val output = Bitmap.createBitmap(288, 288, Bitmap.Config.ARGB_8888)
+            source.renderToCanvas(AndroidCanvas(output))
+            output.asImageBitmap()
+        }.getOrNull()
+        if (bitmap != null) images.put(key, bitmap)
+        return bitmap
     }
 }
