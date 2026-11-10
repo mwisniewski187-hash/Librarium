@@ -47,7 +47,7 @@ fun LibrariumTheme(
         surfaceVariant = Color(0xFFEAF0F7), onSurfaceVariant = Color(0xFF65738B),
         outline = Color(0xFF8492A5), outlineVariant = Color(0xFFDCE3EE)
     )
-    val scheme = when (palette.coerceIn(0, 7)) {
+    val scheme = when (palette.coerceIn(0, 11)) {
         1 -> if (dark) baseScheme.copy(
             primary = Color(0xFFE1BFE5), onPrimary = Color(0xFF3A2844),
             primaryContainer = Color(0xFF593B61), onPrimaryContainer = Color(0xFFF9E4FA),
@@ -128,6 +128,50 @@ fun LibrariumTheme(
             primaryContainer = Color(0xFFDDF1E4), onPrimaryContainer = Color(0xFF285442),
             secondary = Color(0xFF608A73), background = Color(0xFFF1F8F2),
             surfaceVariant = Color(0xFFE5F2E8)
+        )
+        8 -> if (dark) baseScheme.copy(
+            primary = Color(0xFFD9C8FF), onPrimary = Color(0xFF322456),
+            primaryContainer = Color(0xFF4F426F), onPrimaryContainer = Color(0xFFF3E9FF),
+            secondary = Color(0xFFB5A9D3), background = Color(0xFF211B31),
+            surface = Color(0xFF302742), surfaceVariant = Color(0xFF443855)
+        ) else baseScheme.copy(
+            primary = Color(0xFF7666A2), onPrimary = Color.White,
+            primaryContainer = Color(0xFFEBE3FB), onPrimaryContainer = Color(0xFF4C386A),
+            secondary = Color(0xFF917CB2), background = Color(0xFFF9F6FD),
+            surfaceVariant = Color(0xFFF0E9FA)
+        )
+        9 -> if (dark) baseScheme.copy(
+            primary = Color(0xFF91D9E5), onPrimary = Color(0xFF123A4A),
+            primaryContainer = Color(0xFF245269), onPrimaryContainer = Color(0xFFD3F6FA),
+            secondary = Color(0xFF9FBEC9), background = Color(0xFF0C242F),
+            surface = Color(0xFF1B3946), surfaceVariant = Color(0xFF294C57)
+        ) else baseScheme.copy(
+            primary = Color(0xFF176F82), onPrimary = Color.White,
+            primaryContainer = Color(0xFFD6F2F2), onPrimaryContainer = Color(0xFF145462),
+            secondary = Color(0xFF4A8791), background = Color(0xFFF0F9F9),
+            surfaceVariant = Color(0xFFDCF1F3)
+        )
+        10 -> if (dark) baseScheme.copy(
+            primary = Color(0xFFF4B8CE), onPrimary = Color(0xFF4B2437),
+            primaryContainer = Color(0xFF694057), onPrimaryContainer = Color(0xFFFFE7F2),
+            secondary = Color(0xFFCB9CAC), background = Color(0xFF2C1C29),
+            surface = Color(0xFF422B3B), surfaceVariant = Color(0xFF583D4D)
+        ) else baseScheme.copy(
+            primary = Color(0xFF9F526D), onPrimary = Color.White,
+            primaryContainer = Color(0xFFF9E0E9), onPrimaryContainer = Color(0xFF6B344F),
+            secondary = Color(0xFFAB6D86), background = Color(0xFFFEF6F9),
+            surfaceVariant = Color(0xFFF6E6ED)
+        )
+        11 -> if (dark) baseScheme.copy(
+            primary = Color(0xFFACDAB7), onPrimary = Color(0xFF173E2B),
+            primaryContainer = Color(0xFF335845), onPrimaryContainer = Color(0xFFE5F8E6),
+            secondary = Color(0xFFAAC4AF), background = Color(0xFF14241C),
+            surface = Color(0xFF263D2F), surfaceVariant = Color(0xFF365443)
+        ) else baseScheme.copy(
+            primary = Color(0xFF44654F), onPrimary = Color.White,
+            primaryContainer = Color(0xFFDDEADD), onPrimaryContainer = Color(0xFF2A4835),
+            secondary = Color(0xFF6D856C), background = Color(0xFFF3F7F1),
+            surfaceVariant = Color(0xFFE5EDE3)
         )
         else -> baseScheme
     }
