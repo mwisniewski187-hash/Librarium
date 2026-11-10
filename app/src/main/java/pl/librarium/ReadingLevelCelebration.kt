@@ -58,7 +58,7 @@ internal fun ReadingLevelCelebration(
                             )
                         }
                     }
-                    CompanionPortrait(ReadingRewards.petForLevel(level),
+                    PremiumCompanionPortrait(ReadingRewards.petForLevel(level),
                         Modifier.size(145.dp), animated = !reducedMotion,
                         reducedMotion = reducedMotion)
                 }
