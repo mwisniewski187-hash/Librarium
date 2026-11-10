@@ -240,8 +240,13 @@ internal fun ReadingHabitatPreview(
     val dusk = decorationId in setOf("window", "cosmos", "crystals")
     val room = if (dusk) listOf(Color(0xFF263452), Color(0xFF6A5885))
         else listOf(Color(0xFFE5D6BD), Color(0xFFB7C7B8))
-    Box(modifier.clip(RoundedCornerShape(18.dp))
+    BoxWithConstraints(modifier.clip(RoundedCornerShape(18.dp))
         .background(Brush.verticalGradient(room)), contentAlignment = Alignment.Center) {
+        val portraitSize = when {
+            maxHeight < 180.dp -> 103.dp
+            maxHeight < 240.dp -> 145.dp
+            else -> 190.dp
+        }
         // The floor and small environment objects anchor the pet in a readable scene.
         Box(Modifier.fillMaxWidth().fillMaxHeight(.23f).align(Alignment.BottomCenter)
             .background(if (dusk) Color(0xFF45435C) else Color(0xFFCBB293)))
@@ -254,7 +259,7 @@ internal fun ReadingHabitatPreview(
             else -> "▤        ▤"
         }, modifier = Modifier.align(Alignment.TopCenter).padding(top = 9.dp),
             fontSize = 24.sp, color = if (dusk) Color(0xFFF8DCA6) else Color(0xFF8B7162))
-        CompanionPortrait(pet, Modifier.size(158.dp).align(Alignment.Center),
+        CompanionPortrait(pet, Modifier.size(portraitSize).align(Alignment.Center),
             animated = true, reducedMotion = reducedMotion)
         Text(when(decorationId) {
             "cosmos" -> "KOSMICZNA BIBLIOTEKA"
