@@ -64,7 +64,10 @@ import pl.librarium.network.AnnaArchiveClient
 import pl.librarium.network.AnnaDownloadResolution
 import pl.librarium.network.CatalogBook
 import pl.librarium.network.CatalogCredentialsStore
+import pl.librarium.network.CatalogFormatFilter
+import pl.librarium.network.CatalogLanguageFilter
 import pl.librarium.network.InAppCatalogSheet
+import pl.librarium.network.MirrorHealth
 import pl.librarium.network.RemoteCatalog
 import pl.librarium.network.OpdsCatalog
 import pl.librarium.network.SafeSourceUrl
@@ -300,6 +303,26 @@ private fun LibrariumApp(
         LaunchedEffect(current.id) {
             liveRpgBanner = ""
             ReadingGame.recordFormatRead(context, current.format)
+            ReadingGame.recordReadingHour(context)
+        }
+        fun buildReaderGameStats(level: Int): GameStats {
+            val allBooks = db.allBooks()
+            val statuses = db.readingStatuses()
+            return GameStats(
+                lifetimeMinutes = ReadingRewards.progress(rewardedSeconds).totalMinutes,
+                dailySeconds = db.dailyReadingSeconds(30),
+                totalBooks = allBooks.size,
+                finishedBooks = statuses.values.count { it == ReadingStatus.FINISHED },
+                notes = db.allReaderNotes().size,
+                level = level,
+                chaptersCompleted = ReadingGame.chaptersCompletedTotal(context),
+                todayChapters = ReadingGame.todayChaptersCount(context),
+                dictionaryLookups = ReadingGame.dictionaryLookupsTotal(context),
+                formatsCount = maxOf(
+                    ReadingGame.formatsReadCount(context),
+                    allBooks.map { it.format.lowercase() }.distinct().size.coerceAtLeast(1)
+                )
+            )
         }
         ReaderScreen(
             book = current, db = db,
@@ -315,17 +338,23 @@ private fun LibrariumApp(
                     ReadingGame.recordBookFinished(context, current.id)
                 val nextEffective = ReadingRewards.totalEffectiveSeconds(context) { db.readingTimeSeconds() }
                 val nextLevel = ReadingRewards.progress(nextEffective).level
+                val unlockedSecrets = ReadingGame.checkAndUnlockSecret(
+                    context = context,
+                    stats = buildReaderGameStats(nextLevel),
+                    hourOfDay = java.time.LocalTime.now().hour
+                )
                 rewardedSeconds = nextEffective
                 if (nextLevel > oldLevel) {
                     levelToCelebrate = nextLevel
                     liveRpgBanner = "✦ Poziom $nextLevel! Nowe nagrody w Klubie RPG!"
-                } else if (elapsedSeconds >= 60 || streakAwarded || finishedAwarded) {
+                } else if (unlockedSecrets.isNotEmpty() || elapsedSeconds >= 60 || streakAwarded || finishedAwarded) {
                     val mins = (elapsedSeconds / 60).coerceAtLeast(0)
                     liveRpgBanner = buildString {
                         append("✦ Zapisano sesję")
                         if (mins > 0) append(" (+$mins min XP)")
                         if (streakAwarded) append(" · bonus za serię!")
                         if (finishedAwarded) append(" · ukończono książkę!")
+                        if (unlockedSecrets.isNotEmpty()) append(" · sekretna odznaka!")
                     }
                 }
             },
@@ -335,16 +364,66 @@ private fun LibrariumApp(
                 if (ReadingGame.recordChapterCompleted(context, current.id, currentChapter)) {
                     val nextEffective = ReadingRewards.totalEffectiveSeconds(context) { db.readingTimeSeconds() }
                     val nextLevel = ReadingRewards.progress(nextEffective).level
+                    val unlockedSecrets = ReadingGame.checkAndUnlockSecret(
+                        context = context,
+                        stats = buildReaderGameStats(nextLevel),
+                        hourOfDay = java.time.LocalTime.now().hour
+                    )
                     rewardedSeconds = nextEffective
                     if (nextLevel > oldLevel) {
                         levelToCelebrate = nextLevel
                         liveRpgBanner = "✦ Rozdział ukończony! Awans na poziom $nextLevel!"
                     } else {
-                        liveRpgBanner = "✦ Rozdział ukończony! +3 min XP"
+                        liveRpgBanner = buildString {
+                            append("✦ Rozdział ukończony! +3 min XP")
+                            if (unlockedSecrets.isNotEmpty()) append(" · sekretna odznaka!")
+                        }
                     }
                 }
             },
-            liveRpgBanner = liveRpgBanner
+            liveRpgBanner = liveRpgBanner,
+            onFocusSessionCompleted = { minutes ->
+                val oldLevel = ReadingRewards.progress(rewardedSeconds).level
+                val awardedXp = ReadingGame.completeFocusSession(context, minutes)
+                val awardedSparks = ReadingGame.focusSparksReward(minutes)
+                val nextEffective = ReadingRewards.totalEffectiveSeconds(context) { db.readingTimeSeconds() }
+                val nextLevel = ReadingRewards.progress(nextEffective).level
+                val unlockedSecrets = ReadingGame.checkAndUnlockSecret(
+                    context = context,
+                    stats = buildReaderGameStats(nextLevel),
+                    hourOfDay = java.time.LocalTime.now().hour
+                )
+                rewardedSeconds = nextEffective
+                if (nextLevel > oldLevel) {
+                    levelToCelebrate = nextLevel
+                    liveRpgBanner = "✦ Focus $minutes min! Awans na poziom $nextLevel (+$awardedSparks ✦)"
+                } else {
+                    liveRpgBanner = buildString {
+                        append("✦ Focus $minutes min: +$awardedXp min XP (1.5×) · +$awardedSparks ✦")
+                        if (unlockedSecrets.isNotEmpty()) append(" · sekretna odznaka!")
+                    }
+                }
+            },
+            onFlashcardQuizReward = {
+                val oldLevel = ReadingRewards.progress(rewardedSeconds).level
+                ReadingGame.recordDictionaryLookup(context)
+                val nextEffective = ReadingRewards.totalEffectiveSeconds(context) { db.readingTimeSeconds() }
+                val nextLevel = ReadingRewards.progress(nextEffective).level
+                val unlockedSecrets = ReadingGame.checkAndUnlockSecret(
+                    context = context,
+                    stats = buildReaderGameStats(nextLevel)
+                )
+                rewardedSeconds = nextEffective
+                if (nextLevel > oldLevel) {
+                    levelToCelebrate = nextLevel
+                    liveRpgBanner = "✦ Quiz fiszek ukończony! Awans na poziom $nextLevel!"
+                } else {
+                    liveRpgBanner = buildString {
+                        append("✦ Quiz fiszek ukończony! +5 min XP")
+                        if (unlockedSecrets.isNotEmpty()) append(" · sekretna odznaka!")
+                    }
+                }
+            }
         )
     } else {
         EditorialNavigationFrame(
@@ -460,7 +539,9 @@ private fun LibrariumApp(
                                 onUiPalette(themeId)
                                 refresh()
                             },
-                            activeThemeId = uiPalette
+                            activeThemeId = uiPalette,
+                            latestBookTitle = books.filter { it.lastReadAt > 0L }.maxByOrNull { it.lastReadAt }?.title
+                                ?: books.firstOrNull()?.title.orEmpty()
                         )
                     }
                     Tab.DISCOVER -> DiscoverScreen(
@@ -573,7 +654,10 @@ private fun LibrariumApp(
                             credentialsStore.clearZLibrarySession()
                             message = "Rozłączono zapisaną sesję Z-Library."
                         },
-                        onThemeUnlocked = { refresh() }
+                        onThemeUnlocked = { refresh() },
+                        yearlySeconds = db.yearlyReadingLogs(365),
+                        booksFinishedThisYear = db.booksFinishedThisYear(),
+                        flashcardCount = db.flashcardCount()
                     )
                 }
                 val sheetReq = browserSheet
@@ -904,6 +988,10 @@ internal fun LibraryScreen(
     var showCollections by remember { mutableStateOf(false) }
     var showJournal by remember { mutableStateOf(false) }
     var collectionFilter by remember { mutableStateOf<Long?>(null) }
+    var seriesFilter by remember { mutableStateOf<String?>(null) }
+    val availableSeries = remember(books) {
+        books.map { it.series.trim() }.filter { it.isNotBlank() }.distinct().sorted()
+    }
     var collections by remember { mutableStateOf(db.collections()) }
     var memberships by remember { mutableStateOf(db.collectionMemberships()) }
     var tagsByBook by remember { mutableStateOf(db.bookTags()) }
@@ -927,7 +1015,7 @@ internal fun LibraryScreen(
     val sparksBalance = remember(rewardLevel.totalMinutes, books.size) {
         ReadingGame.sparks(context)
     }
-    val filtered = remember(books, filter, sort, category, favoriteIds, collectionFilter, memberships, readingStatuses, tagsByBook) {
+    val filtered = remember(books, filter, sort, category, favoriteIds, collectionFilter, seriesFilter, memberships, readingStatuses, tagsByBook) {
         val underlying = when (category) {
             "Ulubione", "Do przeczytania", "Czytam", "Przeczytane" -> "Wszystkie"
             else -> category
@@ -938,6 +1026,8 @@ internal fun LibraryScreen(
             .filter { book ->
                 val hasCollection = collectionFilter == null ||
                     memberships.any { it.bookId == book.id && it.collectionId == collectionFilter }
+                val hasSeries = seriesFilter == null ||
+                    book.series.trim().equals(seriesFilter, ignoreCase = true)
                 val hasStatus = when (category) {
                     "Ulubione" -> book.id in favoriteIds
                     "Do przeczytania" -> readingStatuses[book.id] == ReadingStatus.PLANNED
@@ -951,7 +1041,7 @@ internal fun LibraryScreen(
                 val hasText = text.isEmpty() || searchable.any {
                     it.contains(text, ignoreCase = true)
                 }
-                hasCollection && hasStatus && hasText
+                hasCollection && hasSeries && hasStatus && hasText
             }.let { list ->
                 if (sort == "Seria i tom") list.sortedWith(
                     compareBy<LocalBook> { it.series.ifBlank { "zzzzzz" }.lowercase() }
@@ -1053,6 +1143,13 @@ internal fun LibraryScreen(
                             FilterChip(selected = collectionFilter == shelf.id,
                                 onClick = { collectionFilter = shelf.id },
                                 label = { Text("${shelf.name} (${shelf.bookCount})", fontSize = 11.sp) })
+                        }
+                        availableSeries.forEach { seriesName ->
+                            FilterChip(
+                                selected = seriesFilter == seriesName,
+                                onClick = { seriesFilter = if (seriesFilter == seriesName) null else seriesName },
+                                label = { Text("Seria: $seriesName", fontSize = 11.sp) }
+                            )
                         }
                         OutlinedButton(onClick = { showCollections = true }) {
                             Icon(Icons.Rounded.CreateNewFolder, null, Modifier.size(16.dp))
@@ -1229,6 +1326,24 @@ internal fun LibraryScreen(
                             Text(book.author.ifBlank { "Nieznany autor" },
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (book.series.isNotBlank()) {
+                                Spacer(Modifier.height(4.dp))
+                                val seriesNum = if (book.seriesIndex > 0) " #${book.seriesIndex.toString().removeSuffix(".0")}" else ""
+                                Surface(
+                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .7f),
+                                    shape = RoundedCornerShape(6.dp)
+                                ) {
+                                    Text(
+                                        "${book.series.trim()}$seriesNum",
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                             Spacer(Modifier.height(5.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(book.format.uppercase(), fontSize = 9.sp, letterSpacing = 1.5.sp,
@@ -1257,6 +1372,17 @@ internal fun LibraryScreen(
                                     Text(book.title, color = MaterialTheme.colorScheme.onSurface,
                                         fontFamily = FontFamily.Serif, fontSize = 17.sp, maxLines = 2)
                                     Text(book.author, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                                    if (book.series.isNotBlank()) {
+                                        val seriesNum = if (book.seriesIndex > 0) " #${book.seriesIndex.toString().removeSuffix(".0")}" else ""
+                                        Text(
+                                            "Seria: ${book.series.trim()}$seriesNum",
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                     Spacer(Modifier.height(5.dp))
                                     Text(book.format.uppercase() + " · " +
                                         (readingStatuses[book.id] ?: ReadingStatus.PLANNED).label,
@@ -1496,17 +1622,88 @@ private fun BookCover(title: String, format: String, modifier: Modifier = Modifi
     }
 }
 
-private fun matchesDiscoverFormat(bookFormat: String, selectedFilter: String): Boolean {
-    val norm = bookFormat.trim().lowercase()
-    return when (selectedFilter) {
-        "Wszystkie formaty" -> true
-        "EPUB" -> norm == "epub"
-        "PDF" -> norm == "pdf"
-        "FB2" -> norm == "fb2" || norm == "fb2.zip"
-        "MOBI/AZW" -> norm in setOf("mobi", "azw", "azw3")
-        "CBZ/TXT" -> norm in setOf("cbz", "txt", "md", "html", "htm")
-        else -> norm == selectedFilter.lowercase()
+@Composable
+private fun CatalogBookDetailsDialog(
+    book: CatalogBook,
+    mirrorHealth: MirrorHealth?,
+    busy: Boolean,
+    canDownload: Boolean,
+    onDismiss: () -> Unit,
+    onDownload: () -> Unit,
+    onOpenWebView: (String) -> Unit
+) {
+    val latencyText = when {
+        mirrorHealth == null -> "Nie zmierzono"
+        mirrorHealth.reachable -> "${mirrorHealth.latencyMs} ms (online)"
+        else -> "Niedostępne"
     }
+    val webTarget = book.detailsUrl ?: book.downloadUrl
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                book.title,
+                fontFamily = FontFamily.Serif,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        text = {
+            Column(
+                Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    book.author.ifBlank { "Nieznany autor" },
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                HorizontalDivider()
+                Text("Źródło: ${book.provider}", fontSize = 12.sp)
+                Text("Format: ${book.format.uppercase()} · Język: ${book.language.ifBlank { "—" }}", fontSize = 12.sp)
+                Text("Rozmiar: ${book.fileSize.ifBlank { "—" }}", fontSize = 12.sp)
+                Text("Opóźnienie lustra: $latencyText", fontSize = 12.sp,
+                    color = if (mirrorHealth?.reachable == true) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant)
+                HorizontalDivider()
+                Text(
+                    book.description.ifBlank { "Brak dodatkowego opisu dla tego wydania." },
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onDismiss()
+                    onDownload()
+                },
+                enabled = !busy && canDownload
+            ) {
+                Icon(Icons.Rounded.Download, null, Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Pobierz")
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (!webTarget.isNullOrBlank() && webTarget.startsWith("https://", ignoreCase = true)) {
+                    OutlinedButton(onClick = {
+                        onDismiss()
+                        onOpenWebView(webTarget)
+                    }) {
+                        Icon(Icons.Rounded.OpenInBrowser, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("WebView")
+                    }
+                }
+                TextButton(onClick = onDismiss) { Text("Zamknij") }
+            }
+        }
+    )
 }
 
 @Composable
@@ -1542,7 +1739,8 @@ private fun DiscoverScreen(
     }
     val scope = rememberCoroutineScope()
     var selected by remember { mutableIntStateOf(0) }
-    var formatFilter by remember { mutableStateOf("Wszystkie formaty") }
+    var languageFilter by remember { mutableStateOf(CatalogLanguageFilter.ALL) }
+    var formatFilter by remember { mutableStateOf(CatalogFormatFilter.ALL) }
     var opdsUser by remember { mutableStateOf("") }
     var opdsPassword by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
@@ -1551,22 +1749,90 @@ private fun DiscoverScreen(
     var error by remember { mutableStateOf("") }
     var accountBusy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
+    var zMirrorHealth by remember { mutableStateOf<List<MirrorHealth>>(emptyList()) }
+    var annaMirrorHealth by remember { mutableStateOf<List<MirrorHealth>>(emptyList()) }
+    var probingMirrors by remember { mutableStateOf(false) }
+    var selectedDetailBook by remember { mutableStateOf<CatalogBook?>(null) }
     fun effectiveZHost(): String =
         zDomain.ifBlank { CatalogCredentialsStore.KNOWN_ZLIBRARY_HOSTS.first() }
     fun effectiveAnnaHost(): String =
         annaDomain.ifBlank { CatalogCredentialsStore.DEFAULT_ANNA_MIRRORS.first() }
+    fun startBookDownload(b: CatalogBook) {
+        when (b.provider) {
+            "Anna’s Archive" -> scope.launch {
+                accountBusy = true; error = ""
+                status = "Szukam bezpośredniego linku w Anna’s Archive…"
+                try {
+                    when (val res = annaClient.resolveDownload(
+                        domain = effectiveAnnaHost(),
+                        md5 = b.id,
+                        memberKey = annaMemberKey
+                    )) {
+                        is AnnaDownloadResolution.DirectUrl -> {
+                            if (res.resolvedDomain.isNotBlank()) {
+                                onAnnaDomainUpdated(res.resolvedDomain)
+                            }
+                            status = "Pobieram z: ${res.sourceLabel}…"
+                            authenticatedImport(
+                                b.copy(downloadUrl = res.url),
+                                emptyMap()
+                            )
+                            status = "Zaimportowano do biblioteki."
+                        }
+                        is AnnaDownloadResolution.RequiresBrowser -> {
+                            status = res.reason
+                            onOpenBrowserSheet(res.detailsUrl, "Anna’s Archive", b.title)
+                        }
+                    }
+                } catch (e: Exception) {
+                    val fallbackUrl = b.detailsUrl
+                        ?: "https://${effectiveAnnaHost()}/md5/${b.id}"
+                    status = e.message ?: "Otwieram stronę pobierania w aplikacji…"
+                    onOpenBrowserSheet(fallbackUrl, "Anna’s Archive", b.title)
+                } finally { accountBusy = false }
+            }
+            "Z-Library" -> {
+                val active = zSession
+                if (active == null) {
+                    val target = b.detailsUrl ?: "https://${effectiveZHost()}"
+                    onOpenBrowserSheet(target, "Z-Library", b.title)
+                } else {
+                    scope.launch {
+                        accountBusy = true; error = ""
+                        status = "Pobieram plik Z-Library…"
+                        try {
+                            val link = shadow.resolveZLibraryFile(
+                                active.host.ifBlank { effectiveZHost() },
+                                b.id,
+                                active
+                            )
+                            authenticatedImport(
+                                b.copy(downloadUrl = link),
+                                shadow.sessionHeaders(active)
+                            )
+                            status = "Zaimportowano książkę do biblioteki."
+                        } catch (e: Exception) {
+                            val target = b.detailsUrl ?: "https://${effectiveZHost()}"
+                            status = e.message ?: "Otwieram Z-Library w aplikacji…"
+                            onOpenBrowserSheet(target, "Z-Library", b.title)
+                        } finally { accountBusy = false }
+                    }
+                }
+            }
+            else -> download(b)
+        }
+    }
     fun search() {
         if (query.isBlank()) return
         searching = true; error = ""; results = emptyList(); status = ""
         scope.launch {
             try {
                 val annaFmt = when (formatFilter) {
-                    "EPUB" -> "epub"
-                    "PDF" -> "pdf"
-                    "FB2" -> "fb2"
-                    "MOBI/AZW" -> "mobi"
-                    "CBZ/TXT" -> "cbz"
-                    else -> null
+                    CatalogFormatFilter.EPUB -> "epub"
+                    CatalogFormatFilter.PDF -> "pdf"
+                    CatalogFormatFilter.MOBI_AZW3 -> "mobi"
+                    CatalogFormatFilter.CBZ -> "cbz"
+                    CatalogFormatFilter.ALL -> null
                 }
                 results = when (selected) {
                     0 -> pl.librarium.network.UnifiedBookSearch.search(
@@ -1684,24 +1950,50 @@ private fun DiscoverScreen(
                         Text("Loguj w przeglądarce", fontSize = 12.sp)
                     }
                     OutlinedButton(
-                        enabled = !accountBusy,
+                        enabled = !accountBusy && !probingMirrors,
                         onClick = {
                             scope.launch {
-                                accountBusy = true; error = ""; status = "Szukam działającego lustra Z-Library…"
+                                probingMirrors = true; error = ""; status = "Sprawdzam opóźnienie luster Z-Library…"
                                 try {
-                                    val found = credentialsStore.findWorkingZLibraryHost(zHost, shadow)
-                                    if (found != null) {
-                                        onZDomainUpdated(found)
-                                        status = "Połączono z działającym lustrem: $found"
+                                    val candidates = (listOf(zHost) + CatalogCredentialsStore.KNOWN_ZLIBRARY_HOSTS).distinct()
+                                    val checked = shadow.checkMirrorsHealth(candidates)
+                                    zMirrorHealth = checked
+                                    val fastest = checked.firstOrNull { it.reachable }
+                                    if (fastest != null) {
+                                        val cleanHost = fastest.mirrorUrl.removePrefix("https://")
+                                        onZDomainUpdated(cleanHost)
+                                        status = "Najszybsze lustro Z-Library: $cleanHost (${fastest.latencyMs} ms)"
                                     } else {
                                         error = "Żadne znane lustro Z-Library nie odpowiedziało."
                                     }
                                 } catch (e: Exception) {
                                     error = e.message ?: "Błąd sprawdzania luster"
-                                } finally { accountBusy = false }
+                                } finally { probingMirrors = false }
                             }
                         }
-                    ) { Text("Znajdź lustro", fontSize = 12.sp) }
+                    ) { Text(if (probingMirrors) "Sprawdzam…" else "Sprawdź lustra", fontSize = 12.sp) }
+                }
+                if (zMirrorHealth.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        zMirrorHealth.forEach { mh ->
+                            val host = mh.mirrorUrl.removePrefix("https://")
+                            AssistChip(
+                                onClick = { if (mh.reachable) onZDomainUpdated(host) },
+                                label = {
+                                    Text(
+                                        if (mh.reachable) "● $host · ${mh.latencyMs} ms" else "○ $host · offline",
+                                        fontSize = 10.sp,
+                                        color = if (mh.reachable) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            )
+                        }
+                    }
                 }
                 Spacer(Modifier.height(6.dp))
                 ZLibraryAccountPanel(
@@ -1790,27 +2082,90 @@ private fun DiscoverScreen(
                         Text("Przeglądarka", fontSize = 12.sp)
                     }
                 }
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        enabled = !probingMirrors && !accountBusy,
+                        onClick = {
+                            scope.launch {
+                                probingMirrors = true; error = ""
+                                status = "Sprawdzam status i opóźnienie luster Anna’s Archive…"
+                                try {
+                                    val candidates = (listOf(aHost) + CatalogCredentialsStore.DEFAULT_ANNA_MIRRORS).distinct()
+                                    val checked = annaClient.checkMirrorsHealth(candidates)
+                                    annaMirrorHealth = checked
+                                    val fastest = checked.firstOrNull { it.reachable }
+                                    if (fastest != null) {
+                                        val cleanHost = fastest.mirrorUrl.removePrefix("https://")
+                                        onAnnaDomainUpdated(cleanHost)
+                                        status = "Najszybsze lustro: $cleanHost (${fastest.latencyMs} ms)"
+                                    } else {
+                                        error = "Żadne lustro Anna’s Archive nie odpowiedziało."
+                                    }
+                                } catch (e: Exception) {
+                                    error = e.message ?: "Błąd sprawdzania luster"
+                                } finally { probingMirrors = false }
+                            }
+                        }
+                    ) { Text(if (probingMirrors) "Sprawdzam…" else "Sprawdź lustra", fontSize = 11.sp) }
+                    annaMirrorHealth.forEach { mh ->
+                        val host = mh.mirrorUrl.removePrefix("https://")
+                        AssistChip(
+                            onClick = { if (mh.reachable) onAnnaDomainUpdated(host) },
+                            label = {
+                                Text(
+                                    if (mh.reachable) "● $host · ${mh.latencyMs} ms" else "○ $host · offline",
+                                    fontSize = 10.sp,
+                                    color = if (mh.reachable) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.error
+                                )
+                            }
+                        )
+                    }
+                }
             }
         }
         if (status.isNotBlank()) Text(
             status, color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp), fontSize = 12.sp
         )
-        if (accountBusy || searching) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (accountBusy || searching || probingMirrors) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (error.isNotBlank()) Text(
             error, color = MaterialTheme.colorScheme.error,
             modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp), fontSize = 12.sp
         )
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                .padding(horizontal = 22.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                .padding(horizontal = 22.dp, vertical = 3.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            listOf("Wszystkie formaty", "EPUB", "PDF", "FB2", "MOBI/AZW", "CBZ/TXT").forEach { choice ->
+            Text("Język:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            CatalogLanguageFilter.entries.forEach { choice ->
+                val chipLabel = if (choice == CatalogLanguageFilter.EN) "English" else choice.label
+                FilterChip(
+                    selected = languageFilter == choice,
+                    onClick = { languageFilter = choice },
+                    label = { Text(chipLabel, fontSize = 11.sp) }
+                )
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                .padding(horizontal = 22.dp, vertical = 3.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Format:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            CatalogFormatFilter.entries.forEach { choice ->
                 FilterChip(
                     selected = formatFilter == choice,
                     onClick = { formatFilter = choice },
-                    label = { Text(choice, fontSize = 11.sp) }
+                    label = { Text(choice.label, fontSize = 11.sp) }
                 )
             }
         }
@@ -1828,7 +2183,9 @@ private fun DiscoverScreen(
                 )
             }
         }
-        val visibleResults = results.filter { matchesDiscoverFormat(it.format, formatFilter) }
+        val visibleResults = remember(results, languageFilter, formatFilter) {
+            UnifiedBookSearch.filterResults(results, languageFilter, formatFilter)
+        }
         if (results.isNotEmpty()) Text(
             "Znaleziono " + visibleResults.size + " wydań",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1839,7 +2196,10 @@ private fun DiscoverScreen(
                 val canDownload = b.format.lowercase() in MultiFormatConverter.ALL_IMPORT_FORMATS &&
                     (b.downloadUrl != null || b.provider == "Z-Library" || b.provider == "Anna’s Archive")
                 Row(
-                    Modifier.fillMaxWidth().padding(vertical = 13.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { selectedDetailBook = b }
+                        .padding(vertical = 13.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     BookCover(b.title, b.format, Modifier.width(72.dp).height(100.dp))
@@ -1855,77 +2215,16 @@ private fun DiscoverScreen(
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "${b.provider} · ${b.format.uppercase()} · ${b.language}",
+                            buildString {
+                                append("${b.provider} · ${b.format.uppercase()} · ${b.language}")
+                                if (b.fileSize.isNotBlank()) append(" · ${b.fileSize}")
+                            },
                             color = Brass, fontSize = 10.sp
                         )
                         Spacer(Modifier.height(7.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                             Button(
-                                onClick = {
-                                    when (b.provider) {
-                                        "Anna’s Archive" -> scope.launch {
-                                            accountBusy = true; error = ""
-                                            status = "Szukam bezpośredniego linku w Anna’s Archive…"
-                                            try {
-                                                when (val res = annaClient.resolveDownload(
-                                                    domain = effectiveAnnaHost(),
-                                                    md5 = b.id,
-                                                    memberKey = annaMemberKey
-                                                )) {
-                                                    is AnnaDownloadResolution.DirectUrl -> {
-                                                        if (res.resolvedDomain.isNotBlank()) {
-                                                            onAnnaDomainUpdated(res.resolvedDomain)
-                                                        }
-                                                        status = "Pobieram z: ${res.sourceLabel}…"
-                                                        authenticatedImport(
-                                                            b.copy(downloadUrl = res.url),
-                                                            emptyMap()
-                                                        )
-                                                        status = "Zaimportowano do biblioteki."
-                                                    }
-                                                    is AnnaDownloadResolution.RequiresBrowser -> {
-                                                        status = res.reason
-                                                        onOpenBrowserSheet(res.detailsUrl, "Anna’s Archive", b.title)
-                                                    }
-                                                }
-                                            } catch (e: Exception) {
-                                                val fallbackUrl = b.detailsUrl
-                                                    ?: "https://${effectiveAnnaHost()}/md5/${b.id}"
-                                                status = e.message ?: "Otwieram stronę pobierania w aplikacji…"
-                                                onOpenBrowserSheet(fallbackUrl, "Anna’s Archive", b.title)
-                                            } finally { accountBusy = false }
-                                        }
-                                        "Z-Library" -> {
-                                            val active = zSession
-                                            if (active == null) {
-                                                val target = b.detailsUrl ?: "https://${effectiveZHost()}"
-                                                onOpenBrowserSheet(target, "Z-Library", b.title)
-                                            } else {
-                                                scope.launch {
-                                                    accountBusy = true; error = ""
-                                                    status = "Pobieram plik Z-Library…"
-                                                    try {
-                                                        val link = shadow.resolveZLibraryFile(
-                                                            active.host.ifBlank { effectiveZHost() },
-                                                            b.id,
-                                                            active
-                                                        )
-                                                        authenticatedImport(
-                                                            b.copy(downloadUrl = link),
-                                                            shadow.sessionHeaders(active)
-                                                        )
-                                                        status = "Zaimportowano książkę do biblioteki."
-                                                    } catch (e: Exception) {
-                                                        val target = b.detailsUrl ?: "https://${effectiveZHost()}"
-                                                        status = e.message ?: "Otwieram Z-Library w aplikacji…"
-                                                        onOpenBrowserSheet(target, "Z-Library", b.title)
-                                                    } finally { accountBusy = false }
-                                                }
-                                            }
-                                        }
-                                        else -> download(b)
-                                    }
-                                },
+                                onClick = { startBookDownload(b) },
                                 enabled = !accountBusy && canDownload,
                                 contentPadding = PaddingValues(horizontal = 13.dp, vertical = 0.dp),
                                 modifier = Modifier.height(34.dp)
@@ -1937,20 +2236,13 @@ private fun DiscoverScreen(
                                         !canDownload -> "Niedostępne"
                                         b.provider == "Z-Library" && zSession != null -> "Pobierz"
                                         b.provider == "Z-Library" -> "Pobierz / Zaloguj"
-                                        b.provider == "Anna’s Archive" -> "Pobierz"
                                         else -> "Pobierz"
                                     },
                                     fontSize = 12.sp
                                 )
                             }
-                            if (b.detailsUrl != null) OutlinedButton(
-                                onClick = {
-                                    if (b.provider == "Z-Library" || b.provider == "Anna’s Archive") {
-                                        onOpenBrowserSheet(b.detailsUrl, b.provider, b.title)
-                                    } else {
-                                        openExternalBrowser(b.detailsUrl)
-                                    }
-                                },
+                            OutlinedButton(
+                                onClick = { selectedDetailBook = b },
                                 modifier = Modifier.height(34.dp),
                                 contentPadding = PaddingValues(horizontal = 10.dp)
                             ) {
@@ -1968,6 +2260,35 @@ private fun DiscoverScreen(
                 HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f))
             }
         }
+    }
+    val detailBook = selectedDetailBook
+    if (detailBook != null) {
+        val canDownloadDetail = detailBook.format.lowercase() in MultiFormatConverter.ALL_IMPORT_FORMATS &&
+            (detailBook.downloadUrl != null || detailBook.provider == "Z-Library" || detailBook.provider == "Anna’s Archive")
+        val mirrorHealth = when (detailBook.provider) {
+            "Anna’s Archive" -> annaMirrorHealth.firstOrNull {
+                it.mirrorUrl.removePrefix("https://").equals(effectiveAnnaHost(), ignoreCase = true)
+            } ?: annaMirrorHealth.firstOrNull { it.reachable }
+            "Z-Library" -> zMirrorHealth.firstOrNull {
+                it.mirrorUrl.removePrefix("https://").equals(effectiveZHost(), ignoreCase = true)
+            } ?: zMirrorHealth.firstOrNull { it.reachable }
+            else -> null
+        }
+        CatalogBookDetailsDialog(
+            book = detailBook,
+            mirrorHealth = mirrorHealth,
+            busy = accountBusy,
+            canDownload = canDownloadDetail,
+            onDismiss = { selectedDetailBook = null },
+            onDownload = { startBookDownload(detailBook) },
+            onOpenWebView = { targetUrl ->
+                if (detailBook.provider == "Z-Library" || detailBook.provider == "Anna’s Archive") {
+                    onOpenBrowserSheet(targetUrl, detailBook.provider, detailBook.title)
+                } else {
+                    openExternalBrowser(targetUrl)
+                }
+            }
+        )
     }
 }
 

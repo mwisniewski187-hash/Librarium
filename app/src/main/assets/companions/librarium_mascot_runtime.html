@@ -9,7 +9,7 @@ body.reduce-motion *,body.reduce-motion .premium-pet *{animation:none!important;
 .premium-pet svg{overflow:visible}
 .premium-pet .mascot-head,.premium-pet .mascot-body,.premium-pet .mascot-tail,
 .premium-pet .mascot-wing,.premium-pet .mascot-ear,.premium-pet .mascot-eyes,
-.premium-pet .mascot-accessory,.premium-pet .mascot-sparkles,.premium-pet .mascot-ornament,
+.premium-pet .mascot-accessory,.premium-pet .mascot-gear,.premium-pet .mascot-sparkles,.premium-pet .mascot-ornament,
 .premium-pet .mascot-main,.premium-pet .mascot-sleep-zzz,.premium-pet .mascot-react-hearts{
   transform-box:fill-box;transform-origin:50% 50%;will-change:transform;
 }
@@ -22,6 +22,7 @@ body.reduce-motion *,body.reduce-motion .premium-pet *{animation:none!important;
 .premium-pet .mascot-sparkles{animation:mascotSpark 1.8s steps(2,end) infinite}
 .premium-pet .mascot-ornament{animation:mascotCharm 2.0s steps(2,end) infinite}
 .premium-pet .mascot-accessory{animation:mascotBreath 1.6s steps(2,end) infinite}
+.premium-pet .mascot-gear{animation:mascotBreath 1.6s steps(2,end) infinite}
 .premium-pet .mascot-atmosphere{animation:mascotAura 3.0s steps(2,end) infinite;transform-origin:center}
 .premium-pet .mascot-react-hearts{opacity:0;pointer-events:none}
 .premium-pet .mascot-sleep-zzz{opacity:0;pointer-events:none}
@@ -56,7 +57,7 @@ const speciesNames=['Kot Koko','Lis Figa','Sowa Luna','Królik Puszek','Miś Bru
 const evolutions=['Złoty','Nocny','Gwiezdny','Leśny','Kryształowy','Polarny','Tęczowy'];
 function petInfo(level){const species=(Math.max(1,level)-1)%8,evolution=Math.floor((Math.max(1,level)-1)/8);return {species,evolution,name:(evolution?evolutions[(evolution-1)%7]+' ':'')+speciesNames[species]}}
 function html(x){return String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-const s={petReaction:0,petPose:'idle'};
+const s={petReaction:0,petPose:'idle',gear:''};
 
 const palettes=[
   {k:'#2b203b',d:'#5a4872',m:'#8a76a2',l:'#b6a4cc',c:'#f6eadc',p:'#f09cb8',e:'#241b32',w:'#ffffff',n:'#a85c78',g:'#ecc260',h:'#3f3254',s:'#67478c',b:'#8c4fa6',u:'#f2e6ce'},
@@ -155,6 +156,16 @@ const ornaments={
   0:{1:'15:ww',2:'13:vvwwvv',3:'11:vvgwwwwgvv',4:'10:vyyyyyyyyyyv',5:'11:vvvvvvvvvv'}
 };
 
+const gearPal={k:'#281c38',p:'#5a3d8a',v:'#845ec2',l:'#b390ec',g:'#e5bc54',y:'#fff0a8',o:'#a6741e',b:'#d8f4ff',c:'#5ec4f4',r:'#c83c54',s:'#f26b7c',w:'#fff6e8',e:'#48b878',a:'#ff9c38'};
+const gears={
+  wizard_hat:{1:'15:kkk',2:'14:kpvk',3:'13:kpvvpk',4:'12:kpvvvypk',5:'11:kggggggggk',6:'8:kkkppppppppppkkk',7:'7:kppppppppppppppppk',8:'8:kkkkkkkkkkkkkkkk'},
+  scholar_glasses:{11:'9:gggg......gggg',12:'8:gb..oggggggo..bg',13:'8:g....g....g....g',14:'9:gggg......gggg'},
+  cozy_scarf:{19:'10:kkkkkkkkkkkk',20:'9:krrssrrrrssrrk',21:'9:krrwwwwwwwwrrk',22:'10:kkkkkkkkkkkk',23:'18:krrsk',24:'18:kwwrk',25:'19:kkk'},
+  scribe_crown:{1:'10:kk...kk...kk',2:'10:kyk.kgyk.kyk',3:'10:kgykgegkgygk',4:'10:kggggcgggggk',5:'10:kooooooooook',6:'11:kkkkkkkkkk'},
+  floating_lantern:{5:'27:y',6:'26:kkk',7:'25:kgggk',8:'25:kkykk',9:'24:kkyaykk',10:'24:kkyyykk',11:'24:kkyaykk',12:'25:kgggk',13:'26:kkk',14:'27:g'},
+  mini_grimoire:{15:'4:c',16:'3:cyc',17:'2:kkkkkk',18:'1:kpwwwwpk',19:'1:kpwwcwpk',20:'1:kpwwwwpk',21:'1:kpvvvvpk',22:'2:kggggk',23:'3:kkkk'}
+};
+
 function compileRows(cls,rowMap,pal){
   let out=`<g class="${cls}">`;
   for(const [yStr,spec] of Object.entries(rowMap)){
@@ -184,22 +195,26 @@ function portrait(level,style=''){
   const atm=`<g class="mascot-atmosphere"><rect x="6" y="4" width="20" height="24" fill="${aura}" fill-opacity=".14"/><rect x="8" y="30" width="16" height="1" fill="#2a2038" fill-opacity=".30"/></g>`;
   const body=sprites[species].map(([cls,rows])=>compileRows(cls,rows,pal)).join('');
   const orn=mascotOrnament(evolution,aura);
+  const gearKey=(s.gear||'').trim().toLowerCase();
+  const gearLayer=gearKey&&gears[gearKey]?compileRows('mascot-gear',gears[gearKey],gearPal):'';
   const spark=`<g class="mascot-sparkles"><rect x="3" y="8" width="1" height="1" fill="${aura}"/><rect x="28" y="10" width="1" height="1" fill="#fff6cc"/><rect x="2" y="21" width="1" height="1" fill="#d8c0f2"/></g>`;
   const hearts=`<g class="mascot-react-hearts"><rect x="24" y="4" width="2" height="1" fill="#ef88b7"/><rect x="27" y="4" width="2" height="1" fill="#ef88b7"/><rect x="24" y="5" width="5" height="2" fill="#ef88b7"/><rect x="25" y="7" width="3" height="1" fill="#ef88b7"/><rect x="26" y="8" width="1" height="1" fill="#ef88b7"/></g>`;
   const zzz=`<g class="mascot-sleep-zzz"><rect x="24" y="4" width="3" height="1" fill="#dbe6ff"/><rect x="25" y="5" width="1" height="1" fill="#dbe6ff"/><rect x="24" y="6" width="3" height="1" fill="#dbe6ff"/><rect x="27" y="2" width="2" height="1" fill="#f7e8a8"/><rect x="27" y="3" width="2" height="1" fill="#f7e8a8"/></g>`;
   const actionClass=(s.petReaction>0&&s.petPose!=='sleep')?' reacted':'';
   const sleep=s.petPose==='sleep'?' is-sleeping':'';
-  return `<span class="pet-art premium-pet ${style}${actionClass}${sleep}" data-species="${species}" aria-label="${html(name)}" role="img"><svg viewBox="0 0 32 32" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg">${atm}<g class="mascot-main">${body}${orn}</g>${spark}${hearts}${zzz}</svg></span>`;
+  return `<span class="pet-art premium-pet ${style}${actionClass}${sleep}" data-species="${species}" data-gear="${html(gearKey)}" aria-label="${html(name)}" role="img"><svg viewBox="0 0 32 32" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg">${atm}<g class="mascot-main">${body}${orn}${gearLayer}</g>${spark}${hearts}${zzz}</svg></span>`;
 }
 
 const params=new URLSearchParams(location.hash.slice(1));
 let level=Math.max(1,Math.min(1000,Number(params.get('level'))||1));
 if(params.get('reduced')==='1')document.body.classList.add('reduce-motion');
 s.petPose=params.get('pose')==='sleep'?'sleep':'idle';
+s.gear=(params.get('gear')||'').trim().toLowerCase();
 function draw(){document.getElementById('mascot').innerHTML=portrait(level,'native-pet')}
 function setLevel(value){level=Math.max(1,Math.min(1000,Number(value)||1));s.petReaction=0;draw()}
 function reactPet(){s.petPose='idle';s.petReaction++;draw()}
 function setPose(value){s.petPose=value==='sleep'?'sleep':'idle';s.petReaction=0;draw()}
-window.setLevel=setLevel;window.reactPet=reactPet;window.setPose=setPose;
+function setGear(value){s.gear=(value||'').trim().toLowerCase();draw()}
+window.setLevel=setLevel;window.reactPet=reactPet;window.setPose=setPose;window.setGear=setGear;
 draw();
 </script></body></html>

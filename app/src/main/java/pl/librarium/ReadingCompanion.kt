@@ -42,7 +42,8 @@ internal fun CompanionPortrait(
     modifier: Modifier = Modifier,
     animated: Boolean = true,
     reducedMotion: Boolean = false,
-    reactionKey: Int = 0
+    reactionKey: Int = 0,
+    accessoryId: String = ReadingGame.equippedAccessory(LocalContext.current)
 ) {
     val motion = animated && !reducedMotion
     val jump = remember(pet.unlockLevel) { Animatable(0f) }
@@ -107,6 +108,9 @@ internal fun CompanionPortrait(
         PremiumMascotArt.speciesSprites[pet.species.coerceIn(0, PremiumMascotArt.speciesSprites.lastIndex)]
     }
     val ornament = remember(pet.evolution) { PremiumMascotArt.ornamentLayer(pet.evolution) }
+    val gear = remember(accessoryId) {
+        if (accessoryId.isBlank()) null else PremiumMascotArt.gearLayer(accessoryId)
+    }
     val aura = remember(sprite.auraColor) { parsePixelColor(sprite.auraColor) }
 
     Canvas(modifier) {
@@ -132,7 +136,11 @@ internal fun CompanionPortrait(
         )
         drawPixel(8, 30, Color(0xFF2A2038).copy(alpha = 0.30f), 16)
 
-        val layers = if (ornament != null) sprite.layers + ornament else sprite.layers
+        val layers = buildList {
+            addAll(sprite.layers)
+            if (ornament != null) add(ornament)
+            if (gear != null) add(gear)
+        }
         for (layer in layers) {
             val isTailOrWing = layer.cssClass == "mascot-tail" || layer.cssClass == "mascot-wing"
             val isEyes = layer.cssClass == "mascot-eyes"

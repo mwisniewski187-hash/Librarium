@@ -1971,6 +1971,151 @@ internal object PremiumMascotArt {
         'v' to "#c692ec"
     )
 
+    internal val accessoryIds: List<String> = listOf(
+        "wizard_hat",
+        "scholar_glasses",
+        "cozy_scarf",
+        "scribe_crown",
+        "floating_lantern",
+        "mini_grimoire"
+    )
+
+    private val gearPalette = mapOf(
+        'k' to "#281c38",
+        'p' to "#5a3d8a",
+        'v' to "#845ec2",
+        'l' to "#b390ec",
+        'g' to "#e5bc54",
+        'y' to "#fff0a8",
+        'o' to "#a6741e",
+        'b' to "#d8f4ff",
+        'c' to "#5ec4f4",
+        'r' to "#c83c54",
+        's' to "#f26b7c",
+        'w' to "#fff6e8",
+        'e' to "#48b878",
+        'a' to "#ff9c38"
+    )
+
+    internal fun gearLayer(gear: String): PixelLayer? {
+        val rows: List<String> = when (gear.trim().lowercase()) {
+            "wizard_hat" -> listOf(
+                "................................",
+                "...............kkk..............",
+                "..............kpvk..............",
+                ".............kpvvpk.............",
+                "............kpvvvypk............",
+                "...........kggggggggk...........",
+                "........kkkppppppppppkkk........",
+                ".......kppppppppppppppppk.......",
+                "........kkkkkkkkkkkkkkkk........"
+            )
+            "scholar_glasses" -> listOf(
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                ".........gggg......gggg.........",
+                "........gb..oggggggo..bg........",
+                "........g....g....g....g........",
+                ".........gggg......gggg........."
+            )
+            "cozy_scarf" -> listOf(
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "..........kkkkkkkkkkkk..........",
+                ".........krrssrrrrssrrk.........",
+                ".........krrwwwwwwwwrrk.........",
+                "..........kkkkkkkkkkkk..........",
+                "..................krrsk.........",
+                "..................kwwrk.........",
+                "...................kkk.........."
+            )
+            "scribe_crown" -> listOf(
+                "................................",
+                "..........kk...kk...kk..........",
+                "..........kyk.kgyk.kyk..........",
+                "..........kgykgegkgygk..........",
+                "..........kggggcgggggk..........",
+                "..........kooooooooook..........",
+                "...........kkkkkkkkkk..........."
+            )
+            "floating_lantern" -> listOf(
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "...........................y....",
+                "..........................kkk...",
+                ".........................kgggk..",
+                ".........................kkykk..",
+                "........................kkyaykk.",
+                "........................kkyyykk.",
+                "........................kkyaykk.",
+                ".........................kgggk..",
+                "..........................kkk...",
+                "...........................g...."
+            )
+            "mini_grimoire" -> listOf(
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "................................",
+                "....c...........................",
+                "...cyc..........................",
+                "..kkkkkk........................",
+                ".kpwwwwpk.......................",
+                ".kpwwcwpk.......................",
+                ".kpwwwwpk.......................",
+                ".kpvvvvpk.......................",
+                "..kggggk........................",
+                "...kkkk........................."
+            )
+            else -> return null
+        }
+        val normalized = rows.map { row ->
+            if (row.length >= 32) row.take(32) else row.padEnd(32, '.')
+        }
+        val padded = normalized + List((32 - normalized.size).coerceAtLeast(0)) { ".".repeat(32) }
+        return PixelLayer("mascot-gear", padded.take(32), gearPalette)
+    }
+
     internal fun ornamentLayer(evolution: Int): PixelLayer? {
         if (evolution <= 0) return null
         val rows = when (evolution % 7) {
@@ -2083,16 +2228,29 @@ internal object PremiumMascotArt {
 
     private val ornamentRegex = Regex("""<g class="mascot-ornament">.*?</g>""")
 
-    fun svgForPet(pet: ReaderPet): String {
+    fun svgForPet(pet: ReaderPet, gear: String = ""): String {
         val index = pet.species.coerceIn(0, speciesSprites.lastIndex)
-        val base = speciesSvg[index]
-        if (pet.evolution <= 0) return base
-        val ornament = ornamentLayer(pet.evolution) ?: return base
-        val compiled = compileLayer(ornament)
-        return if (ornamentRegex.containsMatchIn(base)) {
-            ornamentRegex.replaceFirst(base, compiled)
-        } else {
-            base.replace("</svg>", "$compiled</svg>")
+        var svg = speciesSvg[index]
+        if (pet.evolution > 0) {
+            val ornament = ornamentLayer(pet.evolution)
+            if (ornament != null) {
+                val compiled = compileLayer(ornament)
+                svg = if (ornamentRegex.containsMatchIn(svg)) {
+                    ornamentRegex.replaceFirst(svg, compiled)
+                } else {
+                    svg.replace("</svg>", "$compiled</svg>")
+                }
+            }
         }
+        val gearSprite = if (gear.isNotBlank()) gearLayer(gear) else null
+        if (gearSprite != null) {
+            val compiledGear = compileLayer(gearSprite)
+            svg = if (svg.contains("""</g><g class="mascot-sparkles">""")) {
+                svg.replace("""</g><g class="mascot-sparkles">""", """$compiledGear</g><g class="mascot-sparkles">""")
+            } else {
+                svg.replace("</svg>", "$compiledGear</svg>")
+            }
+        }
+        return svg
     }
 }

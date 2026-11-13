@@ -7,12 +7,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Whatshot
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -20,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import pl.librarium.data.LocalBook
 import pl.librarium.data.ReadingInsights
+import kotlin.math.ceil
 
 /** Seven-day reading chart without network access or fabricated activity. */
 @Composable
@@ -140,6 +144,176 @@ internal fun RecentBooksShelf(books: List<LocalBook>, onOpen: (LocalBook) -> Uni
                                 color = MaterialTheme.colorScheme.primary)
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/** 365-day reading activity heatmap (53 weeks x 7 days), purely from local reading_sessions. */
+@Composable
+internal fun YearlyReadingHeatmap(
+    yearlySeconds: List<Long>,
+    dailyGoalMinutes: Int,
+    modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    val goalMin = dailyGoalMinutes.coerceAtLeast(1)
+    val days = remember(yearlySeconds) {
+        val trimmed = if (yearlySeconds.size > 365) yearlySeconds.takeLast(365) else yearlySeconds
+        if (trimmed.size < 365) List(365 - trimmed.size) { 0L } + trimmed else trimmed
+    }
+    val activeDays = remember(days) { days.count { it > 0L } }
+    val totalMinutes = remember(days) { days.sum() / 60L }
+    val weeks = remember(days) {
+        val totalCells = ceil(days.size / 7.0).toInt() * 7
+        val padded = List(totalCells - days.size) { -1L } + days
+        padded.chunked(7)
+    }
+
+    fun cellColor(seconds: Long): Color {
+        if (seconds < 0L) return Color.Transparent
+        val mins = seconds / 60L
+        return when {
+            mins <= 0L -> scheme.surfaceVariant.copy(alpha = 0.72f)
+            mins < (goalMin / 2).coerceAtLeast(5) -> scheme.primary.copy(alpha = 0.28f)
+            mins < goalMin -> scheme.primary.copy(alpha = 0.54f)
+            mins < goalMin * 2 -> scheme.primary.copy(alpha = 0.78f)
+            else -> scheme.primary
+        }
+    }
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(19.dp),
+        color = scheme.surface,
+        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = .7f)),
+        shadowElevation = 2.dp
+    ) {
+        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Mapa aktywności (365 dni)",
+                        fontFamily = FontFamily.Serif,
+                        fontSize = 21.sp,
+                        color = scheme.onSurface
+                    )
+                    Text(
+                        "$activeDays/365 aktywnych dni · ${totalMinutes / 60} h ${totalMinutes % 60} min w roku",
+                        fontSize = 11.sp,
+                        color = scheme.onSurfaceVariant
+                    )
+                }
+                Icon(Icons.Rounded.Whatshot, null, tint = scheme.primary, modifier = Modifier.size(21.dp))
+            }
+            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = .7f))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                weeks.forEach { week ->
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        week.forEach { sec ->
+                            Box(
+                                Modifier
+                                    .size(10.dp)
+                                    .clip(RoundedCornerShape(2.5.dp))
+                                    .background(cellColor(sec))
+                            )
+                        }
+                    }
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.End
+            ) {
+                Text("Mniej", fontSize = 10.sp, color = scheme.onSurfaceVariant)
+                Spacer(Modifier.width(6.dp))
+                listOf(
+                    0L,
+                    5L * 60L,
+                    (goalMin / 2L).coerceAtLeast(10L) * 60L,
+                    goalMin.toLong() * 60L,
+                    goalMin.toLong() * 2L * 60L
+                ).forEach { sampleSec ->
+                    Box(
+                        Modifier
+                            .size(10.dp)
+                            .clip(RoundedCornerShape(2.5.dp))
+                            .background(cellColor(sampleSec))
+                    )
+                    Spacer(Modifier.width(3.dp))
+                }
+                Spacer(Modifier.width(3.dp))
+                Text("Więcej", fontSize = 10.sp, color = scheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/** Annual reading challenge card backed by `reading_goals` (`annual_goal` 12/24/36/52). */
+@Composable
+internal fun AnnualReadingChallengeCard(
+    booksFinishedThisYear: Int,
+    annualGoal: Int,
+    onSelectGoal: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    val safeGoal = annualGoal.coerceIn(1, 365)
+    val finished = booksFinishedThisYear.coerceAtLeast(0)
+    val fraction = (finished.toFloat() / safeGoal.toFloat()).coerceIn(0f, 1f)
+    val remaining = (safeGoal - finished).coerceAtLeast(0)
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(19.dp),
+        color = scheme.surface,
+        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = .7f)),
+        shadowElevation = 2.dp
+    ) {
+        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Roczne wyzwanie czytelnicze",
+                        fontFamily = FontFamily.Serif,
+                        fontSize = 21.sp,
+                        color = scheme.onSurface
+                    )
+                    Text(
+                        if (remaining == 0) "Cel na ten rok osiągnięty!"
+                        else "Jeszcze $remaining książek do rocznego celu",
+                        fontSize = 12.sp,
+                        color = scheme.onSurfaceVariant
+                    )
+                }
+                Icon(Icons.Rounded.EmojiEvents, null, tint = scheme.primary, modifier = Modifier.size(22.dp))
+            }
+            Text(
+                "$finished / $safeGoal książek",
+                fontFamily = FontFamily.Serif,
+                fontSize = 28.sp,
+                color = scheme.onSurface
+            )
+            LinearProgressIndicator(
+                progress = { fraction },
+                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
+            )
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                listOf(12, 24, 36, 52).forEach { goalOption ->
+                    FilterChip(
+                        selected = annualGoal == goalOption,
+                        onClick = { onSelectGoal(goalOption) },
+                        label = { Text("$goalOption książek") }
+                    )
                 }
             }
         }

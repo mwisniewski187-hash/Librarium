@@ -150,7 +150,7 @@ internal fun EditorialNavigationFrame(
                         fontSize = 17.sp, lineHeight = 21.sp,
                         fontFamily = FontFamily.Serif, color = Color.White)
                     Spacer(Modifier.height(7.dp))
-                    Text("LIBRARIUM • v0.43",
+                    Text("LIBRARIUM • v0.44",
                         color = Color.White.copy(alpha = .57f),
                         letterSpacing = .7.sp, fontSize = 9.sp)
                 }

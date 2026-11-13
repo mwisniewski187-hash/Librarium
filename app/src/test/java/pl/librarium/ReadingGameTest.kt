@@ -176,4 +176,97 @@ class ReadingGameTest {
         assertFalse(fmt.complete(stats(formatsCount = 1)))
         assertTrue(fmt.complete(stats(formatsCount = 2)))
     }
+
+    @Test fun petAccessoriesSupportDefaultPurchaseEquipAndSecretUnlock() {
+        assertTrue(ReadingGame.isAccessoryUnlocked(context, "cozy_scarf"))
+        assertEquals("", ReadingGame.equippedAccessory(context))
+        assertTrue(ReadingGame.selectAccessory(context, "cozy_scarf"))
+        assertEquals("cozy_scarf", ReadingGame.equippedAccessory(context))
+
+        // Cannot equip locked accessory or buy without Sparks
+        assertFalse(ReadingGame.selectAccessory(context, "wizard_hat"))
+        assertFalse(ReadingGame.unlockAccessory(context, "wizard_hat"))
+
+        // Earn 25 Sparks (125 min reading) and buy wizard_hat (cost 20)
+        ReadingGame.earnForReading(context, 0L, 125L * 60L)
+        assertTrue(ReadingGame.unlockAccessory(context, "wizard_hat"))
+        assertEquals(5, ReadingGame.sparks(context))
+        assertEquals("wizard_hat", ReadingGame.equippedAccessory(context))
+
+        // Unequip works cleanly
+        assertTrue(ReadingGame.selectAccessory(context, ""))
+        assertEquals("", ReadingGame.equippedAccessory(context))
+
+        // Secret badge unlocks floating_lantern automatically
+        assertFalse(ReadingGame.isAccessoryUnlocked(context, "floating_lantern"))
+        assertEquals(listOf("secret_night_owl"), ReadingGame.recordReadingHour(context, 23))
+        assertTrue(ReadingGame.isAccessoryUnlocked(context, "floating_lantern"))
+    }
+
+    @Test fun roomAtmospherePersistsAndAutoResolvesFromHour() {
+        assertEquals(RoomAtmosphere.AUTO, ReadingGame.roomAtmosphere(context))
+        assertEquals(RoomAtmosphere.MORNING, RoomAtmosphere.resolveForHour(RoomAtmosphere.AUTO, 9))
+        assertEquals(RoomAtmosphere.GOLDEN_HOUR, RoomAtmosphere.resolveForHour(RoomAtmosphere.AUTO, 18))
+        assertEquals(RoomAtmosphere.NIGHT, RoomAtmosphere.resolveForHour(RoomAtmosphere.AUTO, 23))
+        assertEquals(RoomAtmosphere.NIGHT, RoomAtmosphere.resolveForHour(RoomAtmosphere.AUTO, 3))
+
+        ReadingGame.setRoomAtmosphere(context, RoomAtmosphere.SNOW)
+        assertEquals(RoomAtmosphere.SNOW, ReadingGame.roomAtmosphere(context))
+        assertEquals(RoomAtmosphere.SNOW, ReadingGame.resolvedRoomAtmosphere(context, 12))
+    }
+
+    @Test fun fourTierAndFiveSecretAchievementsWorkAndRewardCorrectly() {
+        for (tier in AchievementTier.entries) {
+            assertTrue("Tier $tier must have achievements", ReadingGame.achievementsByTier(tier).isNotEmpty())
+        }
+        assertEquals(
+            AchievementTier.GOLD,
+            ReadingGame.highestCompletedTier("reading_time", stats(minutes = 650))
+        )
+        assertEquals(
+            AchievementTier.DIAMOND,
+            ReadingGame.highestCompletedTier("reading_time", stats(minutes = 6000))
+        )
+
+        val secretIds = ReadingGame.secretAchievements.map { it.id }.toSet()
+        assertEquals(
+            setOf(
+                "secret_night_owl",
+                "secret_early_scribe",
+                "secret_format_master",
+                "secret_sprinter",
+                "secret_lexicon"
+            ),
+            secretIds
+        )
+
+        val newly = ReadingGame.checkAndUnlockSecret(
+            context = context,
+            stats = stats(notes = 12, dictionaryLookups = 8, formatsCount = 4),
+            hourOfDay = 6,
+            fastBookCompleted = true
+        )
+        assertTrue("secret_early_scribe" in newly)
+        assertTrue("secret_sprinter" in newly)
+        assertTrue("secret_format_master" in newly)
+        assertTrue("secret_lexicon" in newly)
+
+        assertTrue(ReadingGame.claimAchievement(context, "secret_early_scribe", stats()))
+        assertFalse(ReadingGame.claimAchievement(context, "secret_early_scribe", stats()))
+        assertEquals(25, ReadingGame.sparks(context))
+        assertEquals(30L * 60L, ReadingRewards.bonusXpSeconds(context))
+    }
+
+    @Test fun focusSessionGrantsOnePointFiveXBonusXpAndSparks() {
+        assertEquals(listOf(15, 25, 45), ReadingGame.focusMinutesOptions)
+        assertEquals(23, ReadingGame.completeFocusSession(context, 15))
+        assertEquals(6, ReadingGame.sparks(context))
+        assertEquals(38, ReadingGame.completeFocusSession(context, 25))
+        assertEquals(16, ReadingGame.sparks(context))
+        assertEquals(68, ReadingGame.completeFocusSession(context, 45))
+        assertEquals(34, ReadingGame.sparks(context))
+        assertEquals(3, ReadingGame.focusSessionsCompleted(context))
+        assertEquals(85, ReadingGame.focusMinutesTotal(context))
+        assertEquals((23L + 38L + 68L) * 60L, ReadingRewards.bonusXpSeconds(context))
+    }
 }

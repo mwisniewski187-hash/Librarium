@@ -179,6 +179,61 @@ class CbzArchive(file: File) : Closeable {
             return ext in IMAGE_EXTENSIONS
         }
 
+        /**
+         * Deterministically trims uniform light/white scanner margins from a comic/manga page.
+         * Returns the original bitmap untouched when the page is blank, has no trimmable borders,
+         * or the resulting content box would be implausibly small.
+         */
+        @JvmStatic
+        fun autoCropMargins(bitmap: Bitmap, whiteThreshold: Int = 242): Bitmap {
+            if (bitmap.isRecycled) return bitmap
+            val w = bitmap.width
+            val h = bitmap.height
+            if (w < 16 || h < 16) return bitmap
+
+            val threshold = whiteThreshold.coerceIn(180, 255)
+            val row = IntArray(w)
+            var top = -1
+            var bottom = -1
+            var left = w
+            var right = -1
+
+            for (y in 0 until h) {
+                bitmap.getPixels(row, 0, w, 0, y, w, 1)
+                var rowLeft = -1
+                var rowRight = -1
+                for (x in 0 until w) {
+                    if (!isLightPixel(row[x], threshold)) {
+                        if (rowLeft < 0) rowLeft = x
+                        rowRight = x
+                    }
+                }
+                if (rowLeft >= 0) {
+                    if (top < 0) top = y
+                    bottom = y
+                    if (rowLeft < left) left = rowLeft
+                    if (rowRight > right) right = rowRight
+                }
+            }
+
+            if (top < 0 || bottom < top || left > right) return bitmap
+            val cropW = right - left + 1
+            val cropH = bottom - top + 1
+            if (cropW < 8 || cropH < 8 || cropW * 5 < w || cropH * 5 < h) return bitmap
+            if (left == 0 && top == 0 && right == w - 1 && bottom == h - 1) return bitmap
+
+            return Bitmap.createBitmap(bitmap, left, top, cropW, cropH)
+        }
+
+        private fun isLightPixel(argb: Int, threshold: Int): Boolean {
+            val a = (argb ushr 24) and 0xFF
+            if (a < 16) return true
+            val r = (argb ushr 16) and 0xFF
+            val g = (argb ushr 8) and 0xFF
+            val b = argb and 0xFF
+            return r >= threshold && g >= threshold && b >= threshold
+        }
+
         /** Natural numeric sorting so page_2.jpg comes before page_10.jpg. */
         fun naturalCompare(a: String, b: String): Int {
             var ia = 0
@@ -212,3 +267,6 @@ class CbzArchive(file: File) : Closeable {
         }
     }
 }
+
+fun autoCropMargins(bitmap: Bitmap, whiteThreshold: Int = 242): Bitmap =
+    CbzArchive.autoCropMargins(bitmap, whiteThreshold)

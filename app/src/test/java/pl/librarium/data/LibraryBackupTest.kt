@@ -210,4 +210,68 @@ class LibraryBackupTest {
         File(book.filePath).delete()
         clearData()
     }
+
+    @Test fun v5Rpg2AccessoriesAtmosphereSecretsGoalsAndAmberTintRoundTripSafely() {
+        val (db, book) = sample()
+        pl.librarium.ReadingGame.earnForReading(context, 0L, 200L * 60L)
+        assertTrue(pl.librarium.ReadingGame.unlockAccessory(context, "wizard_hat"))
+        assertTrue(pl.librarium.ReadingGame.selectAccessory(context, "wizard_hat"))
+        pl.librarium.ReadingGame.setRoomAtmosphere(context, pl.librarium.RoomAtmosphere.GOLDEN_HOUR)
+        assertEquals(listOf("secret_night_owl"), pl.librarium.ReadingGame.recordReadingHour(context, 23))
+        assertEquals(38, pl.librarium.ReadingGame.completeFocusSession(context, 25))
+
+        context.getSharedPreferences("reader_settings", Context.MODE_PRIVATE).edit()
+            .putFloat("amber_tint", 0.35f)
+            .commit()
+        context.getSharedPreferences("reading_goals", Context.MODE_PRIVATE).edit()
+            .putInt("annual_goal", 36)
+            .commit()
+
+        val hasFlashcards = db.readableDatabase.rawQuery(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='vocab_flashcards' LIMIT 1",
+            null
+        ).use { it.moveToFirst() }
+        if (hasFlashcards) {
+            db.writableDatabase.execSQL(
+                "INSERT INTO vocab_flashcards (term, definition, book_title, mastery, next_review_at, created_at) " +
+                    "VALUES ('epopeja', 'Rozbudowany utwór epicki', 'Pan Tadeusz', 2, 1700000000000, 1699000000000)"
+            )
+        }
+
+        val backup = ByteArrayOutputStream()
+        assertEquals(1, LibraryBackup(context, db).exportTo(backup))
+        db.close()
+        clearData()
+
+        LibraryDb(context).use { restored ->
+            val manager = LibraryBackup(context, restored)
+            manager.restoreFrom(ByteArrayInputStream(backup.toByteArray()))
+
+            assertEquals("wizard_hat", pl.librarium.ReadingGame.equippedAccessory(context))
+            assertTrue(pl.librarium.ReadingGame.isAccessoryUnlocked(context, "wizard_hat"))
+            assertTrue(pl.librarium.ReadingGame.isAccessoryUnlocked(context, "floating_lantern"))
+            assertEquals(pl.librarium.RoomAtmosphere.GOLDEN_HOUR, pl.librarium.ReadingGame.roomAtmosphere(context))
+            assertTrue(pl.librarium.ReadingGame.isSecretUnlocked(context, "secret_night_owl"))
+            assertEquals(1, pl.librarium.ReadingGame.focusSessionsCompleted(context))
+            assertEquals(25, pl.librarium.ReadingGame.focusMinutesTotal(context))
+            assertEquals(
+                0.35f,
+                context.getSharedPreferences("reader_settings", Context.MODE_PRIVATE).getFloat("amber_tint", 0f),
+                0.001f
+            )
+            assertEquals(
+                36,
+                context.getSharedPreferences("reading_goals", Context.MODE_PRIVATE).getInt("annual_goal", 0)
+            )
+            if (hasFlashcards) {
+                val count = restored.readableDatabase.rawQuery(
+                    "SELECT COUNT(*) FROM vocab_flashcards WHERE term='epopeja'",
+                    null
+                ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+                assertEquals(1, count)
+            }
+        }
+        File(book.filePath).delete()
+        clearData()
+    }
 }

@@ -1,5 +1,32 @@
 # Historia zmian Librarium
 
+## 0.44.0-pixel-rpg — Personalizacja czytnika, Pomodoro, akcesoria 32×32 i katalogi 2.0 (13.11.2026)
+
+### Najważniejsze funkcje i ulepszenia
+- **Towarzysze Pixel-Art 32×32, akcesoria i wyzwania RPG (`PremiumCompanionPortrait`, `CompanionGallery`, `ReadingClubPanel`, `ReadingGame`, `MainActivity`):**
+  - 6 odblokowywanych akcesoriów 32×32 dla towarzysza (`PetAccessory`), przekazywanych przez `accessoryId` (`ReadingGame.equippedAccessory(context)`) zarówno do renderera bitmapowego `PremiumMascotArt.svgForPet(pet, accessoryId)` (cache LRU 48 wariantów), jak i do animowanego WebView (`#gear=` + `window.setGear`) w bibliotece, galerii oraz pokoiku 64×36 (`ReadingHabitatPreview`).
+  - Pełne podłączenie zdarzeń RPG w czytniku (`ReaderScreen` -> `MainActivity`): tryb skupienia Pomodoro (`onFocusSessionCompleted` -> `ReadingGame.completeFocusSession`), powtórki fiszek (`onFlashcardQuizReward`), śledzenie godzin lektury (`ReadingGame.recordReadingHour`) i sekretne osiągnięcia (`ReadingGame.checkAndUnlockSecret`) wraz z automatycznie wygaszanym banerem `liveRpgBanner` i celebracją awansu.
+- **Statystyki roczne i wyzwanie czytelnicze (`ReadingDashboard`, `LibraryDb`, `SettingsStudio`):**
+  - `YearlyReadingHeatmap` (siatka 53×7 za ostatnie 365 dni z `LibraryDb.yearlyReadingLogs(365)`) oraz `AnnualReadingChallengeCard` (cel roczny 12 / 24 / 36 / 52 książek w `reading_goals` vs `LibraryDb.booksFinishedThisYear()`), wraz ze statystykami sesji Focus i licznikiem fiszek (`LibraryDb.flashcardCount()`) w zakładce `Ustawienia -> Statystyki`.
+- **Studio czytnika, własne czcionki i strefy dotyku (`SettingsStudio`, `ReaderScreen`):**
+  - `StudioTab.READER` (`Czytanie`): 4 jednoklikowe presety typografii (*Wydanie Książkowe*, *Kontrastowy E-Ink*, *Wieczorny Relaks*, *Duży Druk*) oraz import własnych fontów `.ttf`/`.otf` (`OpenDocument` -> `filesDir/fonts/` przez `CustomFontLoader.fontsDirectory` i `customFontPath`).
+  - `StudioTab.CONTROL` (`Sterowanie`): wizualny konfigurator stref dotyku 3×3 (`ReaderTapZones`), przełącznik zmiany stron klawiszami głośności / pilotem Bluetooth (`volumeKeysTurnPages`) oraz suwak ciepłego filtra bursztynowego (`amberTint` 0–60%).
+- **Biblioteka z seriami i Katalogi 2.0 (`MainActivity`, `UnifiedBookSearch`, `AnnaArchiveClient`):**
+  - Badge serii (`book.series` + `#seriesIndex`) na kafelkach i liście biblioteki oraz filtry półek `Seria: ...`.
+  - W zakładce `Katalogi`: filtry języka (`Wszystkie`, `Polski`, `English`) i formatu (`Wszystkie`, `EPUB`, `MOBI/AZW3`, `PDF`, `CBZ`) przez `UnifiedBookSearch.filterResults(...)`, sonda kondycji luster (`checkMirrorsHealth()`) oraz okno `CatalogBookDetailsDialog` z opisem, rozmiarem, opóźnieniem lustra i przyciskami `Pobierz` / `WebView`.
+
+### Zweryfikowano automatycznie (build lokalny Windows: JDK 17, Gradle 8.11.1, Android SDK 35)
+- `gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:recordRoborazziDebug`: `BUILD SUCCESSFUL`.
+- Testy jednostkowe JVM/Robolectric: **47 zestawów XML, 155 testów — 155 PASS, 0 błędów, 0 niepowodzeń, 0 pominiętych**.
+- Android Lint: `No issues found.` (**0 błędów, 0 ostrzeżeń**) oraz **0 ostrzeżeń kompilatora Kotlin**.
+- Roborazzi (`scripts/verify_visual.py` + `edition44.sha256`): **15/15 PASS** (20 wygenerowanych plików PNG, w tym przegląd wzrokowy zaktualizowanych ekranów `reader_studio_*`, `editorial_library_*`, `library_*` i `reading_club_*`).
+- APK (`app-debug.apk`): **65 173 699 B**, SHA-256 `aa72cd4ad80c7ce61df82d1bcebbaddff1e3b5400593b21e9587190047a94cf8`, podpis `Android Debug` APK Signature Scheme v2 (`Verifies`, cert SHA-256 `891b599e78b4bb53ef0bdada4d459432081021f237d7064d69510faab463b170`).
+
+### Nadal nieprzetestowane (`NOT TESTED`)
+- Fizyczny tablet ~13″ i telefon (długie sesje czytania wszystkich formatów, import własnej czcionki `.ttf`/`.otf` z pamięci urządzenia, gesty dotykowe 3×3, klawisze głośności/Bluetooth, filtr bursztynowy, animacje akcesoriów 32×32).
+- Rzeczywiste logowanie do konta Z-Library, pobieranie z kluczem członkowskim Anna’s Archive, badanie opóźnień luster w sieci na żywo oraz omijanie bramek anty-botowych.
+- Rzeczywista synchronizacja WebDAV z serwerem oraz aktualizacja istniejącej instalacji przy użyciu produkcyjnego keystore.
+
 ## 0.43.0-pixel-rpg — Pixel-Art RPG, czytnik wieloformatowy i wyszukiwarka katalogów (13.11.2026)
 
 ### Najważniejsze funkcje i ulepszenia

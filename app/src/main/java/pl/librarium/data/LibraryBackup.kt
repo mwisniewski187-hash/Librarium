@@ -29,6 +29,8 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
     data class RestoreResult(val booksAdded: Int, val booksReused: Int, val notesAdded: Int, val shelvesAdded: Int)
     private data class BookEntry(val id: String, val name: String, val sha: String, val size: Long)
     private val names = listOf("books", "bookmarks", "reader_notes", "reading_sessions", "collections", "collection_books", "book_tags", "dictionary_entries")
+    private val supportedFormats = setOf("epub", "pdf", "cbz")
+    private val allowedSettingsKeys = setOf("darkUi", "uiPalette", "amber_tint", "amberTint", "annual_goal", "annualGoal")
     private val bookLimit = 150L * 1024L * 1024L
     private val archiveLimit = 1024L * 1024L * 1024L
     private val manifestLimit = 24 * 1024 * 1024
@@ -48,6 +50,9 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
         val snapshot = JSONObject()
         val sql = helper.readableDatabase
         for (table in names) snapshot.put(table, rows(sql, table))
+        if (hasTable(sql, "vocab_flashcards")) {
+            snapshot.put("vocab_flashcards", rows(sql, "vocab_flashcards"))
+        }
         val books = snapshot.getJSONArray("books")
         if (books.length() > 2500) throw IOException("Przekroczono limit liczby książek")
         val list = JSONArray()
@@ -56,7 +61,7 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
         for (i in 0 until books.length()) {
             val row = books.getJSONObject(i)
             val format = row.getString("format").lowercase()
-            if (format != "epub" && format != "pdf") throw IOException("Nieznany format")
+            if (format !in supportedFormats) throw IOException("Nieznany format")
             val file = File(row.getString("path")).canonicalFile
             val booksDir = File(context.filesDir, "books").canonicalFile
             if (file.parentFile != booksDir) throw IOException("Plik książki jest poza biblioteką")
@@ -69,7 +74,7 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
                 .put("entry", name).put("size", file.length()).put("sha256", sha256(file)))
             files += file to name
         }
-        val manifest = JSONObject().put("app", "Librarium").put("version", 2)
+        val manifest = JSONObject().put("app", "Librarium").put("version", 5)
             .put("exportedAt", System.currentTimeMillis()).put("tables", snapshot)
             .put("files", list).put("preferences", savePreferences())
         val bytes = manifest.toString().toByteArray(Charsets.UTF_8)
@@ -105,7 +110,7 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
                         if (entry.name != "manifest.json") throw IOException("Brak nagłówka Librarium")
                         manifest = JSONObject(String(readBounded(zip, manifestLimit), Charsets.UTF_8))
                         val m = manifest!!
-                        if (m.optString("app") != "Librarium" || m.optInt("version") !in 1..2)
+                        if (m.optString("app") != "Librarium" || m.optInt("version") !in 1..5)
                             throw IOException("Nieobsługiwana wersja kopii")
                         val files = m.getJSONArray("files")
                         val bookRows = m.getJSONObject("tables").getJSONArray("books")
@@ -119,7 +124,7 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
                             val hash = o.getString("sha256")
                             val length = o.getLong("size")
                             if (id.isBlank() || !bookIds.add(id) ||
-                                !Regex("books/[0-9]{5}\\.(epub|pdf)").matches(name) ||
+                                !Regex("books/[0-9]{5}\\.(epub|pdf|cbz)").matches(name) ||
                                 !Regex("[a-f0-9]{64}").matches(hash) ||
                                 length <= 0 || length > bookLimit || expected.containsKey(name))
                                 throw IOException("Nieprawidłowe dane kopii")
@@ -159,6 +164,13 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
                                 if (source.read(header) != 5 ||
                                     String(header, Charsets.US_ASCII) != "%PDF-")
                                     throw IOException("Kopia zawiera nieprawidłowy PDF")
+                            }
+                        } else if (item.name.endsWith(".cbz")) {
+                            val header = ByteArray(2)
+                            temporary.inputStream().use { source ->
+                                if (source.read(header) != 2 ||
+                                    header[0] != 'P'.code.toByte() || header[1] != 'K'.code.toByte())
+                                    throw IOException("Kopia zawiera nieprawidłowy CBZ")
                             }
                         } else {
                             EpubArchive(temporary).use { it.metadata() }
@@ -206,7 +218,7 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
                     continue
                 }
                 val format = row.getString("format").lowercase()
-                if (format != "epub" && format != "pdf" ||
+                if (format !in supportedFormats ||
                     !item.name.endsWith("." + format)) throw IOException("Błędny format")
                 val id = UUID.randomUUID().toString()
                 val target = File(context.filesDir, "books/" + id + "." + format)
@@ -271,6 +283,23 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
                     put("term", term); put("definition", definition)
                 }, SQLiteDatabase.CONFLICT_IGNORE)
             }
+            if (hasTable(sql, "vocab_flashcards")) {
+                val flashcardRows = data.optJSONArray("vocab_flashcards") ?: JSONArray()
+                for (i in 0 until minOf(flashcardRows.length(), 60_000)) {
+                    val row = flashcardRows.optJSONObject(i) ?: continue
+                    val term = row.optString("term").trim().take(120)
+                    val definition = row.optString("definition").trim().take(1800)
+                    if (term.isBlank() || definition.isBlank()) continue
+                    sql.insertWithOnConflict("vocab_flashcards", null, ContentValues().apply {
+                        put("term", term)
+                        put("definition", definition)
+                        put("book_title", row.optString("book_title").trim().take(240))
+                        put("mastery", row.optInt("mastery", 0).coerceAtLeast(0))
+                        put("next_review_at", row.optLong("next_review_at", 0L).coerceAtLeast(0L))
+                        put("created_at", row.optLong("created_at", System.currentTimeMillis()).coerceAtLeast(0L))
+                    }, SQLiteDatabase.CONFLICT_IGNORE)
+                }
+            }
             for (table in listOf("bookmarks", "reader_notes", "reading_sessions")) {
                 val rows = data.getJSONArray(table)
                 for (i in 0 until rows.length()) {
@@ -311,6 +340,12 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
         restorePreferences(preferences, idMap)
         return RestoreResult(added, reused, notes, shelves)
     }
+
+    private fun hasTable(db: SQLiteDatabase, tableName: String): Boolean =
+        db.rawQuery(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=? LIMIT 1",
+            arrayOf(tableName)
+        ).use { it.moveToFirst() }
 
     private fun rows(db: SQLiteDatabase, name: String): JSONArray =
         db.rawQuery("SELECT * FROM " + name, null).use { cursor ->
@@ -355,7 +390,7 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
             val body = JSONObject()
             for ((key, value) in stored.all) {
                 // Deliberately exclude source domains, credentials and transient setup flags.
-                if (name == "settings" && key != "darkUi" && key != "uiPalette") continue
+                if (name == "settings" && key !in allowedSettingsKeys) continue
                 val item = when (value) {
                     is Boolean -> JSONObject().put("kind", "bool").put("value", value)
                     is Int -> JSONObject().put("kind", "int").put("value", value)
@@ -400,7 +435,7 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
             val keys = source.keys()
             while (keys.hasNext()) {
                 val original = keys.next()
-                if (name == "settings" && original != "darkUi" && original != "uiPalette") continue
+                if (name == "settings" && original !in allowedSettingsKeys) continue
                 val prefix = if (name == "reader_settings")
                     map.keys.firstOrNull { original.startsWith(it + ".") } else null
                 val key = if (prefix != null) map[prefix] + original.substring(prefix.length) else original

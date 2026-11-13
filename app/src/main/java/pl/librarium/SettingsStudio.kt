@@ -1,6 +1,9 @@
 package pl.librarium
 
 import android.content.Context
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.edit
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -27,8 +30,32 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import pl.librarium.data.ReadingInsights
 import pl.librarium.network.CatalogCredentialsStore
+import pl.librarium.reader.CustomFontLoader
+import pl.librarium.reader.ReaderTapZones
 import pl.librarium.reader.ReadingPalettes
+import pl.librarium.reader.TapAction
+import java.io.File
+import java.util.Locale
 import kotlin.math.roundToInt
+
+private data class StudioTypographyPreset(
+    val id: String,
+    val label: String,
+    val font: Int,
+    val lineHeight: Int,
+    val margin: Int,
+    val textWidth: Int,
+    val fontChoice: Int,
+    val paletteMode: Int,
+    val amberTint: Float
+)
+
+private val STUDIO_TYPOGRAPHY_PRESETS = listOf(
+    StudioTypographyPreset("book", "Wydanie Książkowe", 110, 172, 28, 720, 0, 0, 0f),
+    StudioTypographyPreset("eink", "Kontrastowy E-Ink", 122, 162, 22, 800, 1, 0, 0f),
+    StudioTypographyPreset("evening", "Wieczorny Relaks", 115, 180, 32, 700, 0, 2, 0.25f),
+    StudioTypographyPreset("large", "Duży Druk", 152, 190, 20, 860, 2, 0, 0f)
+)
 
 private enum class StudioTab(val title: String) {
     READER("Czytanie"), THEME("Wygląd"), CONTROL("Sterowanie"),
@@ -133,7 +160,10 @@ internal fun SettingsStudio(
     zConnected: Boolean = false,
     onOpenZLibraryBrowser: () -> Unit = {},
     onDisconnectZLibrary: () -> Unit = {},
-    onThemeUnlocked: () -> Unit = {}
+    onThemeUnlocked: () -> Unit = {},
+    yearlySeconds: List<Long> = emptyList(),
+    booksFinishedThisYear: Int = 0,
+    flashcardCount: Int = 0
 ) {
     val ctx = LocalContext.current
     val prefs = remember(ctx) { ctx.getSharedPreferences("reader_settings", Context.MODE_PRIVATE) }
@@ -162,9 +192,94 @@ internal fun SettingsStudio(
         mutableFloatStateOf(prefs.getInt("turnDuration", 350).toFloat().coerceIn(120f, 850f))
     }
     var tapZone by remember { mutableIntStateOf(prefs.getInt("tapZone", 13).coerceIn(0, 30)) }
+    var tapZonesRevision by remember { mutableIntStateOf(0) }
+    var volumeKeysTurnPages by remember {
+        mutableStateOf(prefs.getBoolean("volumeKeysTurnPages", false))
+    }
+    var amberTint by remember {
+        val raw = prefs.all["amberTint"]
+        val initial = when (raw) {
+            is Float -> raw.coerceIn(0f, 0.60f)
+            is Int -> (raw / 100f).coerceIn(0f, 0.60f)
+            is Double -> raw.toFloat().coerceIn(0f, 0.60f)
+            else -> 0f
+        }
+        mutableFloatStateOf(initial)
+    }
+    var customFontPath by remember {
+        mutableStateOf(prefs.getString("customFontPath", "").orEmpty())
+    }
+    var fontsRevision by remember { mutableIntStateOf(0) }
+    val customFonts = remember(ctx.filesDir, fontsRevision) {
+        CustomFontLoader.availableFonts(ctx.filesDir)
+    }
+    var fontImportMessage by remember { mutableStateOf("") }
+    val fontPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val res = runCatching {
+                val rawName = ctx.contentResolver.query(
+                    uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
+                )?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                    ?: uri.lastPathSegment
+                    ?: "custom_font.ttf"
+                val bytes = ctx.contentResolver.openInputStream(uri)?.use { input ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(16 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val read = input.read(buf)
+                        if (read <= 0) break
+                        total += read
+                        if (total > 20L * 1024L * 1024L) {
+                            throw IllegalArgumentException("Plik czcionki przekracza limit 20 MB")
+                        }
+                        out.write(buf, 0, read)
+                    }
+                    out.toByteArray()
+                } ?: throw IllegalArgumentException("Nie można odczytać pliku czcionki")
+                if (bytes.size < 12) throw IllegalArgumentException("Nieprawidłowy plik czcionki")
+                val extFromName = rawName.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                val isOtfMagic = bytes[0] == 'O'.code.toByte() && bytes[1] == 'T'.code.toByte() &&
+                    bytes[2] == 'T'.code.toByte() && bytes[3] == 'O'.code.toByte()
+                val isTtfMagic = (bytes[0] == 0.toByte() && bytes[1] == 1.toByte() &&
+                    bytes[2] == 0.toByte() && bytes[3] == 0.toByte()) ||
+                    (bytes[0] == 't'.code.toByte() && bytes[1] == 'r'.code.toByte() &&
+                        bytes[2] == 'u'.code.toByte() && bytes[3] == 'e'.code.toByte())
+                val resolvedExt = when {
+                    extFromName in setOf("ttf", "otf") -> extFromName
+                    isOtfMagic -> "otf"
+                    isTtfMagic -> "ttf"
+                    else -> throw IllegalArgumentException("Wybierz plik .ttf lub .otf")
+                }
+                val base = rawName.substringBeforeLast('.')
+                    .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                    .trim('_')
+                    .ifBlank { "czcionka" }
+                    .take(48)
+                val targetDir = CustomFontLoader.fontsDirectory(ctx.filesDir)
+                targetDir.mkdirs()
+                val dest = File(targetDir, "$base.$resolvedExt")
+                dest.writeBytes(bytes)
+                dest.name
+            }
+            res.onSuccess { savedName ->
+                customFontPath = savedName
+                prefs.edit { putString("customFontPath", savedName) }
+                fontsRevision++
+                fontImportMessage = "Zaimportowano czcionkę: $savedName"
+            }.onFailure { err ->
+                fontImportMessage = err.message ?: "Błąd importu czcionki"
+            }
+        }
+    }
     var reduceMotion by remember { mutableStateOf(prefs.getBoolean("reduceMotion", false)) }
     var brightness by remember { mutableFloatStateOf(prefs.getInt("brightness", -1).toFloat()) }
     var goal by remember { mutableIntStateOf(goals.getInt("daily_minutes", 30).coerceIn(5, 180)) }
+    var annualGoal by remember {
+        mutableIntStateOf(goals.getInt("annual_goal", 24).takeIf { it in listOf(12, 24, 36, 52) } ?: 24)
+    }
     var davUrl by remember { mutableStateOf("") }
     var davUser by remember { mutableStateOf("") }
     var davPassword by remember { mutableStateOf("") }
@@ -216,6 +331,39 @@ internal fun SettingsStudio(
                             StudioPanel("Twoja idealna strona",
                                 "Podgląd reaguje na zmiany. Ustawienia będą domyślne dla nowych książek; istniejące zachowują własne profile.") {
                                 StudioPagePreview(palette, font, leading, margin, adaptive || spread, customPalette)
+                                Text("Szybkie presety typografii", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                                Row(Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    STUDIO_TYPOGRAPHY_PRESETS.forEach { preset ->
+                                        val isCurrent = font.roundToInt() == preset.font &&
+                                            leading.roundToInt() == preset.lineHeight &&
+                                            margin.roundToInt() == preset.margin &&
+                                            fontFamily == preset.fontChoice &&
+                                            palette == preset.paletteMode
+                                        FilterChip(
+                                            selected = isCurrent,
+                                            onClick = {
+                                                font = preset.font.toFloat()
+                                                leading = preset.lineHeight.toFloat()
+                                                margin = preset.margin.toFloat()
+                                                textWidth = preset.textWidth.toFloat()
+                                                fontFamily = preset.fontChoice
+                                                palette = preset.paletteMode
+                                                amberTint = preset.amberTint
+                                                prefs.edit {
+                                                    putInt("font", preset.font)
+                                                    putInt("lineHeight", preset.lineHeight)
+                                                    putInt("innerPadding", preset.margin)
+                                                    putInt("textWidth", preset.textWidth)
+                                                    putInt("fontChoice", preset.fontChoice)
+                                                    putInt("mode", preset.paletteMode)
+                                                    putFloat("amberTint", preset.amberTint)
+                                                }
+                                            },
+                                            label = { Text(preset.label, fontSize = 11.sp) }
+                                        )
+                                    }
+                                }
                                 Text("Wielkość pisma: " + font.roundToInt() + "%")
                                 Slider(value = font, onValueChange = {
                                     font = it; prefs.edit { putInt("font", it.roundToInt()) }
@@ -236,10 +384,61 @@ internal fun SettingsStudio(
                                 Row(Modifier.horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                                     listOf("Georgia", "Serif", "Sans").forEachIndexed { i, n ->
-                                        FilterChip(selected = fontFamily == i, onClick = {
-                                            fontFamily = i; prefs.edit { putInt("fontChoice", i) }
+                                        FilterChip(selected = fontFamily == i && customFontPath.isBlank(), onClick = {
+                                            fontFamily = i
+                                            customFontPath = ""
+                                            prefs.edit { putInt("fontChoice", i).putString("customFontPath", "") }
                                         }, label = { Text(n) })
                                     }
+                                }
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .7f))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Własna czcionka (.ttf / .otf)", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                                        Text(
+                                            if (customFontPath.isNotBlank()) "Aktywna: $customFontPath"
+                                            else "Zaimportuj lokalny plik TTF/OTF do czytnika EPUB.",
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    OutlinedButton(onClick = {
+                                        fontPicker.launch(arrayOf(
+                                            "font/ttf", "font/otf",
+                                            "application/x-font-ttf", "application/x-font-opentype",
+                                            "application/octet-stream", "*/*"
+                                        ))
+                                    }) {
+                                        Icon(Icons.Rounded.FontDownload, null, Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Importuj TTF/OTF", fontSize = 11.sp)
+                                    }
+                                }
+                                if (customFonts.isNotEmpty()) {
+                                    Row(Modifier.horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                        FilterChip(
+                                            selected = customFontPath.isBlank(),
+                                            onClick = {
+                                                customFontPath = ""
+                                                prefs.edit { putString("customFontPath", "") }
+                                            },
+                                            label = { Text("Domyślna") }
+                                        )
+                                        customFonts.forEach { file ->
+                                            FilterChip(
+                                                selected = customFontPath == file.name || customFontPath == file.absolutePath,
+                                                onClick = {
+                                                    customFontPath = file.name
+                                                    prefs.edit { putString("customFontPath", file.name) }
+                                                },
+                                                label = { Text(file.name, fontSize = 11.sp) }
+                                            )
+                                        }
+                                    }
+                                }
+                                if (fontImportMessage.isNotBlank()) {
+                                    Text(fontImportMessage, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
                                 }
                             }
                         }
@@ -487,6 +686,92 @@ internal fun SettingsStudio(
                                             label = { Text(label) })
                                     }
                                 }
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .7f))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Konfigurator stref 3×3", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                        Text("Dotknij kafelka, aby zmienić akcję strefy na ekranie czytnika.",
+                                            fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    TextButton(onClick = {
+                                        prefs.edit {
+                                            ReaderTapZones.gridKeys.flatten().forEach { remove(it) }
+                                        }
+                                        tapZonesRevision++
+                                    }) { Text("Domyślne", fontSize = 11.sp) }
+                                }
+                                key(tapZonesRevision) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        for (row in 0..2) {
+                                            Row(
+                                                Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                for (col in 0..2) {
+                                                    val cellKey = ReaderTapZones.gridKeys[row][col]
+                                                    val cellTitle = ReaderTapZones.gridLabels[row][col]
+                                                    val action = ReaderTapZones.actionForCell(prefs, row, col)
+                                                    Surface(
+                                                        onClick = {
+                                                            val actions = TapAction.entries
+                                                            val next = actions[(actions.indexOf(action) + 1) % actions.size]
+                                                            prefs.edit { putString(cellKey, next.key) }
+                                                            tapZonesRevision++
+                                                        },
+                                                        modifier = Modifier.weight(1f).height(58.dp),
+                                                        shape = RoundedCornerShape(10.dp),
+                                                        color = if (action == TapAction.NONE)
+                                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .5f)
+                                                        else MaterialTheme.colorScheme.primaryContainer.copy(alpha = .65f),
+                                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                                    ) {
+                                                        Column(
+                                                            Modifier.fillMaxSize().padding(6.dp),
+                                                            verticalArrangement = Arrangement.Center,
+                                                            horizontalAlignment = Alignment.CenterHorizontally
+                                                        ) {
+                                                            Text(
+                                                                cellTitle,
+                                                                fontSize = 9.sp,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                maxLines = 1
+                                                            )
+                                                            Text(
+                                                                action.label,
+                                                                fontSize = 11.sp,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                color = MaterialTheme.colorScheme.onSurface,
+                                                                maxLines = 1
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Klawisze głośności / Bluetooth", fontSize = 13.sp)
+                                        Text("Przewracaj strony przyciskami głośności lub pilotem.",
+                                            fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Switch(checked = volumeKeysTurnPages, onCheckedChange = {
+                                        volumeKeysTurnPages = it
+                                        prefs.edit { putBoolean("volumeKeysTurnPages", it) }
+                                    })
+                                }
+                                Text("Ciepły filtr bursztynowy: ${(amberTint * 100).roundToInt()}%",
+                                    fontSize = 13.sp)
+                                Slider(
+                                    value = amberTint,
+                                    onValueChange = {
+                                        val clamped = it.coerceIn(0f, 0.60f)
+                                        amberTint = clamped
+                                        prefs.edit { putFloat("amberTint", clamped) }
+                                    },
+                                    valueRange = 0f..0.60f
+                                )
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text("Ogranicz animacje", modifier = Modifier.weight(1f), fontSize = 13.sp)
                                     Switch(checked = reduceMotion, onCheckedChange = {
@@ -790,9 +1075,46 @@ internal fun SettingsStudio(
                                     ((readingSeconds % 3600) / 60) + " min",
                                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
+                            YearlyReadingHeatmap(
+                                yearlySeconds = yearlySeconds.ifEmpty { dailySeconds },
+                                dailyGoalMinutes = goal
+                            )
+                            AnnualReadingChallengeCard(
+                                booksFinishedThisYear = booksFinishedThisYear,
+                                annualGoal = annualGoal,
+                                onSelectGoal = { nextGoal ->
+                                    annualGoal = nextGoal
+                                    goals.edit { putInt("annual_goal", nextGoal) }
+                                }
+                            )
+                            val focusSessions = remember(readingSeconds, flashcardCount) {
+                                ReadingGame.focusSessionsCompleted(ctx)
+                            }
+                            val focusMinutes = remember(readingSeconds, flashcardCount) {
+                                ReadingGame.focusMinutesTotal(ctx)
+                            }
+                            StudioPanel("Tryb skupienia i fiszki słownictwa",
+                                "Sesje Pomodoro dają 1.5× XP i bonusowe Iskry, a fiszki utrwalają słówka ze słownika.") {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Column {
+                                        Text(focusSessions.toString(),
+                                            fontSize = 25.sp, fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary)
+                                        Text("Sesje Focus ($focusMinutes min)", fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(flashcardCount.toString(),
+                                            fontSize = 25.sp, fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface)
+                                        Text("Zapisane fiszki", fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
                         }
                     }
-                    Text("Librarium 0.43 · Pixel RPG", fontSize = 11.sp,
+                    Text("Librarium 0.44 · Pixel RPG", fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

@@ -3,6 +3,7 @@ package pl.librarium
 import android.annotation.SuppressLint
 import android.graphics.Color as AndroidColor
 import android.graphics.Canvas as AndroidCanvas
+import android.net.Uri
 import android.util.LruCache
 import androidx.core.graphics.createBitmap
 import androidx.lifecycle.Lifecycle
@@ -22,6 +23,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 
 /**
@@ -43,17 +45,22 @@ internal fun PremiumCompanionPortrait(
     reducedMotion: Boolean = false,
     reactionKey: Int = 0,
     sleeping: Boolean = false,
+    accessoryId: String = ReadingGame.equippedAccessory(LocalContext.current),
     onTap: (() -> Unit)? = null
 ) {
     val robolectric = Build.FINGERPRINT.lowercase().contains("robolectric")
     val useWebView = !robolectric && animated && !reducedMotion
-    val still = remember(pet.species, pet.evolution) { PremiumMascotBitmapCache.still(pet) }
+    val cleanGear = accessoryId.trim().lowercase()
+    val still = remember(pet.species, pet.evolution, cleanGear) {
+        PremiumMascotBitmapCache.still(pet, cleanGear)
+    }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var webReady by remember(useWebView) { mutableStateOf(false) }
     var lastReaction by remember(pet.unlockLevel) { mutableIntStateOf(0) }
     var lastLevel by remember { mutableIntStateOf(-1) }
     var lastReduced by remember { mutableStateOf<Boolean?>(null) }
     var lastSleeping by remember { mutableStateOf<Boolean?>(null) }
+    var lastGear by remember(pet.unlockLevel) { mutableStateOf<String?>(null) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, webViewRef) {
@@ -113,11 +120,12 @@ internal fun PremiumCompanionPortrait(
                         webReady = false
                         web.loadUrl(
                             "file:///android_asset/companions/librarium_mascot_runtime.html" +
-                                "#level=${pet.unlockLevel}&reduced=${if (newReduced) 1 else 0}&pose=${if (sleeping) "sleep" else "idle"}"
+                                "#level=${pet.unlockLevel}&reduced=${if (newReduced) 1 else 0}&pose=${if (sleeping) "sleep" else "idle"}&gear=${Uri.encode(cleanGear)}"
                         )
                         lastLevel = pet.unlockLevel
                         lastReduced = newReduced
                         lastSleeping = sleeping
+                        lastGear = cleanGear
                         lastReaction = reactionKey
                     } else {
                         if (lastSleeping != sleeping) {
@@ -126,6 +134,14 @@ internal fun PremiumCompanionPortrait(
                                 null
                             )
                             lastSleeping = sleeping
+                        }
+                        if (lastGear != cleanGear) {
+                            val safeGear = cleanGear.replace(Regex("[^a-z0-9_]"), "")
+                            web.evaluateJavascript(
+                                "window.setGear && window.setGear('$safeGear');",
+                                null
+                            )
+                            lastGear = cleanGear
                         }
                         if (reactionKey != lastReaction && reactionKey > 0) {
                             web.evaluateJavascript("window.reactPet && window.reactPet();", null)
@@ -160,7 +176,8 @@ internal fun PremiumCompanionPortrait(
                     pet = pet,
                     modifier = Modifier.fillMaxSize(),
                     animated = false,
-                    reducedMotion = true
+                    reducedMotion = true,
+                    accessoryId = cleanGear
                 )
             }
         }
@@ -175,18 +192,19 @@ internal fun PremiumCompanionPortrait(
 }
 
 
-/** Bounded species + evolution LRU cache so static portraits and fallbacks rasterize once. */
+/** Bounded species + evolution + accessory LRU cache so static portraits and fallbacks rasterize once. */
 private object PremiumMascotBitmapCache {
-    private val images = LruCache<Int, ImageBitmap>(32)
+    private val images = LruCache<String, ImageBitmap>(48)
 
     @Synchronized
-    fun still(pet: ReaderPet): ImageBitmap? {
+    fun still(pet: ReaderPet, gear: String = ""): ImageBitmap? {
         val speciesKey = pet.species.coerceIn(0, PremiumMascotArt.speciesSvg.lastIndex)
         val evoKey = pet.evolution.coerceIn(0, 15)
-        val key = speciesKey * 16 + evoKey
+        val cleanGear = gear.trim().lowercase()
+        val key = "${speciesKey}_${evoKey}_$cleanGear"
         images.get(key)?.let { return it }
         val bitmap = runCatching {
-            val source = SVG.getFromString(PremiumMascotArt.svgForPet(pet))
+            val source = SVG.getFromString(PremiumMascotArt.svgForPet(pet, cleanGear))
             val output = createBitmap(288, 288)
             source.renderToCanvas(AndroidCanvas(output))
             output.asImageBitmap()

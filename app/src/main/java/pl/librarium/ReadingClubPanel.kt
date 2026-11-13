@@ -2,6 +2,7 @@ package pl.librarium
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -26,6 +27,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.delay
+import java.time.LocalTime
 
 /** Device-local reading club summary card + modal dialog (compatible with existing home & UI tests). */
 @Composable
@@ -33,7 +36,8 @@ internal fun ReadingClubPanel(
     stats: GameStats,
     selectedPetLevel: Int,
     reducedMotion: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    latestBookTitle: String = ""
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
@@ -44,8 +48,10 @@ internal fun ReadingClubPanel(
     val sparks = remember(revision) { ReadingGame.sparks(context) }
     val equipped = remember(revision) { ReadingGame.equipped(context) }
     val equippedSet = remember(revision) { ReadingGame.equippedSet(context) }
+    val equippedAccessory = remember(revision) { ReadingGame.equippedAccessory(context) }
+    val atmosphere = remember(revision) { ReadingGame.roomAtmosphere(context) }
     val careState = remember(revision) { ReadingGame.petCareState(context, stats.calendarDate) }
-    val unlocked = ReadingGame.achievements.count { it.complete(stats) }
+    val unlocked = ReadingGame.achievements.count { ReadingGame.isAchievementComplete(context, it, stats) }
     val today = stats.calendarDate
     val safePetLevel = if (ReadingRewards.isPetUnlocked(context, selectedPetLevel, stats.level)) {
         selectedPetLevel
@@ -53,6 +59,7 @@ internal fun ReadingClubPanel(
         selectedPetLevel.coerceIn(1, stats.level)
     }
     val pet = ReadingRewards.petForLevel(safePetLevel)
+    val rewardProgress = remember(stats.lifetimeMinutes) { ReadingRewards.progress(stats.lifetimeMinutes * 60L) }
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -98,7 +105,11 @@ internal fun ReadingClubPanel(
                 reducedMotion = reducedMotion,
                 modifier = Modifier.fillMaxWidth().height(152.dp),
                 equippedDecorations = equippedSet,
-                moodLabel = "${careState.mood}% · ${careState.moodLabel}"
+                moodLabel = "${careState.mood}% · ${careState.moodLabel}",
+                atmosphere = atmosphere,
+                accessoryId = equippedAccessory,
+                remainingMinutesToNextLevel = rewardProgress.remainingMinutes,
+                latestBookTitle = latestBookTitle
             )
             Button(
                 onClick = { open = true },
@@ -143,7 +154,7 @@ internal fun ReadingClubPanel(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("Pokoik", "Zadania", "Osiągnięcia").forEachIndexed { index, tab ->
+                    listOf("Pokój & Akcesoria", "Zadania", "Osiągnięcia").forEachIndexed { index, tab ->
                         FilterChip(
                             selected = selectedTab == index,
                             onClick = { selectedTab = index },
@@ -183,6 +194,10 @@ internal fun ReadingClubPanel(
                                 moodLabel = "${careState.mood}% · ${careState.moodLabel}",
                                 reactionKey = petReaction,
                                 sleeping = sleeping,
+                                atmosphere = atmosphere,
+                                accessoryId = equippedAccessory,
+                                remainingMinutesToNextLevel = rewardProgress.remainingMinutes,
+                                latestBookTitle = latestBookTitle,
                                 onPetTap = {
                                     sleeping = false
                                     petReaction++
@@ -223,6 +238,40 @@ internal fun ReadingClubPanel(
                                     }
                                 },
                                 onToggleSleep = { sleeping = !sleeping }
+                            )
+                            RoomAtmosphereSelector(
+                                selected = atmosphere,
+                                onSelect = { next ->
+                                    ReadingGame.setRoomAtmosphere(context, next)
+                                    revision++
+                                    toast = "Pora i pogoda pokoiku: ${next.label}"
+                                }
+                            )
+                            PetAccessoriesSection(
+                                pet = pet,
+                                sparks = sparks,
+                                equippedId = equippedAccessory,
+                                onSelect = { acc ->
+                                    val wasUnlocked = ReadingGame.isAccessoryUnlocked(context, acc.id)
+                                    if (!wasUnlocked) {
+                                        if (ReadingGame.unlockAccessory(context, acc.id)) {
+                                            revision++
+                                            toast = "Odblokowano i założono: ${acc.name}"
+                                        }
+                                    } else {
+                                        val nextId = if (equippedAccessory == acc.id) "" else acc.id
+                                        if (ReadingGame.selectAccessory(context, nextId)) {
+                                            revision++
+                                            toast = if (nextId.isBlank()) "Zdjęto: ${acc.name}" else "Założono: ${acc.name}"
+                                        }
+                                    }
+                                }
+                            )
+                            FocusTimerCard(
+                                onSessionCompleted = { minutes, xp, awardedSparks ->
+                                    revision++
+                                    toast = "Sesja Focus $minutes min: +$xp min XP (1.5x) · +$awardedSparks ✦"
+                                }
                             )
                             Text("Udekoruj pokoik RPG", fontSize = 20.sp, fontFamily = FontFamily.Serif)
                             Text(
@@ -290,7 +339,8 @@ internal fun ReadingClubScreen(
     modifier: Modifier = Modifier,
     onStateChanged: () -> Unit = {},
     onUnlockOrSelectTheme: ((Int) -> Unit)? = null,
-    activeThemeId: Int = 0
+    activeThemeId: Int = 0,
+    latestBookTitle: String = ""
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
@@ -305,8 +355,10 @@ internal fun ReadingClubScreen(
     val sparks = remember(revision) { ReadingGame.sparks(context) }
     val equipped = remember(revision) { ReadingGame.equipped(context) }
     val equippedSet = remember(revision) { ReadingGame.equippedSet(context) }
+    val equippedAccessory = remember(revision) { ReadingGame.equippedAccessory(context) }
+    val atmosphere = remember(revision) { ReadingGame.roomAtmosphere(context) }
     val careState = remember(revision) { ReadingGame.petCareState(context, today) }
-    val unlockedCount = ReadingGame.achievements.count { it.complete(stats) }
+    val unlockedCount = ReadingGame.achievements.count { ReadingGame.isAchievementComplete(context, it, stats) }
     val safePetLevel = if (ReadingRewards.isPetUnlocked(context, selectedPetLevel, rewardLevel.level)) {
         selectedPetLevel
     } else {
@@ -402,6 +454,10 @@ internal fun ReadingClubScreen(
                     moodLabel = "${careState.mood}% · ${careState.moodLabel}",
                     reactionKey = petReaction,
                     sleeping = sleeping,
+                    atmosphere = atmosphere,
+                    accessoryId = equippedAccessory,
+                    remainingMinutesToNextLevel = rewardLevel.remainingMinutes,
+                    latestBookTitle = latestBookTitle,
                     onPetTap = {
                         sleeping = false
                         petReaction++
@@ -481,6 +537,44 @@ internal fun ReadingClubScreen(
 
         when (selectedTab) {
             0 -> {
+                RoomAtmosphereSelector(
+                    selected = atmosphere,
+                    onSelect = { next ->
+                        ReadingGame.setRoomAtmosphere(context, next)
+                        revision++
+                        onStateChanged()
+                        toast = "Atmosfera pokoiku: ${next.label}"
+                    }
+                )
+                PetAccessoriesSection(
+                    pet = currentPet,
+                    sparks = sparks,
+                    equippedId = equippedAccessory,
+                    onSelect = { acc ->
+                        val wasUnlocked = ReadingGame.isAccessoryUnlocked(context, acc.id)
+                        if (!wasUnlocked) {
+                            if (ReadingGame.unlockAccessory(context, acc.id)) {
+                                revision++
+                                onStateChanged()
+                                toast = "Odblokowano i założono: ${acc.name}"
+                            }
+                        } else {
+                            val nextId = if (equippedAccessory == acc.id) "" else acc.id
+                            if (ReadingGame.selectAccessory(context, nextId)) {
+                                revision++
+                                onStateChanged()
+                                toast = if (nextId.isBlank()) "Zdjęto: ${acc.name}" else "Założono: ${acc.name}"
+                            }
+                        }
+                    }
+                )
+                FocusTimerCard(
+                    onSessionCompleted = { minutes, xp, awardedSparks ->
+                        revision++
+                        onStateChanged()
+                        toast = "Sesja Focus $minutes min: +$xp min XP (1.5x) · +$awardedSparks ✦"
+                    }
+                )
                 Text("Dekoracje pokoiku (${equippedSet.size} aktywnych)", fontSize = 20.sp, fontFamily = FontFamily.Serif)
                 Text(
                     "Włączaj i łącz dowolne elementy wystroju w swojej pikselowej bibliotece.",
@@ -732,12 +826,43 @@ private fun AchievementsList(
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
+    val tierSummary = remember(stats, unlockedCount) { ReadingGame.tierProgressSummary(context, stats) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("$unlockedCount / ${ReadingGame.achievements.size} osiągnięć", style = MaterialTheme.typography.titleLarge)
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            AchievementTier.entries.forEach { tier ->
+                val (done, total) = tierSummary[tier] ?: (0 to 0)
+                val badgeBg = when (tier) {
+                    AchievementTier.BRONZE -> Color(0xFFB87333).copy(alpha = .18f)
+                    AchievementTier.SILVER -> Color(0xFFA8B2C2).copy(alpha = .22f)
+                    AchievementTier.GOLD -> Color(0xFFE5BC54).copy(alpha = .22f)
+                    AchievementTier.DIAMOND -> Color(0xFF76D6F4).copy(alpha = .22f)
+                }
+                Surface(color = badgeBg, shape = RoundedCornerShape(10.dp)) {
+                    Text(
+                        "${tier.badgeSymbol} ${tier.label}: $done/$total",
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onSurface
+                    )
+                }
+            }
+        }
         ReadingGame.achievements.forEach { achievement ->
             val progress = achievement.progress(stats)
-            val earned = achievement.complete(stats)
+            val earned = ReadingGame.isAchievementComplete(context, achievement, stats)
             val claimed = ReadingGame.claimedAchievement(context, achievement.id)
+            val hiddenSecret = achievement.secret && !earned
+            val tierColor = when (achievement.tier) {
+                AchievementTier.BRONZE -> Color(0xFFB87333)
+                AchievementTier.SILVER -> Color(0xFF7D899C)
+                AchievementTier.GOLD -> Color(0xFFC89624)
+                AchievementTier.DIAMOND -> Color(0xFF2896B8)
+            }
             Surface(
                 color = if (earned) colors.primaryContainer else colors.surfaceVariant,
                 shape = RoundedCornerShape(16.dp)
@@ -747,19 +872,47 @@ private fun AchievementsList(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        if (earned) "✦" else "◇",
-                        fontSize = 24.sp,
-                        color = colors.primary
+                        if (hiddenSecret) "?" else if (earned) achievement.tier.badgeSymbol else "◇",
+                        fontSize = 22.sp,
+                        color = if (hiddenSecret) colors.onSurfaceVariant else tierColor
                     )
                     Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(achievement.title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        Text(achievement.description, fontSize = 11.sp, color = colors.onSurfaceVariant)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                if (hiddenSecret) "Sekretne osiągnięcie · ???" else achievement.title,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Surface(
+                                color = tierColor.copy(alpha = .18f),
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    if (achievement.secret) "Sekret · ${achievement.tier.label}" else achievement.tier.label,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = tierColor
+                                )
+                            }
+                        }
                         Text(
-                            "${progress.coerceAtMost(achievement.required)}/${achievement.required}",
-                            fontSize = 10.sp,
+                            if (hiddenSecret) "Czytaj o nietypowej porze lub odkrywaj nowe formaty, aby je odblokować." else achievement.description,
+                            fontSize = 11.sp,
                             color = colors.onSurfaceVariant
                         )
+                        if (!hiddenSecret) {
+                            Text(
+                                "${progress.coerceAtMost(achievement.required)}/${achievement.required}",
+                                fontSize = 10.sp,
+                                color = colors.onSurfaceVariant
+                            )
+                        }
                     }
                     TextButton(
                         enabled = earned && !claimed,
@@ -770,6 +923,194 @@ private fun AchievementsList(
                             fontSize = 11.sp
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun RoomAtmosphereSelector(
+    selected: RoomAtmosphere,
+    onSelect: (RoomAtmosphere) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Pora dnia i pogoda pokoiku", fontSize = 16.sp, fontFamily = FontFamily.Serif)
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            RoomAtmosphere.entries.forEach { item ->
+                FilterChip(
+                    selected = selected == item,
+                    onClick = { onSelect(item) },
+                    label = { Text(item.label, fontSize = 12.sp) }
+                )
+            }
+        }
+        Text(
+            "Tryb Auto dopasowuje światło pokoiku do lokalnej godziny.",
+            fontSize = 11.sp,
+            color = colors.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+internal fun PetAccessoriesSection(
+    pet: ReaderPet,
+    sparks: Int,
+    equippedId: String,
+    onSelect: (PetAccessory) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Akcesoria pupila (32×32)", fontSize = 16.sp, fontFamily = FontFamily.Serif)
+        ReadingGame.accessories.forEach { acc ->
+            val unlocked = ReadingGame.isAccessoryUnlocked(context, acc.id)
+            val equipped = equippedId == acc.id
+            val achievementUnlocked = acc.unlockAchievementId != null &&
+                (ReadingGame.isSecretUnlocked(context, acc.unlockAchievementId) ||
+                    ReadingGame.claimedAchievement(context, acc.unlockAchievementId))
+            val canUnlock = !unlocked && (achievementUnlocked || sparks >= acc.cost)
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = if (equipped) colors.primaryContainer else colors.surfaceVariant,
+                border = if (equipped) BorderStroke(1.dp, colors.primary.copy(alpha = .45f)) else null
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CompanionPortrait(
+                        pet = pet,
+                        modifier = Modifier.size(44.dp),
+                        animated = false,
+                        reducedMotion = true,
+                        accessoryId = acc.id
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(acc.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Text(acc.description, fontSize = 11.sp, color = colors.onSurfaceVariant)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(
+                        enabled = unlocked || canUnlock,
+                        onClick = { onSelect(acc) },
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text(
+                            when {
+                                equipped -> "Założone ✓"
+                                unlocked -> "Załóż"
+                                achievementUnlocked -> "Odbierz"
+                                else -> "✦ ${acc.cost}"
+                            },
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun FocusTimerCard(
+    modifier: Modifier = Modifier,
+    onSessionCompleted: (minutes: Int, xpMinutes: Int, sparksAwarded: Int) -> Unit = { _, _, _ -> }
+) {
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    var selectedMinutes by remember { mutableIntStateOf(ReadingGame.focusMinutesOptions[1]) }
+    var remainingSeconds by remember(selectedMinutes) { mutableIntStateOf(selectedMinutes * 60) }
+    var running by remember { mutableStateOf(false) }
+    var completedText by remember { mutableStateOf("") }
+
+    LaunchedEffect(running, selectedMinutes) {
+        if (!running) return@LaunchedEffect
+        while (running && remainingSeconds > 0) {
+            delay(1000L)
+            remainingSeconds--
+        }
+        if (running && remainingSeconds <= 0) {
+            running = false
+            val xp = ReadingGame.completeFocusSession(context, selectedMinutes)
+            val sparks = ReadingGame.focusSparksReward(selectedMinutes)
+            completedText = "Ukończono $selectedMinutes min! +$xp min XP · +$sparks ✦"
+            onSessionCompleted(selectedMinutes, xp, sparks)
+            remainingSeconds = selectedMinutes * 60
+        }
+    }
+
+    val mins = remainingSeconds / 60
+    val secs = remainingSeconds % 60
+    val formatted = "%02d:%02d".format(mins, secs)
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = colors.surfaceVariant,
+        border = BorderStroke(1.dp, colors.primary.copy(alpha = .24f))
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Tryb Focus (Pomodoro)", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                    Text(
+                        "Premia 1.5× XP: +${ReadingGame.focusXpReward(selectedMinutes)} min XP · +${ReadingGame.focusSparksReward(selectedMinutes)} ✦",
+                        fontSize = 11.sp,
+                        color = colors.primary
+                    )
+                }
+                Text(
+                    formatted,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 20.sp,
+                    color = colors.onSurface
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ReadingGame.focusMinutesOptions.forEach { option ->
+                    FilterChip(
+                        selected = selectedMinutes == option,
+                        enabled = !running,
+                        onClick = {
+                            selectedMinutes = option
+                            completedText = ""
+                        },
+                        label = { Text("$option min", fontSize = 12.sp) }
+                    )
+                }
+            }
+            if (completedText.isNotBlank()) {
+                Text(completedText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.primary)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        completedText = ""
+                        running = !running
+                    },
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(if (running) "Pauza" else "Rozpocznij Focus", fontSize = 12.sp)
+                }
+                OutlinedButton(
+                    enabled = running || remainingSeconds != selectedMinutes * 60,
+                    onClick = {
+                        running = false
+                        remainingSeconds = selectedMinutes * 60
+                    },
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("Resetuj", fontSize = 12.sp)
                 }
             }
         }
@@ -929,26 +1270,39 @@ internal fun ReadingHabitatPreview(
     moodLabel: String = "",
     reactionKey: Int = 0,
     sleeping: Boolean = false,
-    onPetTap: (() -> Unit)? = null
+    onPetTap: (() -> Unit)? = null,
+    atmosphere: RoomAtmosphere = RoomAtmosphere.AUTO,
+    accessoryId: String = "",
+    remainingMinutesToNextLevel: Long? = null,
+    latestBookTitle: String = ""
 ) {
     val activeSet = remember(equippedDecorations, decorationId) {
         equippedDecorations.ifEmpty { setOf(decorationId) }
     }
-    val dusk = "window" in activeSet || "cosmos" in activeSet || "crystals" in activeSet
+    val resolvedAtm = remember(atmosphere) {
+        RoomAtmosphere.resolveForHour(atmosphere, LocalTime.now().hour)
+    }
+    val dusk = when (resolvedAtm) {
+        RoomAtmosphere.MORNING, RoomAtmosphere.GOLDEN_HOUR -> false
+        RoomAtmosphere.NIGHT, RoomAtmosphere.RAIN, RoomAtmosphere.SNOW -> true
+        RoomAtmosphere.AUTO -> "window" in activeSet || "cosmos" in activeSet || "crystals" in activeSet
+    }
+    var roomDialogue by remember { mutableStateOf("") }
 
     val frameTick: Int
     if (animated && !reducedMotion) {
         val transition = rememberInfiniteTransition(label = "habitat-flicker")
         val step by transition.animateFloat(
             initialValue = 0f,
-            targetValue = 2f,
-            animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
+            targetValue = 4f,
+            animationSpec = infiniteRepeatable(tween(1600, easing = LinearEasing), RepeatMode.Restart),
             label = "habitat-step"
         )
-        frameTick = step.toInt() % 2
+        frameTick = step.toInt() % 4
     } else {
         frameTick = 0
     }
+    val fireTick = frameTick % 2
 
     BoxWithConstraints(
         modifier
@@ -977,9 +1331,21 @@ internal fun ReadingHabitatPreview(
                 )
             }
 
-            // 1. Upper library wall / cosmos night backdrop
-            val wallTop = if (dusk) Color(0xFF1D1B34) else Color(0xFF3E2E42)
-            val wallMid = if (dusk) Color(0xFF282546) else Color(0xFF523C4A)
+            // 1. Upper library wall / atmosphere backdrop
+            val wallTop = when (resolvedAtm) {
+                RoomAtmosphere.GOLDEN_HOUR -> Color(0xFF533344)
+                RoomAtmosphere.MORNING -> Color(0xFF47374B)
+                RoomAtmosphere.RAIN -> Color(0xFF21293E)
+                RoomAtmosphere.SNOW -> Color(0xFF242D45)
+                else -> if (dusk) Color(0xFF1D1B34) else Color(0xFF3E2E42)
+            }
+            val wallMid = when (resolvedAtm) {
+                RoomAtmosphere.GOLDEN_HOUR -> Color(0xFF6B414D)
+                RoomAtmosphere.MORNING -> Color(0xFF5D4655)
+                RoomAtmosphere.RAIN -> Color(0xFF2C3650)
+                RoomAtmosphere.SNOW -> Color(0xFF313C58)
+                else -> if (dusk) Color(0xFF282546) else Color(0xFF523C4A)
+            }
             val wainscot = if (dusk) Color(0xFF2E233A) else Color(0xFF47312B)
             val trim = if (dusk) Color(0xFF4C3C62) else Color(0xFF704E3D)
             px(0, 0, 64, 14, wallTop)
@@ -1014,27 +1380,60 @@ internal fun ReadingHabitatPreview(
                 px(24, 4, 16, 4, Color(0xFF56449E).copy(alpha = .45f))
                 val starOffsets = listOf(4 to 3, 11 to 6, 20 to 2, 29 to 5, 37 to 2, 46 to 6, 55 to 3, 60 to 8)
                 starOffsets.forEachIndexed { idx, (sx, sy) ->
-                    val bright = (idx + frameTick) % 2 == 0
+                    val bright = (idx + fireTick) % 2 == 0
                     px(sx, sy, 1, 1, if (bright) Color(0xFFFFF3B8) else Color(0xFFB4D8FF))
                 }
                 px(31, 3, 2, 2, Color(0xFFFFE592))
             }
 
-            // 4. Layer: Night Window (left-center arched mullioned window)
+            // 4. Layer: Window (reflects RoomAtmosphere: Morning / Golden Hour / Night / Rain / Snow)
             if ("window" in activeSet) {
                 px(15, 4, 10, 13, Color(0xFF4E3958))
-                px(16, 5, 8, 11, Color(0xFF1A2D5A))
-                // Crescent moon & stars
-                px(20, 6, 2, 3, Color(0xFFFBE9A4))
-                px(21, 7, 1, 1, Color(0xFF1A2D5A))
-                px(17, 7, 1, 1, Color(0xFFFFFFFF))
-                px(18, 11, 1, 1, Color(0xFFB8DCFF))
+                val skyColor = when (resolvedAtm) {
+                    RoomAtmosphere.MORNING -> Color(0xFF73B0E8)
+                    RoomAtmosphere.GOLDEN_HOUR -> Color(0xFFE6864E)
+                    RoomAtmosphere.RAIN -> Color(0xFF2B4166)
+                    RoomAtmosphere.SNOW -> Color(0xFF4B6D9A)
+                    else -> Color(0xFF1A2D5A)
+                }
+                px(16, 5, 8, 11, skyColor)
+                when (resolvedAtm) {
+                    RoomAtmosphere.MORNING -> {
+                        px(21, 6, 2, 2, Color(0xFFFFF1A8))
+                        px(17, 8, 3, 1, Color(0xFFFFFFFF).copy(alpha = .8f))
+                    }
+                    RoomAtmosphere.GOLDEN_HOUR -> {
+                        px(16, 12, 8, 4, Color(0xFFF6C26E))
+                        px(19, 10, 2, 2, Color(0xFFFFF2B2))
+                    }
+                    RoomAtmosphere.SNOW -> {
+                        px(16, 14, 8, 2, Color(0xFFEBF4FF))
+                        px(17, 7, 1, 1, Color(0xFFFFFFFF))
+                        px(21, 9, 1, 1, Color(0xFFFFFFFF))
+                    }
+                    RoomAtmosphere.RAIN -> {
+                        px(17, 6, 3, 2, Color(0xFF4D668F))
+                        px(20, 9, 1, 2, Color(0xFF9CD4FF))
+                        px(17, 12, 1, 2, Color(0xFF9CD4FF))
+                    }
+                    else -> {
+                        px(20, 6, 2, 3, Color(0xFFFBE9A4))
+                        px(21, 7, 1, 1, skyColor)
+                        px(17, 7, 1, 1, Color(0xFFFFFFFF))
+                        px(18, 11, 1, 1, Color(0xFFB8DCFF))
+                    }
+                }
                 // Mullions & sill
                 px(19, 5, 1, 11, Color(0xFF5C4568))
                 px(16, 10, 8, 1, Color(0xFF5C4568))
-                px(14, 17, 12, 1, Color(0xFF8C6B7C))
-                // Subtle moonlight patch on floor
-                px(16, 27, 7, 3, Color(0xFF8AA8E6).copy(alpha = .16f))
+                px(14, 17, 12, 1, if (resolvedAtm == RoomAtmosphere.SNOW) Color(0xFFE4F0FF) else Color(0xFF8C6B7C))
+                // Floor light patch
+                val floorTint = when (resolvedAtm) {
+                    RoomAtmosphere.MORNING -> Color(0xFFFFF3BA).copy(alpha = .18f)
+                    RoomAtmosphere.GOLDEN_HOUR -> Color(0xFFFFAC54).copy(alpha = .24f)
+                    else -> Color(0xFF8AA8E6).copy(alpha = .16f)
+                }
+                px(16, 27, 7, 3, floorTint)
             }
 
             // 5. Layer: Bookshelf (left oak bookcase with colorful pixel spines)
@@ -1056,7 +1455,6 @@ internal fun ReadingHabitatPreview(
                         px(4 + b, baseY + (3 - h), 1, h, c)
                     }
                 }
-                // Little brass plaque / scroll on bottom shelf
                 px(4, 22, 4, 2, Color(0xFFE8D8B2))
                 px(9, 22, 2, 2, Color(0xFFE5BC54))
             }
@@ -1067,14 +1465,11 @@ internal fun ReadingHabitatPreview(
                 px(fx, 15, 11, 11, Color(0xFF584E5C))
                 px(fx - 1, 14, 13, 1, Color(0xFF8C7264))
                 px(fx + 2, 18, 7, 8, Color(0xFF221A24))
-                // Logs
                 px(fx + 3, 24, 5, 1, Color(0xFF5A3422))
-                // Animated flames
                 px(fx + 3, 21, 5, 3, Color(0xFFE24C28))
-                px(fx + 4, 20 + frameTick, 3, 3 - frameTick, Color(0xFFF89C34))
-                px(fx + 5, 21 - frameTick, 1, 2, Color(0xFFFFE678))
-                // Warm floor glow
-                px(fx + 1, 26, 9, 3, Color(0xFFFFA844).copy(alpha = if (frameTick == 0) .20f else .14f))
+                px(fx + 4, 20 + fireTick, 3, 3 - fireTick, Color(0xFFF89C34))
+                px(fx + 5, 21 - fireTick, 1, 2, Color(0xFFFFE678))
+                px(fx + 1, 26, 9, 3, Color(0xFFFFA844).copy(alpha = if (fireTick == 0) .20f else .14f))
             }
 
             // 7. Layer: Plant (lush pixel fern/monstera on right-mid)
@@ -1095,8 +1490,7 @@ internal fun ReadingHabitatPreview(
                 px(46, 25, 4, 1, Color(0xFFC69C4A))
                 px(45, 11, 6, 4, Color(0xFFF2C864))
                 px(46, 12, 4, 2, Color(0xFFFFF2B2))
-                // Soft warm glow halo
-                px(43, 9, 10, 8, Color(0xFFFFDC7A).copy(alpha = if (frameTick == 0) .18f else .14f))
+                px(43, 9, 10, 8, Color(0xFFFFDC7A).copy(alpha = if (fireTick == 0) .18f else .14f))
             }
 
             // 9. Layer: Crystals (glowing amethyst & cyan crystal cluster)
@@ -1113,12 +1507,42 @@ internal fun ReadingHabitatPreview(
                 px(52, 18, 10, 2, Color(0xFF6A4630))
                 px(53, 20, 1, 6, Color(0xFF4C3020))
                 px(60, 20, 1, 6, Color(0xFF4C3020))
-                // Glowing emerald & rose potions + candle
                 px(53, 15, 2, 3, Color(0xFF56D496))
                 px(53, 14, 2, 1, Color(0xFFDCEEF8))
                 px(56, 16, 2, 2, Color(0xFFE86CA8))
                 px(59, 15, 1, 3, Color(0xFFF6EAD0))
-                px(59, 13 + frameTick, 1, 2 - frameTick, Color(0xFFFFDE68))
+                px(59, 13 + fireTick, 1, 2 - fireTick, Color(0xFFFFDE68))
+            }
+
+            // 10b. Atmospheric Sky Tint & Weather (Golden Hour glow, Rain, Snow)
+            when (resolvedAtm) {
+                RoomAtmosphere.MORNING -> {
+                    px(0, 0, 64, 26, Color(0xFFFFF4C8).copy(alpha = .06f))
+                }
+                RoomAtmosphere.GOLDEN_HOUR -> {
+                    px(0, 0, 64, 26, Color(0xFFFF9E44).copy(alpha = .12f))
+                }
+                RoomAtmosphere.NIGHT -> {
+                    px(0, 0, 64, 26, Color(0xFF12183A).copy(alpha = .12f))
+                }
+                RoomAtmosphere.RAIN -> {
+                    px(0, 0, 64, 36, Color(0xFF1A2848).copy(alpha = .14f))
+                    val drops = listOf(7 to 3, 14 to 7, 19 to 1, 25 to 9, 34 to 4, 42 to 8, 51 to 2, 58 to 6)
+                    drops.forEachIndexed { idx, (dx, baseY) ->
+                        val ry = (baseY + frameTick * 6 + idx * 3) % 30
+                        px(dx, ry, 1, 2, Color(0xFF9AD4FF).copy(alpha = .72f))
+                    }
+                }
+                RoomAtmosphere.SNOW -> {
+                    px(0, 0, 64, 36, Color(0xFFDCEBFF).copy(alpha = .06f))
+                    val flakes = listOf(5 to 2, 12 to 6, 18 to 11, 27 to 4, 35 to 9, 44 to 3, 52 to 8, 59 to 5)
+                    flakes.forEachIndexed { idx, (fx, baseY) ->
+                        val sy = (baseY + frameTick * 5 + idx * 2) % 32
+                        val sx = (fx + (if (frameTick % 2 == 0) 0 else 1)) % 63
+                        px(sx, sy, 1, 1, Color(0xFFFFFFFF).copy(alpha = .85f))
+                    }
+                }
+                RoomAtmosphere.AUTO -> Unit
             }
 
             // 11. Retro-RPG corner brackets
@@ -1127,6 +1551,47 @@ internal fun ReadingHabitatPreview(
             px(60, 1, 3, 1, gold); px(62, 1, 1, 3, gold)
             px(1, 34, 3, 1, gold); px(1, 32, 1, 3, gold)
             px(60, 34, 3, 1, gold); px(62, 32, 1, 3, gold)
+        }
+
+        // Interactive room zones (bookshelf & fireplace)
+        Row(Modifier.fillMaxSize()) {
+            Box(
+                Modifier
+                    .weight(0.24f)
+                    .fillMaxHeight()
+                    .then(
+                        if ("bookshelf" in activeSet) {
+                            Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClickLabel = "Półka z książkami"
+                            ) {
+                                roomDialogue = if (latestBookTitle.isNotBlank()) {
+                                    "Półka: Ostatnie lektury · $latestBookTitle"
+                                } else {
+                                    "Półka: Ostatnie lektury"
+                                }
+                            }
+                        } else Modifier
+                    )
+            )
+            Box(
+                Modifier
+                    .weight(0.22f)
+                    .fillMaxHeight()
+                    .then(
+                        if ("fireplace" in activeSet) {
+                            Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClickLabel = "Kominek"
+                            ) {
+                                roomDialogue = "Kominek: Trzaskające płomienie · +nastrój"
+                            }
+                        } else Modifier
+                    )
+            )
+            Spacer(Modifier.weight(0.54f))
         }
 
         // Centered pixel mascot
@@ -1140,8 +1605,45 @@ internal fun ReadingHabitatPreview(
             reducedMotion = reducedMotion,
             reactionKey = reactionKey,
             sleeping = sleeping,
-            onTap = onPetTap
+            accessoryId = accessoryId,
+            onTap = if (onPetTap != null) {
+                {
+                    val rem = remainingMinutesToNextLevel ?: 15L
+                    roomDialogue = "${pet.name}: Jeszcze $rem min do poziomu!"
+                    onPetTap()
+                }
+            } else {
+                {
+                    val rem = remainingMinutesToNextLevel ?: 15L
+                    roomDialogue = "${pet.name}: Jeszcze $rem min do poziomu!"
+                }
+            }
         )
+
+        if (roomDialogue.isNotBlank()) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(10.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { roomDialogue = "" },
+                color = Color(0xFF1F182C).copy(alpha = .90f),
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, Color(0xFFE5BC54).copy(alpha = .75f))
+            ) {
+                Text(
+                    roomDialogue,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFFFFEEBD),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
 
         // Bottom-left RPG habitat badge
         Surface(
@@ -1150,7 +1652,7 @@ internal fun ReadingHabitatPreview(
             shape = RoundedCornerShape(6.dp),
             border = BorderStroke(1.dp, Color(0xFFE5BC54).copy(alpha = .5f))
         ) {
-            val label = if (activeSet.size > 1) {
+            val baseLabel = if (activeSet.size > 1) {
                 "POKÓJ RPG · ${activeSet.size} DEKORACJI"
             } else when (activeSet.firstOrNull()) {
                 "cosmos" -> "KOSMICZNA BIBLIOTEKA"
@@ -1162,8 +1664,9 @@ internal fun ReadingHabitatPreview(
                 "alchemy_desk" -> "PRACOWNIA ALCHEMIKA"
                 else -> "DOMOWA BIBLIOTECZKA"
             }
+            val atmTag = if (atmosphere != RoomAtmosphere.AUTO) " · ${atmosphere.label.uppercase()}" else ""
             Text(
-                label,
+                baseLabel + atmTag,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                 letterSpacing = 1.sp,
                 fontSize = 9.sp,

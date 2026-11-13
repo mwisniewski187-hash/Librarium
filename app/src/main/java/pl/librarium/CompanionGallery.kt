@@ -17,6 +17,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -43,6 +44,10 @@ internal fun CompanionGallery(
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val equippedAccessory = remember(readerLevel, selectedPetLevel) {
+        ReadingGame.equippedAccessory(context)
+    }
     val wide = LocalConfiguration.current.screenWidthDp >= 720
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Atlas towarzyszy", style = MaterialTheme.typography.headlineMedium,
@@ -146,7 +151,8 @@ internal fun CompanionGallery(
                                     pet = pet,
                                     modifier = Modifier.size(if (wide) 135.dp else 121.dp),
                                     animated = false,
-                                    reducedMotion = true
+                                    reducedMotion = true,
+                                    accessoryId = equippedAccessory
                                 )
                                 if (!available) {
                                     Surface(

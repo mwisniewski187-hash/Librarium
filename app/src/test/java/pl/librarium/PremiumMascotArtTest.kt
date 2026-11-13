@@ -98,4 +98,56 @@ class PremiumMascotArtTest {
             assertTrue("Evolved mascot $evolution must render visible details", colored > 20)
         }
     }
+
+    @Test fun allSixAccessoriesHaveExact32By32GridsAndRenderCleanly() {
+        val expected = listOf(
+            "wizard_hat",
+            "scholar_glasses",
+            "cozy_scarf",
+            "scribe_crown",
+            "floating_lantern",
+            "mini_grimoire"
+        )
+        assertEquals(expected, PremiumMascotArt.accessoryIds)
+        val basePet = ReaderPet(1, "Kot Koko", species = 0, evolution = 0)
+        val evolvedPet = ReaderPet(18, "Nocny Lis Figa", species = 1, evolution = 2)
+        val renderedSvgs = mutableSetOf<String>()
+
+        for (gear in expected) {
+            val layer = PremiumMascotArt.gearLayer(gear)
+            assertNotNull("Gear $gear must exist", layer)
+            assertEquals("mascot-gear", layer!!.cssClass)
+            assertEquals(32, layer.rows.size)
+            layer.rows.forEach { row -> assertEquals(32, row.length) }
+
+            val withGear = PremiumMascotArt.svgForPet(basePet, gear)
+            assertTrue("SVG for $gear must contain mascot-gear", withGear.contains("""<g class="mascot-gear">"""))
+            assertNotEquals(PremiumMascotArt.speciesSvg[0], withGear)
+            renderedSvgs += withGear
+
+            val evolvedWithGear = PremiumMascotArt.svgForPet(evolvedPet, gear)
+            assertTrue(evolvedWithGear.contains("mascot-ornament"))
+            assertTrue(evolvedWithGear.contains("mascot-gear"))
+
+            val svg = SVG.getFromString(withGear)
+            val bitmap = Bitmap.createBitmap(288, 288, Bitmap.Config.ARGB_8888)
+            svg.renderToCanvas(Canvas(bitmap))
+            val colored = (10 until 276 step 16).sumOf { y ->
+                (10 until 276 step 16).count { x -> bitmap.getPixel(x, y) ushr 24 > 0 }
+            }
+            assertTrue("Pet with $gear must render pixels", colored > 20)
+        }
+        assertEquals(6, renderedSvgs.size)
+    }
+
+    @Test fun runtimeHtmlSupportsAllSixGearLayersAndSetGear() {
+        val context = RuntimeEnvironment.getApplication()
+        val html = context.assets.open("companions/librarium_mascot_runtime.html")
+            .bufferedReader(Charsets.UTF_8).use { it.readText() }
+        assertTrue(html.contains("mascot-gear"))
+        assertTrue(html.contains("setGear"))
+        for (gear in PremiumMascotArt.accessoryIds) {
+            assertTrue("Runtime HTML missing gear $gear", html.contains(gear))
+        }
+    }
 }

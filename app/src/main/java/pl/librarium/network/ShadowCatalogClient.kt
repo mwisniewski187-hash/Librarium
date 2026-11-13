@@ -243,6 +243,19 @@ class ShadowCatalogClient {
         "EAPI: prawidłowy JSON serwera $host"
     }
 
+    suspend fun checkMirrorsHealth(
+        mirrors: List<String> = CatalogCredentialsStore.KNOWN_ZLIBRARY_HOSTS,
+        probe: suspend (String) -> MirrorHealth = { MirrorHealthProbe.probeHttps(it) }
+    ): List<MirrorHealth> = MirrorHealthProbe.checkAll(mirrors, probe)
+
+    suspend fun probeFastestMirror(
+        mirrors: List<String> = CatalogCredentialsStore.KNOWN_ZLIBRARY_HOSTS,
+        probe: suspend (String) -> MirrorHealth = { MirrorHealthProbe.probeHttps(it) }
+    ): String? = checkMirrorsHealth(mirrors, probe).firstOrNull { it.reachable }?.mirrorUrl
+
+    fun rankMirrors(results: List<MirrorHealth>): List<MirrorHealth> =
+        MirrorHealthProbe.rank(results)
+
     suspend fun discoverWorkingDomain(
         preferredDomain: String = "",
         candidates: List<String> = CatalogCredentialsStore.KNOWN_ZLIBRARY_HOSTS

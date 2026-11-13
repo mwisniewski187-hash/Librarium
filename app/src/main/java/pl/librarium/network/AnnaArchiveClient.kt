@@ -56,6 +56,19 @@ class AnnaArchiveClient(
         private val SOURCE_TAG_REGEX = Regex("""\b(lgli|zlib|ia|nexusstc|upload|scihub|duxiu|libgen)\b""", RegexOption.IGNORE_CASE)
     }
 
+    suspend fun checkMirrorsHealth(
+        mirrors: List<String> = CatalogCredentialsStore.DEFAULT_ANNA_MIRRORS,
+        probe: suspend (String) -> MirrorHealth = { MirrorHealthProbe.probeHttps(it) }
+    ): List<MirrorHealth> = MirrorHealthProbe.checkAll(mirrors, probe)
+
+    suspend fun probeFastestMirror(
+        mirrors: List<String> = CatalogCredentialsStore.DEFAULT_ANNA_MIRRORS,
+        probe: suspend (String) -> MirrorHealth = { MirrorHealthProbe.probeHttps(it) }
+    ): String? = checkMirrorsHealth(mirrors, probe).firstOrNull { it.reachable }?.mirrorUrl
+
+    fun rankMirrors(results: List<MirrorHealth>): List<MirrorHealth> =
+        MirrorHealthProbe.rank(results)
+
     suspend fun search(
         query: String,
         preferredDomain: String = CatalogCredentialsStore.DEFAULT_ANNA_MIRRORS.first(),

@@ -43,7 +43,18 @@ data class ReaderNote(
     val highlightColor: String = "yellow"
 )
 
-class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", null, 8) {
+/** Device-local vocabulary flashcard with spaced-repetition review state. */
+data class VocabFlashcard(
+    val id: Long,
+    val term: String,
+    val definition: String,
+    val bookTitle: String = "",
+    val mastery: Int = 0,
+    val nextReviewAt: Long = 0L,
+    val createdAt: Long = 0L
+)
+
+class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", null, 9) {
     private val contextFilesDir = context.applicationContext.filesDir
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE books (
@@ -67,6 +78,18 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
         createCollections(db)
         createBookTags(db)
         createDictionary(db)
+        createVocabFlashcards(db)
+    }
+
+    private fun createVocabFlashcards(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS vocab_flashcards (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            term TEXT NOT NULL COLLATE NOCASE UNIQUE,
+            definition TEXT NOT NULL,
+            book_title TEXT NOT NULL DEFAULT '',
+            mastery INTEGER NOT NULL DEFAULT 0,
+            next_review_at INTEGER NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL)""")
     }
 
     private fun createDictionary(db: SQLiteDatabase) {
@@ -126,6 +149,7 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
             db.execSQL("ALTER TABLE reader_notes ADD COLUMN highlight_color TEXT NOT NULL DEFAULT 'yellow'")
         }
         if (oldVersion < 8) createDictionary(db)
+        if (oldVersion < 9) createVocabFlashcards(db)
     }
 
     fun allBooks(): List<LocalBook> = readableDatabase.rawQuery(
@@ -365,8 +389,19 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
     ).use { c -> if (c.moveToFirst()) c.getLong(0) else 0L }
 
     /** Recent reading in local calendar days, including days without activity. */
-    fun dailyReadingSeconds(days: Int = 7, nowMillis: Long = System.currentTimeMillis()): List<Long> {
-        val count = days.coerceIn(1, 31)
+    fun dailyReadingSeconds(days: Int = 7, nowMillis: Long = System.currentTimeMillis()): List<Long> =
+        readingSecondsWindow(days, 31, nowMillis)
+
+    /** Annual reading history up to 365 days in local calendar days, for heatmap views. */
+    fun yearlyReadingLogs(days: Int = 365, nowMillis: Long = System.currentTimeMillis()): List<Long> =
+        readingSecondsWindow(days, 366, nowMillis)
+
+    /** Alias for 365-day daily reading seconds window. */
+    fun annualDailyReadingSeconds(days: Int = 365, nowMillis: Long = System.currentTimeMillis()): List<Long> =
+        readingSecondsWindow(days, 366, nowMillis)
+
+    private fun readingSecondsWindow(days: Int, maxDays: Int, nowMillis: Long): List<Long> {
+        val count = days.coerceIn(1, maxDays)
         val zone = java.time.ZoneId.systemDefault()
         val today = java.time.Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
         val dates = (count - 1 downTo 0).map { today.minusDays(it.toLong()) }
@@ -447,9 +482,117 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
     } }
 
     fun setReadingStatus(bookId: String, status: ReadingStatus) {
-        val v = ContentValues().apply { put("reading_status", status.name) }
+        val v = ContentValues().apply {
+            put("reading_status", status.name)
+            if (status == ReadingStatus.FINISHED) {
+                put("last_read_at", System.currentTimeMillis())
+            }
+        }
         writableDatabase.update("books", v, "id=?", arrayOf(bookId))
     }
+
+    /** Count books marked as FINISHED within the current local calendar year. */
+    fun booksFinishedThisYear(nowMillis: Long = System.currentTimeMillis()): Int {
+        val zone = java.time.ZoneId.systemDefault()
+        val yearStart = java.time.Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+            .withDayOfYear(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val nextYearStart = java.time.Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+            .plusYears(1).withDayOfYear(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        return readableDatabase.rawQuery(
+            """SELECT COUNT(*) FROM books
+               WHERE reading_status='FINISHED'
+               AND ((last_read_at >= ? AND last_read_at < ?)
+                    OR (last_read_at = 0 AND added_at >= ? AND added_at < ?))""",
+            arrayOf(
+                yearStart.toString(),
+                nextYearStart.toString(),
+                yearStart.toString(),
+                nextYearStart.toString()
+            )
+        ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+    }
+
+    fun saveFlashcard(term: String, definition: String, bookTitle: String = ""): Long {
+        val cleanTerm = term.trim().take(120)
+        val cleanDef = definition.trim().take(1800)
+        val cleanBook = bookTitle.trim().take(200)
+        if (cleanTerm.isBlank() || cleanDef.isBlank()) return -1L
+        val now = System.currentTimeMillis()
+        val existingId = readableDatabase.rawQuery(
+            "SELECT id FROM vocab_flashcards WHERE term=? LIMIT 1",
+            arrayOf(cleanTerm)
+        ).use { c -> if (c.moveToFirst()) c.getLong(0) else null }
+        if (existingId != null) {
+            val values = ContentValues().apply {
+                put("definition", cleanDef)
+                if (cleanBook.isNotEmpty()) put("book_title", cleanBook)
+            }
+            writableDatabase.update("vocab_flashcards", values, "id=?", arrayOf(existingId.toString()))
+            return existingId
+        }
+        val values = ContentValues().apply {
+            put("term", cleanTerm)
+            put("definition", cleanDef)
+            put("book_title", cleanBook)
+            put("mastery", 0)
+            put("next_review_at", now)
+            put("created_at", now)
+        }
+        return writableDatabase.insertOrThrow("vocab_flashcards", null, values)
+    }
+
+    fun flashcards(): List<VocabFlashcard> = readableDatabase.rawQuery(
+        "SELECT id, term, definition, book_title, mastery, next_review_at, created_at FROM vocab_flashcards ORDER BY next_review_at ASC, created_at DESC",
+        null
+    ).use { c ->
+        buildList {
+            while (c.moveToNext()) {
+                add(
+                    VocabFlashcard(
+                        id = c.getLong(0),
+                        term = c.getString(1),
+                        definition = c.getString(2),
+                        bookTitle = c.getString(3),
+                        mastery = c.getInt(4),
+                        nextReviewAt = c.getLong(5),
+                        createdAt = c.getLong(6)
+                    )
+                )
+            }
+        }
+    }
+
+    fun reviewFlashcard(id: Long, remembered: Boolean, nowMillis: Long = System.currentTimeMillis()): Boolean {
+        val currentMastery = readableDatabase.rawQuery(
+            "SELECT mastery FROM vocab_flashcards WHERE id=? LIMIT 1",
+            arrayOf(id.toString())
+        ).use { c -> if (c.moveToFirst()) c.getInt(0) else return false }
+        val nextMastery = if (remembered) (currentMastery + 1).coerceAtMost(5) else 0
+        val intervalMs = if (remembered) {
+            val days = when (nextMastery) {
+                1 -> 1L
+                2 -> 3L
+                3 -> 7L
+                4 -> 14L
+                else -> 30L
+            }
+            days * 86_400_000L
+        } else {
+            10L * 60_000L
+        }
+        val values = ContentValues().apply {
+            put("mastery", nextMastery)
+            put("next_review_at", nowMillis + intervalMs)
+        }
+        return writableDatabase.update("vocab_flashcards", values, "id=?", arrayOf(id.toString())) == 1
+    }
+
+    fun deleteFlashcard(id: Long): Boolean =
+        writableDatabase.delete("vocab_flashcards", "id=?", arrayOf(id.toString())) == 1
+
+    fun flashcardCount(): Int = readableDatabase.rawQuery(
+        "SELECT COUNT(*) FROM vocab_flashcards", null
+    ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
 
     fun bookReadingSeconds(bookId: String): Long = readableDatabase.rawQuery(
         "SELECT COALESCE(SUM(seconds),0) FROM reading_sessions WHERE book_id=?",

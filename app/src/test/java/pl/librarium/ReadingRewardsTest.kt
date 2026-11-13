@@ -118,4 +118,13 @@ class ReadingRewardsTest {
         assertTrue(ReadingRewards.choosePet(context, 2, currentLevel = 1))
         assertEquals(2, ReadingRewards.selectedPet(context, level = 1))
     }
+
+    @Test fun focusSessionOnePointFiveXpAdvancesReaderLevel() {
+        val awardedXp = ReadingGame.completeFocusSession(context, 25)
+        assertEquals(38, awardedXp)
+        val effective = ReadingRewards.totalEffectiveSeconds(context, 0L)
+        assertEquals(38L * 60L, effective)
+        val lvl = ReadingRewards.progress(effective)
+        assertTrue("38 bonus XP minutes must advance past level 1", lvl.level >= 3)
+    }
 }
