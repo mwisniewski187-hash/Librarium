@@ -32,6 +32,14 @@ class ReadingRewardsTest {
         assertTrue(ReadingRewards.isThemeUnlocked(3, 3))
         assertFalse(ReadingRewards.isThemeUnlocked(7, 15))
         assertTrue(ReadingRewards.isThemeUnlocked(7, 16))
+        assertFalse(ReadingRewards.isThemeUnlocked(8, 21))
+        assertTrue(ReadingRewards.isThemeUnlocked(8, 22))
+        assertFalse(ReadingRewards.isThemeUnlocked(9, 29))
+        assertTrue(ReadingRewards.isThemeUnlocked(9, 30))
+        assertFalse(ReadingRewards.isThemeUnlocked(10, 39))
+        assertTrue(ReadingRewards.isThemeUnlocked(10, 40))
+        assertFalse(ReadingRewards.isThemeUnlocked(11, 49))
+        assertTrue(ReadingRewards.isThemeUnlocked(11, 50))
         assertFalse(ReadingRewards.isThemeUnlocked(999, 999))
     }
 

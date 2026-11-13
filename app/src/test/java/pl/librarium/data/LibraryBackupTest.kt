@@ -23,7 +23,7 @@ class LibraryBackupTest {
 
     private fun clearData() {
         context.deleteDatabase("librarium.db")
-        listOf("reader_settings", "reading_goals", "settings", "library_shelf").forEach {
+        listOf("reader_settings", "reading_goals", "settings", "library_shelf", "reading_rewards", "library_view").forEach {
             context.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit()
         }
     }
@@ -132,5 +132,65 @@ class LibraryBackupTest {
         db.close()
         clearData()
         File(book.filePath).delete()
+    }
+
+    @Test fun rewardsGameAndPaletteRoundTripIdempotentlyWithoutSparkInflation() {
+        val (db, book) = sample()
+        // Reach level 3+ (at least 60 minutes = 3600s) so palette 3 (Szmaragd) and pet level 3 unlock.
+        context.getSharedPreferences("reading_rewards", Context.MODE_PRIVATE).edit()
+            .putBoolean("imported_v1", true)
+            .putLong("lifetime_credited_seconds", 3600L)
+            .putInt("selected_pet_level", 3)
+            .putInt("spark_balance", 42)
+            .putStringSet("room_owned", setOf("bookshelf", "lamp"))
+            .putString("room_equipped", "lamp")
+            .putBoolean("achievement_first_steps", true)
+            .putString("quest_claim_daily_10", "2026-11-13")
+            .commit()
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
+            .putBoolean("darkUi", true)
+            .putInt("uiPalette", 3)
+            .commit()
+
+        val backup = ByteArrayOutputStream()
+        assertEquals(1, LibraryBackup(context, db).exportTo(backup))
+        db.close()
+        clearData()
+
+        LibraryDb(context).use { restored ->
+            val manager = LibraryBackup(context, restored)
+            manager.restoreFrom(ByteArrayInputStream(backup.toByteArray()))
+
+            val rewardPrefs = context.getSharedPreferences("reading_rewards", Context.MODE_PRIVATE)
+            assertEquals(3600L, rewardPrefs.getLong("lifetime_credited_seconds", 0L))
+            assertEquals(3, rewardPrefs.getInt("selected_pet_level", 0))
+            assertEquals(42, rewardPrefs.getInt("spark_balance", 0))
+            assertEquals("lamp", rewardPrefs.getString("room_equipped", ""))
+            assertTrue(rewardPrefs.getStringSet("room_owned", emptySet())!!.containsAll(listOf("bookshelf", "lamp")))
+            assertTrue(rewardPrefs.getBoolean("achievement_first_steps", false))
+            assertEquals("2026-11-13", rewardPrefs.getString("quest_claim_daily_10", ""))
+
+            val settingsPrefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+            assertTrue(settingsPrefs.getBoolean("darkUi", false))
+            assertEquals(3, settingsPrefs.getInt("uiPalette", -1))
+
+            // Second restore of same backup must not duplicate Sparks.
+            manager.restoreFrom(ByteArrayInputStream(backup.toByteArray()))
+            assertEquals(42, rewardPrefs.getInt("spark_balance", 0))
+
+            // Higher local progress cannot be downgraded or re-credited by an older backup.
+            rewardPrefs.edit()
+                .putLong("lifetime_credited_seconds", 7200L)
+                .putInt("spark_balance", 99)
+                .commit()
+            manager.restoreFrom(ByteArrayInputStream(backup.toByteArray()))
+            assertEquals(7200L, rewardPrefs.getLong("lifetime_credited_seconds", 0L))
+            assertEquals(99, rewardPrefs.getInt("spark_balance", 0))
+            val creditedAfter = pl.librarium.ReadingRewards.credit(context, 300)
+            assertEquals(7500L, creditedAfter)
+            assertEquals(100, rewardPrefs.getInt("spark_balance", 0))
+        }
+        File(book.filePath).delete()
+        clearData()
     }
 }

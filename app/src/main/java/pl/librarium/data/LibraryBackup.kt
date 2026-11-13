@@ -5,10 +5,13 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
+import androidx.core.database.sqlite.transaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import pl.librarium.ReadingGame
+import pl.librarium.ReadingRewards
 import java.io.*
 import java.security.MessageDigest
 import pl.librarium.reader.EpubArchive
@@ -189,9 +192,9 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
         var notes = 0
         var shelves = 0
         var committed = false
-        sql.beginTransaction()
         try {
-            val books = data.getJSONArray("books")
+            sql.transaction {
+                val books = data.getJSONArray("books")
             for (i in 0 until books.length()) {
                 val row = books.getJSONObject(i)
                 val oldId = row.getString("id")
@@ -300,10 +303,9 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
                     }
                 }
             }
-            sql.setTransactionSuccessful()
+            }
             committed = true
         } finally {
-            sql.endTransaction()
             if (!committed) created.forEach { it.delete() }
         }
         restorePreferences(preferences, idMap)
@@ -347,12 +349,13 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
     }
 
     private fun savePreferences(): JSONObject = JSONObject().apply {
-        for (name in listOf("settings", "reader_settings", "reading_goals", "library_shelf", "library_view")) {
+        ReadingRewards.totalSeconds(context) { helper.readingTimeSeconds() }
+        for (name in listOf("settings", "reader_settings", "reading_goals", "library_shelf", "library_view", "reading_rewards")) {
             val stored = context.getSharedPreferences(name, Context.MODE_PRIVATE)
             val body = JSONObject()
             for ((key, value) in stored.all) {
                 // Deliberately exclude source domains, credentials and transient setup flags.
-                if (name == "settings" && key != "darkUi") continue
+                if (name == "settings" && key != "darkUi" && key != "uiPalette") continue
                 val item = when (value) {
                     is Boolean -> JSONObject().put("kind", "bool").put("value", value)
                     is Int -> JSONObject().put("kind", "int").put("value", value)
@@ -370,6 +373,24 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
     }
 
     private fun restorePreferences(input: JSONObject, map: Map<String, String>) {
+        val rewardsJson = input.optJSONObject("reading_rewards")
+        val restoredSeconds = rewardsJson?.optJSONObject("lifetime_credited_seconds")
+            ?.takeIf { it.optString("kind") == "long" || it.optString("kind") == "int" }
+            ?.optLong("value")
+        val restoredPet = rewardsJson?.optJSONObject("selected_pet_level")
+            ?.takeIf { it.optString("kind") == "int" }
+            ?.optInt("value")
+        val mergedSeconds = ReadingRewards.mergeBackupRewards(
+            context = context,
+            maxExistingReadingSeconds = { helper.readingTimeSeconds() },
+            restoredSeconds = restoredSeconds,
+            restoredSelectedPet = restoredPet
+        )
+        if (rewardsJson != null) {
+            ReadingGame.mergeBackupPreferences(context, rewardsJson, mergedSeconds)
+        }
+        val unlockedLevel = ReadingRewards.progress(mergedSeconds).level
+
         for (name in listOf("settings", "reader_settings", "reading_goals", "library_shelf", "library_view")) {
             val source = input.optJSONObject(name) ?: continue
             val pref = context.getSharedPreferences(name, Context.MODE_PRIVATE)
@@ -377,7 +398,7 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
             val keys = source.keys()
             while (keys.hasNext()) {
                 val original = keys.next()
-                if (name == "settings" && original != "darkUi") continue
+                if (name == "settings" && original != "darkUi" && original != "uiPalette") continue
                 val prefix = if (name == "reader_settings")
                     map.keys.firstOrNull { original.startsWith(it + ".") } else null
                 val key = if (prefix != null) map[prefix] + original.substring(prefix.length) else original
@@ -388,7 +409,12 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
                     for (i in 0 until arr.length()) map[arr.optString(i)]?.let { set.add(it) }
                     changes.putStringSet(key, set)
                 } else if (!pref.contains(key)) {
-                    when (value.optString("kind")) {
+                    if (name == "settings" && key == "uiPalette") {
+                        val paletteId = value.optInt("value", 0).coerceIn(0, 11)
+                        if (ReadingRewards.isThemeUnlocked(paletteId, unlockedLevel)) {
+                            changes.putInt(key, paletteId)
+                        }
+                    } else when (value.optString("kind")) {
                         "bool" -> changes.putBoolean(key, value.optBoolean("value"))
                         "int" -> changes.putInt(key, value.optInt("value"))
                         "long" -> changes.putLong(key, value.optLong("value"))

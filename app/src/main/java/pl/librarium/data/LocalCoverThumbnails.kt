@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import androidx.core.graphics.createBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import pl.librarium.reader.EpubArchive
@@ -50,10 +51,9 @@ object LocalCoverThumbnails {
                         renderer.openPage(0).use { page ->
                             val scale = minOf(480f / page.width.coerceAtLeast(1),
                                 750f / page.height.coerceAtLeast(1), 1.5f)
-                            val output = Bitmap.createBitmap(
+                            val output = createBitmap(
                                 (page.width * scale).toInt().coerceAtLeast(1),
-                                (page.height * scale).toInt().coerceAtLeast(1),
-                                Bitmap.Config.ARGB_8888
+                                (page.height * scale).toInt().coerceAtLeast(1)
                             )
                             Canvas(output).drawColor(Color.WHITE)
                             page.render(output, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)

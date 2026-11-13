@@ -1,6 +1,8 @@
 package pl.librarium
 
 import android.os.Bundle
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -19,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.*
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
@@ -84,7 +87,7 @@ class MainActivity : ComponentActivity() {
                     db = db, darkMode = dark.value,
                     onDarkMode = {
                         dark.value = it
-                        settings.edit().putBoolean("darkUi", it).apply()
+                        settings.edit { putBoolean("darkUi", it) }
                     },
                     uiPalette = uiPalette,
                     onUiPalette = {
@@ -93,8 +96,12 @@ class MainActivity : ComponentActivity() {
                         ).level
                         if (ReadingRewards.isThemeUnlocked(it, level)) {
                             uiPalette = it
-                            settings.edit().putInt("uiPalette", uiPalette).apply()
+                            settings.edit { putInt("uiPalette", uiPalette) }
                         }
+                    },
+                    onReloadTheme = {
+                        dark.value = settings.getBoolean("darkUi", false)
+                        uiPalette = settings.getInt("uiPalette", 0).coerceIn(0, 11)
                     }
                 )
             }
@@ -107,7 +114,8 @@ private enum class Tab { LIBRARY, DISCOVER, DOWNLOADS, SETTINGS }
 @Composable
 private fun LibrariumApp(
     db: LibraryDb, darkMode: Boolean, onDarkMode: (Boolean) -> Unit,
-    uiPalette: Int, onUiPalette: (Int) -> Unit
+    uiPalette: Int, onUiPalette: (Int) -> Unit,
+    onReloadTheme: () -> Unit = {}
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
@@ -143,12 +151,20 @@ private fun LibrariumApp(
         books = withContext(Dispatchers.IO) { db.allBooks() }
     }
     // NavigationSuiteScaffold adapts automatically to window size classes and posture.
-    fun refresh() { books = db.allBooks() }
+    var dictionaryCount by remember { mutableIntStateOf(db.dictionarySize()) }
+    fun refresh() {
+        books = db.allBooks()
+        rewardedSeconds = ReadingRewards.totalSeconds(context) { db.readingTimeSeconds() }
+        val level = ReadingRewards.progress(rewardedSeconds).level
+        selectedPetLevel = ReadingRewards.selectedPet(context, level)
+        dictionaryCount = db.dictionarySize()
+        onReloadTheme()
+    }
     LaunchedEffect(Unit) {
         val firstLaunch = !preferences.getBoolean("initial_sample_import_attempted", false)
         if (firstLaunch) {
             // Mark the attempt even if import fails: removing the sample must not re-add it.
-            preferences.edit().putBoolean("initial_sample_import_attempted", true).apply()
+            preferences.edit { putBoolean("initial_sample_import_attempted", true) }
             if (books.isEmpty()) {
                 try { importer.importBundledSample(); refresh() }
                 catch (e: Exception) { message = "Nie udało się załadować książki demonstracyjnej: ${e.message}" }
@@ -167,7 +183,6 @@ private fun LibrariumApp(
             message = "Zaimportowano: $imported" + if (errors.isEmpty()) "" else " • ${errors.first()}"
         }
     }
-    var dictionaryCount by remember { mutableIntStateOf(db.dictionarySize()) }
     val dictionaryPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -315,15 +330,15 @@ private fun LibrariumApp(
                     Tab.SETTINGS -> SettingsStudio(
                         zDomain = zDomain, onZDomain = {
                             zDomain = it
-                            preferences.edit().putString("zDomain", it).apply()
+                            preferences.edit { putString("zDomain", it) }
                         },
                         opdsTemplate = opdsTemplate, onOpdsTemplate = {
                             opdsTemplate = it
-                            preferences.edit().putString("opdsTemplate", it).apply()
+                            preferences.edit { putString("opdsTemplate", it) }
                         },
                         annaDomain = annaDomain, onAnnaDomain = {
                             annaDomain = it
-                            preferences.edit().putString("annaDomain", it).apply()
+                            preferences.edit { putString("annaDomain", it) }
                         },
                         darkMode = darkMode, onDarkMode = onDarkMode,
                         uiPalette = uiPalette, onUiPalette = onUiPalette,
@@ -490,6 +505,10 @@ internal fun ContinueReadingCard(book: LocalBook, onClick: () -> Unit, wide: Boo
         5 -> listOf(Color(0xFF232F59), Color(0xFF395687), Color(0xFF7D83BA))
         6 -> listOf(Color(0xFF61451F), Color(0xFF98702D), Color(0xFFCBA45F))
         7 -> listOf(Color(0xFF294A3A), Color(0xFF477563), Color(0xFF8DB8A5))
+        8 -> listOf(Color(0xFF3E3062), Color(0xFF604F8D), Color(0xFF8C7AC0))
+        9 -> listOf(Color(0xFF114B5A), Color(0xFF1B7287), Color(0xFF5BA8BA))
+        10 -> listOf(Color(0xFF692F46), Color(0xFF9E506E), Color(0xFFD18AA5))
+        11 -> listOf(Color(0xFF284333), Color(0xFF426750), Color(0xFF769D81))
         else -> listOf(Color(0xFF1C3252), Color(0xFF355481), Color(0xFF5475A8))
     }
     Surface(
@@ -552,7 +571,7 @@ internal fun ContinueReadingCard(book: LocalBook, onClick: () -> Unit, wide: Boo
                         Text("Czytaj dalej", color = Color.White,
                             fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                         Spacer(Modifier.width(9.dp))
-                        Icon(Icons.Rounded.ArrowForward, null,
+                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, null,
                             tint = Color.White, modifier = Modifier.size(16.dp))
                     }
                 }
@@ -625,7 +644,7 @@ internal fun LibraryScreen(
     var favoriteIds by remember { mutableStateOf(shelfPrefs.getStringSet("favorites", emptySet())?.toSet() ?: emptySet<String>()) }
     fun toggleFavorite(id: String) {
         favoriteIds = if (id in favoriteIds) favoriteIds - id else favoriteIds + id
-        shelfPrefs.edit().putStringSet("favorites", favoriteIds).apply()
+        shelfPrefs.edit { putStringSet("favorites", favoriteIds) }
     }
     val recent = books.filter { it.lastReadAt > 0L }.maxByOrNull { it.lastReadAt } ?: books.firstOrNull()
     val minutes = (todaySeconds / 60L).toInt()
@@ -788,7 +807,7 @@ internal fun LibraryScreen(
                             Text("Zarządzaj", fontSize = 11.sp)
                         }
                         OutlinedButton(onClick = { showJournal = true }) {
-                            Icon(Icons.Rounded.StickyNote2, null, Modifier.size(16.dp))
+                            Icon(Icons.AutoMirrored.Rounded.StickyNote2, null, Modifier.size(16.dp))
                             Spacer(Modifier.width(5.dp))
                             Text("Dziennik notatek", fontSize = 11.sp)
                         }
@@ -842,7 +861,7 @@ internal fun LibraryScreen(
                             }
                             OutlinedButton(onClick = {
                                 favoriteIds = favoriteIds + selectedIds
-                                shelfPrefs.edit().putStringSet("favorites", favoriteIds).apply()
+                                shelfPrefs.edit { putStringSet("favorites", favoriteIds) }
                                 selectedIds = emptySet()
                                 multiSelect = false
                             }, enabled = selectedIds.isNotEmpty()) {
@@ -857,13 +876,13 @@ internal fun LibraryScreen(
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Box {
                             TextButton(onClick = { sortMenu = true }) {
-                                Icon(Icons.Rounded.Sort, null, Modifier.size(17.dp))
+                                Icon(Icons.AutoMirrored.Rounded.Sort, null, Modifier.size(17.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(sort, fontSize = 11.sp)
                             }
                             DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
                                 listOf("Ostatnio dodane", "Ostatnio czytane", "Tytuł A–Z", "Autor A–Z", "Seria i tom").forEach { option ->
-                                    DropdownMenuItem(text = { Text(option) }, onClick = { sort = option; libraryPrefs.edit().putString("sort", option).apply(); sortMenu = false })
+                                    DropdownMenuItem(text = { Text(option) }, onClick = { sort = option; libraryPrefs.edit { putString("sort", option) }; sortMenu = false })
                                 }
                             }
                         }
@@ -876,12 +895,12 @@ internal fun LibraryScreen(
                             Spacer(Modifier.width(4.dp))
                             Text(if (multiSelect) "Anuluj wybór" else "Zaznacz", fontSize = 11.sp)
                         }
-                        IconButton(onClick = { gridMode = true; libraryPrefs.edit().putBoolean("grid", true).apply() }) {
+                        IconButton(onClick = { gridMode = true; libraryPrefs.edit { putBoolean("grid", true) } }) {
                             Icon(Icons.Rounded.GridView, "Widok siatki",
                                 tint = if (gridMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        IconButton(onClick = { gridMode = false; libraryPrefs.edit().putBoolean("grid", false).apply() }) {
-                            Icon(Icons.Rounded.ViewList, "Widok listy",
+                        IconButton(onClick = { gridMode = false; libraryPrefs.edit { putBoolean("grid", false) } }) {
+                            Icon(Icons.AutoMirrored.Rounded.ViewList, "Widok listy",
                                 tint = if (!gridMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -1223,11 +1242,11 @@ private fun DiscoverScreen(
     fun openInBrowser(target: String) {
         try {
             SafeSourceUrl.https(target)
-            context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(target)))
+            context.startActivity(Intent(Intent.ACTION_VIEW, target.toUri()))
         } catch (_: Exception) { /* Invalid or unconfigured provider URL. */ }
     }
     val scope = rememberCoroutineScope()
-    var selected by remember { mutableStateOf(0) }
+    var selected by remember { mutableIntStateOf(0) }
     var formatFilter by remember { mutableStateOf("Wszystkie formaty") }
     var opdsUser by remember { mutableStateOf("") }
     var opdsPassword by remember { mutableStateOf("") }
@@ -1297,7 +1316,7 @@ private fun DiscoverScreen(
             placeholder = { Text("Tytuł lub autor...") },
             singleLine = true, shape = RoundedCornerShape(16.dp),
             leadingIcon = { Icon(Icons.Rounded.Search, null) },
-            trailingIcon = { IconButton(onClick = { search() }) { Icon(Icons.Rounded.ArrowForward, "Szukaj") } },
+            trailingIcon = { IconButton(onClick = { search() }) { Icon(Icons.AutoMirrored.Rounded.ArrowForward, "Szukaj") } },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { search() })
         )

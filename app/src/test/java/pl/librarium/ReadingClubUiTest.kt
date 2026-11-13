@@ -11,7 +11,9 @@ import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.time.LocalDate
+import org.junit.Assert.assertEquals
 import org.junit.Rule
+import pl.librarium.data.LocalBook
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -68,5 +70,24 @@ class ReadingClubPhoneUiTest {
         rule.onNodeWithText("Otwórz pokoik, zadania i osiągnięcia").performClick()
         rule.onNodeWithText("Osiągnięcia").performClick()
         rule.onNodeWithText("Pierwsza iskra").assertExists()
+    }
+
+    @Test fun unlockablePalettes8To11PropagateWithoutClampingTo7() {
+        var observedPalette = -1
+        rule.setContent {
+            LibrariumTheme(dark = false, palette = 11) {
+                observedPalette = LocalUiPalette.current
+                EditorialNavigationFrame(selected = 0, onSelect = {}) {
+                    ContinueReadingCard(
+                        book = LocalBook("id", "Lalka", "Bolesław Prus", "/tmp/lalka.epub", "epub"),
+                        onClick = {},
+                        wide = true
+                    )
+                }
+            }
+        }
+        rule.waitForIdle()
+        assertEquals(11, observedPalette)
+        rule.onNodeWithText("Lalka").assertExists()
     }
 }

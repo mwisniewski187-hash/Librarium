@@ -235,7 +235,8 @@ internal fun ReadingClubPanel(
 @Composable
 internal fun ReadingHabitatPreview(
     pet: ReaderPet, decorationId: String, reducedMotion: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    animated: Boolean = false
 ) {
     val dusk = decorationId in setOf("window", "cosmos", "crystals")
     val room = if (dusk) listOf(Color(0xFF263452), Color(0xFF6A5885))
@@ -260,7 +261,7 @@ internal fun ReadingHabitatPreview(
         }, modifier = Modifier.align(Alignment.TopCenter).padding(top = 9.dp),
             fontSize = 24.sp, color = if (dusk) Color(0xFFF8DCA6) else Color(0xFF8B7162))
         PremiumCompanionPortrait(pet, Modifier.size(portraitSize).align(Alignment.Center),
-            animated = true, reducedMotion = reducedMotion)
+            animated = animated, reducedMotion = reducedMotion)
         Text(when(decorationId) {
             "cosmos" -> "KOSMICZNA BIBLIOTEKA"
             "crystals" -> "KRYSZTAŁOWA GROTA"

@@ -5,6 +5,11 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import androidx.core.graphics.blue
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.get
+import androidx.core.graphics.green
+import androidx.core.graphics.red
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -26,9 +31,7 @@ object PdfTextTools {
                     val (width, height) = PdfRenderBudget.dimensions(
                         p.width, p.height, maxWidth
                     )
-                    val image = Bitmap.createBitmap(
-                        width, height, Bitmap.Config.ARGB_8888
-                    )
+                    val image = createBitmap(width, height)
                     Canvas(image).drawColor(Color.WHITE)
                     p.render(image, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                     image
@@ -45,9 +48,8 @@ object PdfTextTools {
         val xStep = (w / 160).coerceAtLeast(1)
         val yStep = (h / 160).coerceAtLeast(1)
         fun darkAt(x: Int, y: Int): Boolean {
-            val p = bitmap.getPixel(x, y)
-            val red = Color.red(p); val green = Color.green(p); val blue = Color.blue(p)
-            return red < 225 || green < 225 || blue < 225
+            val p = bitmap[x, y]
+            return p.red < 225 || p.green < 225 || p.blue < 225
         }
         fun activeColumn(x: Int): Boolean {
             var dark = 0

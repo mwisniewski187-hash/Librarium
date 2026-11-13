@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import androidx.core.database.sqlite.transaction
 
 data class LocalBook(
     val id: String,
@@ -196,20 +197,20 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
             .distinctBy { it.lowercase(java.util.Locale.ROOT) }
         if (tags.size > 30 || cleanTags.size > 20 || cleanTags.any { it.length > 60 }) return false
         val sql = writableDatabase
-        sql.beginTransaction()
-        try {
-            val changed = sql.update("books", ContentValues().apply {
+        var updated = false
+        sql.transaction {
+            val changed = update("books", ContentValues().apply {
                 put("series", cleanSeries)
                 put("series_index", cleanIndex)
             }, "id=?", arrayOf(bookId))
-            if (changed != 1) return false
-            sql.delete("book_tags", "book_id=?", arrayOf(bookId))
-            for (tag in cleanTags) sql.insertOrThrow("book_tags", null, ContentValues().apply {
+            if (changed != 1) return@transaction
+            delete("book_tags", "book_id=?", arrayOf(bookId))
+            for (tag in cleanTags) insertOrThrow("book_tags", null, ContentValues().apply {
                 put("book_id", bookId); put("tag", tag)
             })
-            sql.setTransactionSuccessful()
-            return true
-        } finally { sql.endTransaction() }
+            updated = true
+        }
+        return updated
     }
 
     /** Local UTF-8 TSV term[TAB]definition import; never sends dictionary queries online. */
@@ -217,8 +218,7 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
         var size = 0L
         var count = 0
         val database = writableDatabase
-        database.beginTransaction()
-        try {
+        database.transaction {
             input.bufferedReader(Charsets.UTF_8).use { reader ->
                 while (true) {
                     val line = reader.readLine() ?: break
@@ -240,9 +240,8 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
                     count++
                 }
             }
-            database.setTransactionSuccessful()
-            return count
-        } finally { database.endTransaction() }
+        }
+        return count
     }
 
     fun defineOffline(term: String): String? {
@@ -419,13 +418,9 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
     }
 
     fun deleteCollection(id: Long) {
-        writableDatabase.beginTransaction()
-        try {
-            writableDatabase.delete("collection_books", "collection_id=?", arrayOf(id.toString()))
-            writableDatabase.delete("collections", "id=?", arrayOf(id.toString()))
-            writableDatabase.setTransactionSuccessful()
-        } finally {
-            writableDatabase.endTransaction()
+        writableDatabase.transaction {
+            delete("collection_books", "collection_id=?", arrayOf(id.toString()))
+            delete("collections", "id=?", arrayOf(id.toString()))
         }
     }
 
@@ -476,18 +471,14 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
      */
     fun deleteBook(book: LocalBook) {
         val database = writableDatabase
-        database.beginTransaction()
-        try {
+        database.transaction {
             val args = arrayOf(book.id)
-            database.delete("collection_books", "book_id=?", args)
-            database.delete("book_tags", "book_id=?", args)
-            database.delete("bookmarks", "book_id=?", args)
-            database.delete("reader_notes", "book_id=?", args)
-            database.delete("reading_sessions", "book_id=?", args)
-            database.delete("books", "id=?", args)
-            database.setTransactionSuccessful()
-        } finally {
-            database.endTransaction()
+            delete("collection_books", "book_id=?", args)
+            delete("book_tags", "book_id=?", args)
+            delete("bookmarks", "book_id=?", args)
+            delete("reader_notes", "book_id=?", args)
+            delete("reading_sessions", "book_id=?", args)
+            delete("books", "id=?", args)
         }
 
         val booksDirectory = java.io.File(contextFilesDir, "books").canonicalFile

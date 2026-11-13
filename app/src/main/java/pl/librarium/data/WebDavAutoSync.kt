@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.core.content.edit
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -67,8 +68,9 @@ object WebDavAutoSync {
         cipher.init(Cipher.ENCRYPT_MODE, secret())
         val iv = cipher.iv
         val sealed = iv + cipher.doFinal(content)
-        context.getSharedPreferences(configPrefs, Context.MODE_PRIVATE).edit()
-            .putString("sealed", Base64.encodeToString(sealed, Base64.NO_WRAP)).apply()
+        context.getSharedPreferences(configPrefs, Context.MODE_PRIVATE).edit {
+            putString("sealed", Base64.encodeToString(sealed, Base64.NO_WRAP))
+        }
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .setRequiresBatteryNotLow(true)
@@ -82,8 +84,9 @@ object WebDavAutoSync {
 
     fun disable(context: Context) {
         WorkManager.getInstance(context).cancelUniqueWork(name)
-        context.getSharedPreferences(configPrefs, Context.MODE_PRIVATE).edit()
-            .remove("sealed").apply()
+        context.getSharedPreferences(configPrefs, Context.MODE_PRIVATE).edit {
+            remove("sealed")
+        }
     }
 
     internal fun configuration(context: Context): JSONObject? {

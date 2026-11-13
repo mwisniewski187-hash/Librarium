@@ -1,6 +1,8 @@
 package pl.librarium
 
 import android.content.Context
+import androidx.core.content.edit
+import org.json.JSONObject
 import java.time.LocalDate
 import java.time.temporal.WeekFields
 
@@ -99,7 +101,7 @@ internal object ReadingGame {
         val earned = (after - before).coerceIn(0L, 90L).toInt()
         if (earned > 0) {
             val p = prefs(context)
-            p.edit().putInt(SPARKS, (sparks(context).toLong() + earned).coerceAtMost(MAX_SPARKS.toLong()).toInt()).apply()
+            p.edit { putInt(SPARKS, (sparks(context).toLong() + earned).coerceAtMost(MAX_SPARKS.toLong()).toInt()) }
         }
     }
 
@@ -111,8 +113,11 @@ internal object ReadingGame {
         val a = achievements.firstOrNull { it.id == id } ?: return false
         if (!a.complete(stats) || claimedAchievement(context, id)) return false
         val next = (sparks(context).toLong() + a.reward).coerceAtMost(MAX_SPARKS.toLong()).toInt()
-        return prefs(context).edit().putBoolean("achievement_$id", true)
-            .putInt(SPARKS, next).commit()
+        prefs(context).edit(commit = true) {
+            putBoolean("achievement_$id", true)
+            putInt(SPARKS, next)
+        }
+        return true
     }
 
     fun questPeriod(quest: ReadingQuest, date: LocalDate): String =
@@ -129,9 +134,11 @@ internal object ReadingGame {
         val quest = quests.firstOrNull { it.id == id } ?: return false
         if (quest.progress(stats) < quest.target || claimedQuest(context, quest, date)) return false
         val next = (sparks(context).toLong() + quest.sparks).coerceAtMost(MAX_SPARKS.toLong()).toInt()
-        return prefs(context).edit()
-            .putString("quest_claim_${quest.id}", questPeriod(quest, date))
-            .putInt(SPARKS, next).commit()
+        prefs(context).edit(commit = true) {
+            putString("quest_claim_${quest.id}", questPeriod(quest, date))
+            putInt(SPARKS, next)
+        }
+        return true
     }
 
     fun owned(context: Context, decorationId: String): Boolean =
@@ -148,12 +155,93 @@ internal object ReadingGame {
         if (level < item.unlockLevel) return false
         val p = prefs(context)
         if (owned(context, decorationId)) {
-            return p.edit().putString(EQUIPPED, decorationId).commit()
+            p.edit(commit = true) { putString(EQUIPPED, decorationId) }
+            return true
         }
         if (sparks(context) < item.cost) return false
         val newOwned = (p.getStringSet(DECOR, emptySet()).orEmpty() + decorationId).toSet()
-        return p.edit().putStringSet(DECOR, newOwned)
-            .putInt(SPARKS, sparks(context) - item.cost)
-            .putString(EQUIPPED, decorationId).commit()
+        p.edit(commit = true) {
+            putStringSet(DECOR, newOwned)
+            putInt(SPARKS, sparks(context) - item.cost)
+            putString(EQUIPPED, decorationId)
+        }
+        return true
+    }
+
+    /**
+     * Merges backed-up ReadingGame state stored under `reading_rewards` preferences.
+     * Each backed-up entry uses `LibraryBackup`'s `{"kind": ..., "value": ...}` envelope.
+     */
+    @Synchronized
+    fun mergeBackupPreferences(
+        context: Context,
+        source: JSONObject,
+        postMergeTotalSeconds: Long
+    ) {
+        val p = prefs(context)
+        val validDecor = decorations.map { it.id }.toSet()
+        val localSparks = sparks(context)
+        val backupSparks = source.optJSONObject(SPARKS)
+            ?.takeIf { it.optString("kind") == "int" }
+            ?.optInt("value", 0)
+            ?.coerceIn(0, MAX_SPARKS) ?: 0
+        // Prevent old-backup replay from inflating Sparks while staying idempotent.
+        val mergedSparks = maxOf(localSparks, backupSparks).coerceIn(0, MAX_SPARKS)
+
+        val localOwned = p.getStringSet(DECOR, emptySet()).orEmpty().filterTo(mutableSetOf()) { it in validDecor }
+        val backupOwnedArr = source.optJSONObject(DECOR)
+            ?.takeIf { it.optString("kind") == "set" }
+            ?.optJSONArray("value")
+        val backupOwned = mutableSetOf<String>()
+        if (backupOwnedArr != null) {
+            for (i in 0 until backupOwnedArr.length()) {
+                val id = backupOwnedArr.optString(i)
+                if (id in validDecor) backupOwned += id
+            }
+        }
+        val mergedOwned = (localOwned + backupOwned + "bookshelf").toSet()
+
+        val localEquipped = p.getString(EQUIPPED, null)?.takeIf { it in mergedOwned }
+        val backupEquipped = source.optJSONObject(EQUIPPED)
+            ?.takeIf { it.optString("kind") == "string" }
+            ?.optString("value")
+            ?.takeIf { it in mergedOwned }
+        val mergedEquipped = when {
+            localEquipped != null && localEquipped != "bookshelf" -> localEquipped
+            backupEquipped != null -> backupEquipped
+            localEquipped != null -> localEquipped
+            else -> "bookshelf"
+        }
+
+        val mergedAchievements = mutableMapOf<String, Boolean>()
+        val mergedQuests = mutableMapOf<String, String>()
+        val keys = source.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val entry = source.optJSONObject(key) ?: continue
+            if (key.startsWith("achievement_") && entry.optString("kind") == "bool") {
+                val merged = p.getBoolean(key, false) || entry.optBoolean("value", false)
+                if (merged) mergedAchievements[key] = true
+            } else if (key.startsWith("quest_claim_") && entry.optString("kind") == "string") {
+                val backupPeriod = entry.optString("value", "")
+                val localPeriod = p.getString(key, "") ?: ""
+                val best = if (backupPeriod > localPeriod) backupPeriod else localPeriod
+                if (best.isNotEmpty()) mergedQuests[key] = best
+            }
+        }
+
+        // Ensure lifetime_credited_seconds already covers postMergeTotalSeconds so re-reading cannot replay milestones.
+        val currentCredited = p.getLong("lifetime_credited_seconds", 0L).coerceAtLeast(0L)
+        val floorCredited = maxOf(currentCredited, postMergeTotalSeconds.coerceAtLeast(0L))
+
+        p.edit(commit = true) {
+            putInt(SPARKS, mergedSparks)
+            putStringSet(DECOR, mergedOwned)
+            putString(EQUIPPED, mergedEquipped)
+            putLong("lifetime_credited_seconds", floorCredited)
+            putBoolean("imported_v1", true)
+            for ((k, v) in mergedAchievements) putBoolean(k, v)
+            for ((k, v) in mergedQuests) putString(k, v)
+        }
     }
 }

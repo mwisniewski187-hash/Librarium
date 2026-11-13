@@ -56,6 +56,10 @@ internal fun EditorialNavigationFrame(
         5 -> Color(0xFF334979)
         6 -> Color(0xFF8B682E)
         7 -> Color(0xFF386950)
+        8 -> Color(0xFF4F4078)
+        9 -> Color(0xFF155E70)
+        10 -> Color(0xFF84415A)
+        11 -> Color(0xFF345440)
         else -> Color(0xFF243C60)
     }
     val railBottom = when (palette) {
@@ -66,6 +70,10 @@ internal fun EditorialNavigationFrame(
         5 -> Color(0xFF222E50)
         6 -> Color(0xFF524020)
         7 -> Color(0xFF1C4331)
+        8 -> Color(0xFF31264D)
+        9 -> Color(0xFF0E3E4C)
+        10 -> Color(0xFF522638)
+        11 -> Color(0xFF1F3628)
         else -> Color(0xFF192940)
     }
     val selectedIconColor = when (palette) {
@@ -76,6 +84,10 @@ internal fun EditorialNavigationFrame(
         5 -> Color(0xFFE0E0FA)
         6 -> Color(0xFFFFE9BC)
         7 -> Color(0xFFD4F3DF)
+        8 -> Color(0xFFEBE1FF)
+        9 -> Color(0xFFCDEFF5)
+        10 -> Color(0xFFFFDCEB)
+        11 -> Color(0xFFD4EED9)
         else -> LibrarySoftBlue
     }
 
@@ -195,6 +207,15 @@ internal fun EditorialBrand(inverse: Boolean = false) {
         val brandGradient = when (LocalUiPalette.current) {
             1 -> listOf(Color(0xFFE5CAE8), Color(0xFFB88FC8))
             2 -> listOf(Color(0xFFF0DFC4), Color(0xFFD6B58D))
+            3 -> listOf(Color(0xFFB7E5D6), Color(0xFF68AD9A))
+            4 -> listOf(Color(0xFFF6C2AD), Color(0xFFD57D70))
+            5 -> listOf(Color(0xFFC8CEFB), Color(0xFF7986C4))
+            6 -> listOf(Color(0xFFF2D69B), Color(0xFFC79B50))
+            7 -> listOf(Color(0xFFC3EAD4), Color(0xFF74AE91))
+            8 -> listOf(Color(0xFFDAD0FA), Color(0xFF9F8ED6))
+            9 -> listOf(Color(0xFFBCEFF5), Color(0xFF6BB7C8))
+            10 -> listOf(Color(0xFFF8CFE0), Color(0xFFD086A5))
+            11 -> listOf(Color(0xFFC2E3C9), Color(0xFF7CA487))
             else -> listOf(Color(0xFF9DB8E7), Color(0xFF6689C4))
         }
         Box(

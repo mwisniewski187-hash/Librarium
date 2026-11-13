@@ -1,6 +1,7 @@
 package pl.librarium
 
 import android.content.Context
+import androidx.core.content.edit
 
 /** Persistent, device-local reading rewards independent of library deletion/backup restore. */
 internal data class ReaderLevel(
@@ -104,10 +105,41 @@ internal object ReadingRewards {
     fun totalSeconds(context: Context, existingReadingSeconds: () -> Long): Long {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (!prefs.getBoolean(INITIALIZED, false)) {
-            prefs.edit().putLong(TOTAL_SECONDS, existingReadingSeconds().coerceAtLeast(0L))
-                .putBoolean(INITIALIZED, true).commit()
+            prefs.edit {
+                putLong(TOTAL_SECONDS, existingReadingSeconds().coerceAtLeast(0L))
+                putBoolean(INITIALIZED, true)
+            }
         }
         return prefs.getLong(TOTAL_SECONDS, 0L).coerceAtLeast(0L)
+    }
+
+    /**
+     * Merges restored backup reading progress without losing local progress or allowing old
+     * backups to replay already-credited milestones.
+     */
+    @Synchronized
+    fun mergeBackupRewards(
+        context: Context,
+        maxExistingReadingSeconds: () -> Long,
+        restoredSeconds: Long?,
+        restoredSelectedPet: Int?
+    ): Long {
+        val currentTotal = totalSeconds(context, maxExistingReadingSeconds)
+        val mergedSeconds = maxOf(
+            currentTotal,
+            (restoredSeconds ?: 0L).coerceAtLeast(0L),
+            maxExistingReadingSeconds().coerceAtLeast(0L)
+        )
+        val level = progress(mergedSeconds).level.coerceAtLeast(1)
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val existingPet = if (prefs.contains(SELECTED_PET)) prefs.getInt(SELECTED_PET, 1) else null
+        val mergedPet = (existingPet ?: restoredSelectedPet ?: 1).coerceIn(1, level)
+        prefs.edit(commit = true) {
+            putLong(TOTAL_SECONDS, mergedSeconds)
+            putBoolean(INITIALIZED, true)
+            putInt(SELECTED_PET, mergedPet)
+        }
+        return mergedSeconds
     }
 
     /**
@@ -121,7 +153,7 @@ internal object ReadingRewards {
         if (sessionSeconds < 60 || !prefs.getBoolean(INITIALIZED, false)) return prior
         val addition = sessionSeconds.coerceAtMost(90 * 60).toLong()
         val next = if (Long.MAX_VALUE - prior < addition) Long.MAX_VALUE else prior + addition
-        prefs.edit().putLong(TOTAL_SECONDS, next).apply()
+        prefs.edit { putLong(TOTAL_SECONDS, next) }
         ReadingGame.earnForReading(context, prior, next)
         return next
     }
@@ -135,7 +167,7 @@ internal object ReadingRewards {
     fun choosePet(context: Context, unlockLevel: Int, currentLevel: Int): Boolean {
         if (unlockLevel !in 1..currentLevel) return false
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putInt(SELECTED_PET, unlockLevel).apply()
+            .edit { putInt(SELECTED_PET, unlockLevel) }
         return true
     }
 }

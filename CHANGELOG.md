@@ -1,6 +1,30 @@
 # Historia zmian Librarium
 
-## 0.4.0 — Tablet Edition / reliability (24.10.2026)
+## 0.42.0-companion-motion — stabilizacja, backup nagród, motywy 8–11 i czytnik (13.11.2026)
+
+### Najważniejsze poprawki i funkcje
+- **Pełny backup nagród, Sparks, pokoju i palety UI:** `ReadingRewards.mergeBackupRewards` oraz `ReadingGame.mergeBackupPreferences` obsługują eksport/import `reading_rewards` i kopert JSON `{"kind":..., "value":...}` z idempotentnym scalaniem (brak duplikowania Sparks i brak regresu `lifetime_credited_seconds`, unia odblokowanych dekoracji, zachowanie `achievement_*` i maksymalnego `quest_claim_*`). `LibraryBackup` waliduje i przywraca `uiPalette` po scaleniu nagród, a `MainActivity.refresh()` odświeża stan nagród, słownika i wybranego motywu.
+- **Pupile, ewolucje offline i cykl życia WebView:** `PremiumMascotArt.svgForPet` wstrzykuje ozdoby ewolucji (`evolution % 7`) dla AndroidSVG, `PremiumCompanionPortrait` rozszerza cache LRU do 32 wariantów (`speciesKey * 16 + evoKey`, 288×288), ukrywa podgląd statyczny po `onPageFinished` (brak podwójnego renderu), pauzuje/wznawia WebView z cyklem życia (`ON_RESUME`/`ON_PAUSE`) i zwalnia je w `onRelease` (`destroy()`).
+- **Odblokowywane motywy UI 8–11:** usunięto obcinanie `palette.coerceIn(0, 7)` w `LibrariumTheme.kt` (`0..11`) oraz dodano mapowanie palet `8..11` w `EditorialChrome.kt` i `ContinueReadingCard` (`MainActivity.kt`).
+- **Czytnik EPUB/PDF (`ReaderScreen.kt`):** cykl życia `WebView` (`onResume`/`onPause`/`onRelease`), skalowanie progów gestów EPUB o `density` i `performClick()`, obsługa dwukrotnego stuknięcia zoom (`1f <-> 2f`), stuknięć krawędzi i przesunięć w PDF z rozkładówkami `PdfSpread`, budżetowanie bitmap `PdfRenderBudget.dimensions` + recykling `DisposableEffect` oraz nawigacja klawiaturą sprzętową (`DPAD_LEFT`/`DPAD_RIGHT`/`PAGE_UP`/`PAGE_DOWN`).
+- **Higiena kodu, Android Lint i Kotlin:** konfiguracja `compilerOptions { jvmTarget = JVM_17 }`, jawne `backup_rules.xml` i `data_extraction_rules.xml`, migracje KTX (`edit {}`, `sql.transaction {}`, `.toUri()`, `createBitmap`), `Icons.AutoMirrored.Rounded.*` i `mutableIntStateOf`.
+
+### Zweryfikowano automatycznie (build lokalny Windows: JDK 17, Gradle 8.11.1, Android SDK 35)
+- `gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:recordRoborazziDebug`: `BUILD SUCCESSFUL` (54 zadania).
+- Testy jednostkowe JVM/Robolectric: **43 zestawy XML, 114 testów — 114 PASS, 0 błędów, 0 niepowodzeń, 0 pominiętych**.
+- Android Lint: `No issues found.` (**0 błędów, 0 ostrzeżeń** — redukcja ze 103 ostrzeżeń w 0.41) oraz **0 ostrzeżeń kompilatora Kotlin**.
+- Roborazzi (`scripts/verify_visual.py`): **15/15 PASS** (20 wygenerowanych plików PNG).
+- Katalogi publiczne (sprawdzone na żywo po HTTPS): Project Gutenberg (`PASS`), Wolne Lektury (`PASS`), Open Library (`PASS`); parser OPDS 1.2/2.0 oraz parsery Z-Library/Anna w testach jednostkowych (`PASS`).
+
+### Nadal nieprzetestowane (`NOT TESTED`)
+- Fizyczny tablet ok. 13″ i telefon (długie sesje czytania, wydajność WebView na sprzęcie, gesty na ekranie dotykowym).
+- Logowanie i pobieranie wymagające konta Z-Library EAPI oraz klucza członkowskiego Anna's Archive.
+- Rzeczywista synchronizacja WebDAV z serwerem i migracja z wcześniejszej instalacji użytkownika z innym certyfikatem podpisu.
+
+## 0.41.0-companion-motion — (10.11.2026)
+- Rozbudowane ilustracje i animacje 8 gatunków pupili, WebView + AndroidSVG + LRU, nagrody i klub czytelnika z 0.40.
+
+## 0.40.0 — Tablet Edition / reliability (24.10.2026)
 
 ### Nowe funkcje w kodzie natywnym
 - Długotrwała kolejka pobierania przez AndroidX WorkManager 2.12.0 (połączenie internetowe, postęp, status, anulowanie i automatyczny import po sukcesie) zamiast coroutine powiązanego z ekranem.

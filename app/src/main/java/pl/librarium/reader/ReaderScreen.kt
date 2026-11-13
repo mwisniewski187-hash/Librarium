@@ -1,5 +1,6 @@
 package pl.librarium.reader
 
+import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Matrix
@@ -9,6 +10,9 @@ import android.graphics.Color as AndroidColor
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import androidx.activity.compose.BackHandler
+import androidx.core.content.edit
+import androidx.core.graphics.createBitmap
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -28,18 +32,31 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import android.app.Activity
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.*
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -76,7 +93,7 @@ fun ReaderScreen(
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("reader_settings", android.content.Context.MODE_PRIVATE) }
     fun storedInt(key: String, default: Int): Int = prefs.getInt("${book.id}.$key", prefs.getInt(key, default))
-    fun storeInt(key: String, value: Int) { prefs.edit().putInt("${book.id}.$key", value).apply() }
+    fun storeInt(key: String, value: Int) { prefs.edit { putInt("${book.id}.$key", value) } }
     var fontSize by remember(book.id) { mutableFloatStateOf(storedInt("font", 110).toFloat()) }
     // Tablet-first typography: limit line length instead of stretching text edge to edge.
     var textWidth by remember(book.id) { mutableFloatStateOf(storedInt("textWidth", 720).toFloat()) }
@@ -164,8 +181,10 @@ fun ReaderScreen(
         if (focusMode) focusMode = false
         else {
             if (book.format == "epub") {
-                prefs.edit().putFloat("fraction_${book.id}", chapterFraction)
-                    .putInt("fraction_chapter_${book.id}", chapter).apply()
+                prefs.edit {
+                    putFloat("fraction_${book.id}", chapterFraction)
+                    putInt("fraction_chapter_${book.id}", chapter)
+                }
                 db.updateEpubPosition(book.id, chapter, webView?.scrollY ?: scroll)
             } else db.updatePdfPage(book.id, pdfPage)
             onClose()
@@ -190,7 +209,11 @@ fun ReaderScreen(
                     Handler(Looper.getMainLooper()).post { speaking = false }
                 }
             }
+            @Suppress("OVERRIDE_DEPRECATION")
             override fun onError(utteranceId: String?) {
+                Handler(Looper.getMainLooper()).post { speaking = false }
+            }
+            override fun onError(utteranceId: String?, errorCode: Int) {
                 Handler(Looper.getMainLooper()).post { speaking = false }
             }
         })
@@ -211,10 +234,14 @@ fun ReaderScreen(
         }
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> foregroundReading.start(
-                    android.os.SystemClock.elapsedRealtime()
-                )
-                Lifecycle.Event.ON_STOP -> recordForegroundInterval()
+                Lifecycle.Event.ON_START -> {
+                    foregroundReading.start(android.os.SystemClock.elapsedRealtime())
+                    webView?.onResume()
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    recordForegroundInterval()
+                    webView?.onPause()
+                }
                 else -> Unit
             }
         }
@@ -266,8 +293,10 @@ fun ReaderScreen(
     }
 
     fun persistFraction() {
-        prefs.edit().putFloat("fraction_${book.id}", chapterFraction)
-            .putInt("fraction_chapter_${book.id}", chapter).apply()
+        prefs.edit {
+            putFloat("fraction_${book.id}", chapterFraction)
+            putInt("fraction_chapter_${book.id}", chapter)
+        }
     }
     fun captureAnchor() {
         if (book.format != "epub") return
@@ -275,7 +304,7 @@ fun ReaderScreen(
         webView?.evaluateJavascript(EpubAnchors.captureScript()) { raw ->
             if (expectedChapter == chapter) {
                 EpubAnchors.parseJavascriptResult(raw, expectedChapter)?.let { anchor ->
-                    prefs.edit().putString("anchor_" + book.id, anchor.encode()).apply()
+                    prefs.edit { putString("anchor_" + book.id, anchor.encode()) }
                 }
             }
         }
@@ -283,7 +312,7 @@ fun ReaderScreen(
     fun save() {
         if (book.format == "epub") {
             captureAnchor()
-            if (pageMode) prefs.edit().putInt("page_${book.id}", pageIndex).apply()
+            if (pageMode) prefs.edit { putInt("page_${book.id}", pageIndex) }
             persistFraction()
             db.updateEpubPosition(book.id, chapter, if (pageMode) scroll else webView?.scrollY ?: scroll)
         }
@@ -298,7 +327,7 @@ fun ReaderScreen(
         pageIndex = 0; pageCount = 1; jumpToEnd = lastPage; animatedTarget = -1
         chapterFraction = if (lastPage) 1f else 0f
         persistFraction()
-        prefs.edit().putInt("page_${book.id}", 0).apply()
+        prefs.edit { putInt("page_${book.id}", 0) }
         db.updateEpubPosition(book.id, chapter, position)
     }
     /**
@@ -321,7 +350,7 @@ fun ReaderScreen(
         if (pageMode) {
             val target = jump.pageIndex(pageCount)
             pageIndex = target
-            prefs.edit().putInt("page_${book.id}", target).apply()
+            prefs.edit { putInt("page_${book.id}", target) }
             webView?.evaluateJavascript("window.scrollTo($target * window.innerWidth,0);", null)
         } else if (jump.scrollY != null) {
             webView?.scrollTo(0, jump.scrollY)
@@ -345,7 +374,7 @@ fun ReaderScreen(
                 pageIndex = target
                 chapterFraction = ReadingPosition.fraction(target, pageCount)
                 persistFraction()
-                prefs.edit().putInt("page_${book.id}", target).apply()
+                prefs.edit { putInt("page_${book.id}", target) }
                 val effectiveAnimation = if (reducedMotion) 0 else turnAnimation
                 animatedTarget = if (effectiveAnimation == 0) -1 else target
                 webView?.evaluateJavascript(
@@ -381,7 +410,7 @@ fun ReaderScreen(
         val location = ReadingTimelinePosition.seek(destination, chapterWords)
         val nextChapter = location.chapter.coerceIn(0, epub.chapters.lastIndex)
         // An old text anchor must not override the explicitly selected position.
-        prefs.edit().remove("anchor_" + book.id).apply()
+        prefs.edit { remove("anchor_" + book.id) }
         val sameChapter = nextChapter == chapter
         if (!sameChapter) changeChapter(nextChapter)
         chapterFraction = location.fraction
@@ -389,7 +418,7 @@ fun ReaderScreen(
         if (sameChapter) {
             if (pageMode) {
                 pageIndex = ReadingPosition.page(chapterFraction, pageCount)
-                prefs.edit().putInt("page_" + book.id, pageIndex).apply()
+                prefs.edit { putInt("page_" + book.id, pageIndex) }
                 webView?.evaluateJavascript("window.scrollTo(" + pageIndex + " * window.innerWidth, 0);", null)
             } else {
                 val part = chapterFraction
@@ -451,7 +480,21 @@ fun ReaderScreen(
     fun togglePdfSpread() {
         pdfSpread = !pdfSpread
         if (pdfSpread) pdfPage = PdfSpread.start(pdfPage, pdfCount, true)
-        prefs.edit().putBoolean("pdfSpread", pdfSpread).apply()
+        prefs.edit { putBoolean("pdfSpread", pdfSpread) }
+    }
+
+    fun turnPdf(direction: Int) {
+        if (pdfCount <= 0) return
+        val twoUp = pdfColumns == 2
+        val target = if (direction > 0) {
+            PdfSpread.next(pdfPage, pdfCount, twoUp)
+        } else {
+            PdfSpread.previous(pdfPage, pdfCount, twoUp)
+        }
+        if (target != pdfPage) {
+            pdfPage = target
+            db.updatePdfPage(book.id, target)
+        }
     }
 
     Column(Modifier.fillMaxSize().background(background)) {
@@ -461,7 +504,7 @@ fun ReaderScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = { save(); onClose() }) {
-                Icon(Icons.Rounded.ArrowBack, "Zamknij książkę", tint = foreground)
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Zamknij książkę", tint = foreground)
             }
             Box(Modifier.width(3.dp).height(25.dp).background(readerAccent))
             Spacer(Modifier.width(11.dp))
@@ -486,10 +529,10 @@ fun ReaderScreen(
                         Icon(Icons.Rounded.Search, "Wyszukaj", tint = foreground)
                     }
                     IconButton(onClick = { showToc = true }) {
-                        Icon(Icons.Rounded.FormatListBulleted, "Spis treści", tint = foreground)
+                        Icon(Icons.AutoMirrored.Rounded.FormatListBulleted, "Spis treści", tint = foreground)
                     }
                     IconButton(onClick = { showNotes = true }) {
-                        Icon(Icons.Rounded.Notes, "Notatki", tint = foreground)
+                        Icon(Icons.AutoMirrored.Rounded.Notes, "Notatki", tint = foreground)
                     }
                     IconButton(onClick = { showBookmarks = true }) {
                         Icon(Icons.Rounded.Bookmarks, "Zakładki", tint = foreground)
@@ -554,14 +597,14 @@ fun ReaderScreen(
                             onClick = {
                                 showReaderMenu = false
                                 showTimeline = !showTimeline
-                                prefs.edit().putBoolean("timeline", showTimeline).apply()
+                                prefs.edit { putBoolean("timeline", showTimeline) }
                             })
                     }
                 }
             } else {
                 IconButton(onClick = {
                     showTimeline = !showTimeline
-                    prefs.edit().putBoolean("timeline", showTimeline).apply()
+                    prefs.edit { putBoolean("timeline", showTimeline) }
                 }) {
                     Icon(Icons.Rounded.Timeline,
                         if (showTimeline) "Ukryj postęp" else "Pokaż postęp", tint = foreground)
@@ -587,21 +630,25 @@ fun ReaderScreen(
                     if (chapter >= archive.chapters.size) chapter = 0
                     val chapterPath = archive.chapters[chapter]
                     val marker = "$chapter:$fontSize:$mode:$restoreScroll:$textWidth:$innerPadding:$lineHeight:$fontChoice:$pageMode:$columnCount:$availableWidthDp:${palette.background}:${palette.foreground}:${palette.accent}"
+                    @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
+                    val setupEpubView = { view: WebView ->
+                        view.setBackgroundColor(AndroidColor.TRANSPARENT)
+                        // Only app-authored evaluateJavascript drives page turns. EPUB
+                        // HTML receives a restrictive CSP forbidding document scripts.
+                        view.settings.javaScriptEnabled = true
+                        view.settings.allowFileAccess = false
+                        view.settings.allowContentAccess = false
+                        view.settings.domStorageEnabled = false
+                        view.settings.setSupportZoom(false)
+                        view.settings.loadsImagesAutomatically = true
+                        view.settings.javaScriptCanOpenWindowsAutomatically = false
+                        view.settings.setSupportMultipleWindows(false)
+                        view.settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    }
                     AndroidView(
                         factory = { ctx ->
                             WebView(ctx).apply {
-                                setBackgroundColor(AndroidColor.TRANSPARENT)
-                                // Only app-authored evaluateJavascript drives page turns. EPUB
-                                // HTML receives a restrictive CSP forbidding document scripts.
-                                settings.javaScriptEnabled = true
-                                settings.allowFileAccess = false
-                                settings.allowContentAccess = false
-                                settings.domStorageEnabled = false
-                                settings.setSupportZoom(false)
-                                settings.loadsImagesAutomatically = true
-                                settings.javaScriptCanOpenWindowsAutomatically = false
-                                settings.setSupportMultipleWindows(false)
-                                settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                setupEpubView(this)
                                 // Built-in page turning for tablets with a keyboard.
                                 setOnKeyListener { _, code, event ->
                                     if (event.action == KeyEvent.ACTION_DOWN && pageMode &&
@@ -633,13 +680,20 @@ fun ReaderScreen(
                                             val dx = event.x - downX
                                             val dy = event.y - downY
                                             val elapsed = android.os.SystemClock.uptimeMillis() - downTime
+                                            val density = view.resources.displayMetrics.density.coerceAtLeast(1f)
+                                            val maxDy = 75f * density
+                                            val minSwipeDx = 72f * density
+                                            val maxTapSlop = 22f * density
+                                            if (kotlin.math.abs(dx) < maxTapSlop && kotlin.math.abs(dy) < maxTapSlop && elapsed < 480) {
+                                                view.performClick()
+                                            }
                                             // Tap edges to turn, swipe horizontally to turn. Preserve long-press
                                             // selection and scroll gestures; never consume the WebView event.
-                                            if (pageMode && elapsed < 480 && kotlin.math.abs(dy) < 75) {
-                                                if (kotlin.math.abs(dx) > 90f) turnPage(if (dx < 0) 1 else -1)
-                                                else if (tapZonePercent > 0 && kotlin.math.abs(dx) < 22f &&
+                                            if (pageMode && elapsed < 480 && kotlin.math.abs(dy) < maxDy) {
+                                                if (kotlin.math.abs(dx) > minSwipeDx) turnPage(if (dx < 0) 1 else -1)
+                                                else if (tapZonePercent > 0 && kotlin.math.abs(dx) < maxTapSlop &&
                                                     event.x > view.width * (1f - tapZonePercent / 100f)) turnPage(1)
-                                                else if (tapZonePercent > 0 && kotlin.math.abs(dx) < 22f &&
+                                                else if (tapZonePercent > 0 && kotlin.math.abs(dx) < maxTapSlop &&
                                                     event.x < view.width * tapZonePercent / 100f) turnPage(-1)
                                             }
                                         }
@@ -765,7 +819,7 @@ fun ReaderScreen(
                                                         persistFraction()
                                                         if (!alreadyScrolled) view.evaluateJavascript(
                                                             "window.scrollTo($pageIndex * window.innerWidth, 0);", null)
-                                                        prefs.edit().putInt("page_" + book.id, pageIndex).apply()
+                                                        prefs.edit { putInt("page_" + book.id, pageIndex) }
                                                         if (jump != null) {
                                                             pendingReadingJump = null
                                                             jump.highlightQuery?.let { phrase ->
@@ -836,6 +890,14 @@ fun ReaderScreen(
                                 )
                             }
                         },
+                        onRelease = { view ->
+                            if (webView === view) webView = null
+                            view.stopLoading()
+                            view.loadUrl("about:blank")
+                            view.onPause()
+                            view.removeAllViews()
+                            view.destroy()
+                        },
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
@@ -843,19 +905,38 @@ fun ReaderScreen(
                         modifier = Modifier.padding(25.dp), color = foreground)
                 }
                 "pdf" -> if (pdfCount > 0) {
-                    if (pdfColumns == 2) {
-                        // In landscape the cover is a single right-hand page.
-                        // Later pairs read as physical left/right facing pages.
-                        val (left, right) = PdfSpread.pages(pdfPage, pdfCount, true)
-                        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                                if (left != null) PdfCanvas(book, left, background, 1350, pdfCrop)
+                    val pdfFocusRequester = remember { FocusRequester() }
+                    LaunchedEffect(book.id, pdfCount) {
+                        runCatching { pdfFocusRequester.requestFocus() }
+                    }
+                    Box(
+                        Modifier.fillMaxSize()
+                            .focusRequester(pdfFocusRequester)
+                            .focusable()
+                            .onPreviewKeyEvent { keyEvent ->
+                                if (keyEvent.type == KeyEventType.KeyDown) {
+                                    when (keyEvent.key) {
+                                        Key.DirectionRight, Key.PageDown -> { turnPdf(1); true }
+                                        Key.DirectionLeft, Key.PageUp -> { turnPdf(-1); true }
+                                        else -> false
+                                    }
+                                } else false
                             }
-                            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                                if (right != null) PdfCanvas(book, right, background, 1350, pdfCrop)
+                    ) {
+                        if (pdfColumns == 2) {
+                            // In landscape the cover is a single right-hand page.
+                            // Later pairs read as physical left/right facing pages.
+                            val (left, right) = PdfSpread.pages(pdfPage, pdfCount, true)
+                            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                                    if (left != null) PdfCanvas(book, left, background, 1350, pdfCrop, tapZonePercent, ::turnPdf)
+                                }
+                                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                                    if (right != null) PdfCanvas(book, right, background, 1350, pdfCrop, tapZonePercent, ::turnPdf)
+                                }
                             }
-                        }
-                    } else PdfCanvas(book, pdfPage, background, 2000, pdfCrop)
+                        } else PdfCanvas(book, pdfPage, background, 2000, pdfCrop, tapZonePercent, ::turnPdf)
+                    }
                 } else Text("PDF jest uszkodzony lub zabezpieczony.", modifier = Modifier.padding(24.dp), color = foreground)
             }
         }
@@ -1008,7 +1089,7 @@ fun ReaderScreen(
         OutlinedButton(onClick = {
             runCatching {
                 context.startActivity(Intent(Intent.ACTION_VIEW,
-                    Uri.parse("https://pl.wiktionary.org/wiki/" + Uri.encode(dictionaryWord.take(100)))))
+                    ("https://pl.wiktionary.org/wiki/" + Uri.encode(dictionaryWord.take(100))).toUri()))
             }
         }) { Text("Sprawdź również w Wikisłowniku") }
     }
@@ -1112,8 +1193,8 @@ fun ReaderScreen(
                         TextButton(onClick = {
                             runCatching {
                                 context.startActivity(Intent(Intent.ACTION_VIEW,
-                                    Uri.parse("https://translate.google.com/?sl=auto&tl=pl&text=" +
-                                        Uri.encode(selectedQuote.take(1200)) + "&op=translate")))
+                                    ("https://translate.google.com/?sl=auto&tl=pl&text=" +
+                                        Uri.encode(selectedQuote.take(1200)) + "&op=translate").toUri()))
                             }
                         }) { Text("Tłumacz") }
                     }
@@ -1229,12 +1310,14 @@ fun ReaderScreen(
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(onClick = {
-                        prefs.edit().putInt("custom.font", fontSize.roundToInt())
-                            .putInt("custom.width", textWidth.roundToInt())
-                            .putInt("custom.margin", innerPadding.roundToInt())
-                            .putInt("custom.line", (lineHeight * 100).roundToInt())
-                            .putInt("custom.family", fontChoice)
-                            .putInt("custom.theme", mode).apply()
+                        prefs.edit {
+                            putInt("custom.font", fontSize.roundToInt())
+                                .putInt("custom.width", textWidth.roundToInt())
+                                .putInt("custom.margin", innerPadding.roundToInt())
+                                .putInt("custom.line", (lineHeight * 100).roundToInt())
+                                .putInt("custom.family", fontChoice)
+                                .putInt("custom.theme", mode)
+                        }
                         savedPersonalProfile = true
                     }) { Text("Zapisz mój profil", fontSize = 11.sp) }
                     if (savedPersonalProfile) OutlinedButton(onClick = {
@@ -1257,28 +1340,32 @@ fun ReaderScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(selected = pageMode, onClick = {
                         pageMode = true
-                        prefs.edit().putBoolean("pageMode", true).apply()
+                        prefs.edit { putBoolean("pageMode", true) }
                     }, label = { Text("Strony") })
                     FilterChip(selected = !pageMode, onClick = {
-                        pageMode = false; prefs.edit().putBoolean("pageMode", false).apply()
+                        pageMode = false; prefs.edit { putBoolean("pageMode", false) }
                     }, label = { Text("Przewijanie") })
                 }
                 if (pageMode) {
                     Text("Układ książki: ${if (columnCount == 2) "dwie strony" else "jedna strona"}", fontSize = 13.sp)
                     FilterChip(selected = adaptiveSpread, onClick = {
                         adaptiveSpread = true
-                        prefs.edit().putBoolean("adaptiveSpread", true).apply()
+                        prefs.edit { putBoolean("adaptiveSpread", true) }
                     }, label = { Text("Automatyczny · szerokość okna") })
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilterChip(selected = !adaptiveSpread && requestedSpread, onClick = {
                             adaptiveSpread = false; requestedSpread = true
-                            prefs.edit().putBoolean("adaptiveSpread", false)
-                                .putBoolean("twoPages", true).apply()
+                            prefs.edit {
+                                putBoolean("adaptiveSpread", false)
+                                    .putBoolean("twoPages", true)
+                            }
                         }, label = { Text("Dwie strony") })
                         FilterChip(selected = !adaptiveSpread && !requestedSpread, onClick = {
                             adaptiveSpread = false; requestedSpread = false
-                            prefs.edit().putBoolean("adaptiveSpread", false)
-                                .putBoolean("twoPages", false).apply()
+                            prefs.edit {
+                                putBoolean("adaptiveSpread", false)
+                                    .putBoolean("twoPages", false)
+                            }
                         }, label = { Text("Jedna strona") })
                     }
                     if (availableWidthDp < 840) Text("Przy wąskim oknie czytnik chroni czytelność i pokazuje jedną stronę.", fontSize = 11.sp)
@@ -1364,7 +1451,7 @@ fun ReaderScreen(
                     Text("Oś postępu całej książki", modifier = Modifier.weight(1f), fontSize = 12.sp)
                     Switch(checked = showTimeline, onCheckedChange = {
                         showTimeline = it
-                        prefs.edit().putBoolean("timeline", it).apply()
+                        prefs.edit { putBoolean("timeline", it) }
                     })
                 }
                 Text("Przesuń suwak i puść, aby przejść do wybranego miejsca. " +
@@ -1384,7 +1471,7 @@ fun ReaderScreen(
                     Text("Ogranicz animacje", modifier = Modifier.weight(1f), fontSize = 12.sp)
                     Switch(checked = reducedMotion, onCheckedChange = {
                         reducedMotion = it
-                        prefs.edit().putBoolean("reduceMotion", it).apply()
+                        prefs.edit { putBoolean("reduceMotion", it) }
                     })
                 }
                 Spacer(Modifier.height(10.dp))
@@ -1393,7 +1480,7 @@ fun ReaderScreen(
                 Slider(
                     value = ttsSpeed, onValueChange = {
                         ttsSpeed = it
-                        prefs.edit().putFloat("ttsSpeed", it).apply()
+                        prefs.edit { putFloat("ttsSpeed", it) }
                         tts?.setSpeechRate(it)
                     }, valueRange = .6f..1.8f
                 )
@@ -1498,7 +1585,7 @@ fun ReaderScreen(
                                 val modeChange = pageMode != paged
                                 if (modeChange) {
                                     pageMode = paged
-                                    prefs.edit().putBoolean("pageMode", paged).apply()
+                                    prefs.edit { putBoolean("pageMode", paged) }
                                 }
                                 navigateToJump(ReaderJump.bookmark(mark), reloadLayout = modeChange)
                                 showBookmarks = false
@@ -1591,7 +1678,15 @@ private fun pdfPages(file: File): Int = runCatching {
 }.getOrDefault(0)
 
 @Composable
-private fun PdfCanvas(book: LocalBook, page: Int, background: Color, renderWidth: Int, cropPercent: Float) {
+private fun PdfCanvas(
+    book: LocalBook,
+    page: Int,
+    background: Color,
+    renderWidth: Int,
+    cropPercent: Float,
+    tapZonePercent: Int = 13,
+    onTurnPage: (Int) -> Unit = {}
+) {
     val bitmap by produceState<Bitmap?>(initialValue = null, book.id, page, renderWidth, cropPercent.roundToInt()) {
         value = withContext(Dispatchers.IO) {
             runCatching {
@@ -1599,10 +1694,9 @@ private fun PdfCanvas(book: LocalBook, page: Int, background: Color, renderWidth
                     PdfRenderer(descriptor).use { renderer ->
                         if (page !in 0 until renderer.pageCount) null
                         else renderer.openPage(page).use { p ->
-                            val factor = (renderWidth.toFloat() / p.width).coerceAtMost(3.5f)
-                            val width = (p.width * factor).toInt().coerceAtLeast(1)
-                            val height = (p.height * factor).toInt().coerceAtLeast(1)
-                            val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                            val (width, height) = PdfRenderBudget.dimensions(p.width, p.height, renderWidth)
+                            val factor = width.toFloat() / p.width.coerceAtLeast(1)
+                            val bmp = createBitmap(width, height)
                             Canvas(bmp).drawColor(AndroidColor.WHITE)
                             val trim = (cropPercent / 100f).coerceIn(0f, .12f)
                             val zoom = factor / (1f - 2f * trim)
@@ -1623,21 +1717,85 @@ private fun PdfCanvas(book: LocalBook, page: Int, background: Color, renderWidth
     Box(Modifier.fillMaxSize().background(background), contentAlignment = Alignment.Center) {
         val rendered = bitmap
         if (rendered == null) CircularProgressIndicator()
-        else Image(
-            bitmap = rendered.asImageBitmap(), contentDescription = "Strona ${page + 1}",
-            modifier = Modifier.fillMaxSize().pointerInput(page) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    scale = (scale * zoom).coerceIn(1f, 4f)
-                    val maxX = size.width * (scale - 1f) / 2f
-                    val maxY = size.height * (scale - 1f) / 2f
-                    offset = if (scale > 1f) Offset(
-                        (offset.x + pan.x).coerceIn(-maxX, maxX),
-                        (offset.y + pan.y).coerceIn(-maxY, maxY)
-                    ) else Offset.Zero
+        else {
+            DisposableEffect(rendered) {
+                onDispose {
+                    if (!rendered.isRecycled) rendered.recycle()
                 }
-            }.graphicsLayer(scaleX = scale, scaleY = scale,
-                translationX = offset.x, translationY = offset.y),
-            contentScale = ContentScale.Fit
-        )
+            }
+            Image(
+                bitmap = rendered.asImageBitmap(), contentDescription = "Strona ${page + 1}",
+                modifier = Modifier.fillMaxSize()
+                    .pointerInput(page, tapZonePercent, onTurnPage) {
+                        detectTapGestures(
+                            onDoubleTap = {
+                                if (scale > 1.05f) {
+                                    scale = 1f
+                                    offset = Offset.Zero
+                                } else {
+                                    scale = 2f
+                                }
+                            },
+                            onTap = { tapPos ->
+                                if (scale <= 1.05f && tapZonePercent > 0 && size.width > 0) {
+                                    val zone = tapZonePercent / 100f
+                                    if (tapPos.x > size.width * (1f - zone)) onTurnPage(1)
+                                    else if (tapPos.x < size.width * zone) onTurnPage(-1)
+                                }
+                            }
+                        )
+                    }
+                    .pointerInput(page, onTurnPage) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            var totalDx = 0f
+                            var totalDy = 0f
+                            var pinched = false
+                            val touchSlop = viewConfiguration.touchSlop
+                            val minSwipePx = 72.dp.toPx()
+                            val maxVerticalPx = 75.dp.toPx()
+                            do {
+                                val event = awaitPointerEvent()
+                                val pressed = event.changes.count { it.pressed }
+                                val zoomChange = event.calculateZoom()
+                                val panChange = event.calculatePan()
+                                if (pressed > 1 || kotlin.math.abs(zoomChange - 1f) > 0.01f) {
+                                    pinched = true
+                                }
+                                if (pinched || scale > 1.05f) {
+                                    val nextScale = (scale * zoomChange).coerceIn(1f, 4f)
+                                    scale = nextScale
+                                    val maxX = size.width * (nextScale - 1f) / 2f
+                                    val maxY = size.height * (nextScale - 1f) / 2f
+                                    offset = if (nextScale > 1f) Offset(
+                                        (offset.x + panChange.x).coerceIn(-maxX, maxX),
+                                        (offset.y + panChange.y).coerceIn(-maxY, maxY)
+                                    ) else Offset.Zero
+                                    if (pinched || kotlin.math.hypot(panChange.x, panChange.y) > touchSlop / 2f) {
+                                        event.changes.forEach { if (it.pressed) it.consume() }
+                                    }
+                                } else {
+                                    totalDx += panChange.x
+                                    totalDy += panChange.y
+                                    if (kotlin.math.abs(totalDx) > touchSlop &&
+                                        kotlin.math.abs(totalDx) > kotlin.math.abs(totalDy)
+                                    ) {
+                                        event.changes.forEach { if (it.pressed) it.consume() }
+                                    }
+                                }
+                            } while (event.changes.any { it.pressed })
+                            if (!pinched && scale <= 1.05f &&
+                                kotlin.math.abs(totalDx) > minSwipePx &&
+                                kotlin.math.abs(totalDy) < maxVerticalPx
+                            ) {
+                                onTurnPage(if (totalDx < 0) 1 else -1)
+                            }
+                        }
+                    }
+                    .graphicsLayer(scaleX = scale, scaleY = scale,
+                        translationX = offset.x, translationY = offset.y),
+                contentScale = ContentScale.Fit
+            )
+        }
     }
 }

@@ -1,10 +1,12 @@
 package pl.librarium
 
 import android.content.Context
+import androidx.core.content.edit
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.*
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -207,26 +209,26 @@ internal fun SettingsStudio(
                                 StudioPagePreview(palette, font, leading, margin, adaptive || spread, customPalette)
                                 Text("Wielkość pisma: " + font.roundToInt() + "%")
                                 Slider(value = font, onValueChange = {
-                                    font = it; prefs.edit().putInt("font", it.roundToInt()).apply()
+                                    font = it; prefs.edit { putInt("font", it.roundToInt()) }
                                 }, valueRange = 80f..180f)
                                 Text("Interlinia: " + leading.roundToInt() + "%")
                                 Slider(value = leading, onValueChange = {
-                                    leading = it; prefs.edit().putInt("lineHeight", it.roundToInt()).apply()
+                                    leading = it; prefs.edit { putInt("lineHeight", it.roundToInt()) }
                                 }, valueRange = 130f..210f)
                                 Text("Marginesy: " + margin.roundToInt() + " dp")
                                 Slider(value = margin, onValueChange = {
-                                    margin = it; prefs.edit().putInt("innerPadding", it.roundToInt()).apply()
+                                    margin = it; prefs.edit { putInt("innerPadding", it.roundToInt()) }
                                 }, valueRange = 12f..64f)
                                 Text("Szerokość tekstu: " + textWidth.roundToInt() + " dp")
                                 Slider(value = textWidth, onValueChange = {
-                                    textWidth = it; prefs.edit().putInt("textWidth", it.roundToInt()).apply()
+                                    textWidth = it; prefs.edit { putInt("textWidth", it.roundToInt()) }
                                 }, valueRange = 480f..1000f)
                                 Text("Krój liter", fontWeight = FontWeight.Medium)
                                 Row(Modifier.horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                                     listOf("Georgia", "Serif", "Sans").forEachIndexed { i, n ->
                                         FilterChip(selected = fontFamily == i, onClick = {
-                                            fontFamily = i; prefs.edit().putInt("fontChoice", i).apply()
+                                            fontFamily = i; prefs.edit { putInt("fontChoice", i) }
                                         }, label = { Text(n) })
                                     }
                                 }
@@ -309,7 +311,7 @@ internal fun SettingsStudio(
                                             Surface(
                                                 modifier = Modifier.weight(1f).height(108.dp),
                                                 onClick = {
-                                                    palette = idx; prefs.edit().putInt("mode", idx).apply()
+                                                    palette = idx; prefs.edit { putInt("mode", idx) }
                                                 },
                                                 color = Color(option.background),
                                                 shape = RoundedCornerShape(12.dp),
@@ -330,7 +332,7 @@ internal fun SettingsStudio(
                                 Spacer(Modifier.height(8.dp))
                                 Text("Mój papier — własne kolory", fontFamily = FontFamily.Serif, fontSize = 19.sp)
                                 Surface(
-                                    onClick = { palette = 6; prefs.edit().putInt("mode", 6).apply() },
+                                    onClick = { palette = 6; prefs.edit { putInt("mode", 6) } },
                                     color = Color(customPalette.background),
                                     shape = RoundedCornerShape(12.dp),
                                     border = BorderStroke(if (palette == 6) 3.dp else 1.dp,
@@ -373,20 +375,20 @@ internal fun SettingsStudio(
                                     }
                                 }
                                 option("Stronicowanie EPUB", paginated) {
-                                    paginated = it; prefs.edit().putBoolean("pageMode", it).apply()
+                                    paginated = it; prefs.edit { putBoolean("pageMode", it) }
                                 }
                                 option("Inteligentny układ na tablet", adaptive) {
-                                    adaptive = it; prefs.edit().putBoolean("adaptiveSpread", it).apply()
+                                    adaptive = it; prefs.edit { putBoolean("adaptiveSpread", it) }
                                 }
                                 option("Wymuś dwie strony", spread, !adaptive) {
-                                    spread = it; prefs.edit().putBoolean("twoPages", it).apply()
+                                    spread = it; prefs.edit { putBoolean("twoPages", it) }
                                 }
                                 option("Rozkładówka PDF", pdfSpread) {
-                                    pdfSpread = it; prefs.edit().putBoolean("pdfSpread", it).apply()
+                                    pdfSpread = it; prefs.edit { putBoolean("pdfSpread", it) }
                                 }
                                 option("Oś postępu całej książki", timelineEnabled) {
                                     timelineEnabled = it
-                                    prefs.edit().putBoolean("timeline", it).apply()
+                                    prefs.edit { putBoolean("timeline", it) }
                                 }
                                 Text("Przesuń suwak czytnika, aby przejść do rozdziału EPUB lub strony PDF. " +
                                     "Przeskok następuje dopiero po puszczeniu suwaka.",
@@ -398,7 +400,7 @@ internal fun SettingsStudio(
                                     horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                                     listOf("Brak", "Przesuwanie", "Kartka").forEachIndexed { i, n ->
                                         FilterChip(selected = animation == i, onClick = {
-                                            animation = i; prefs.edit().putInt("turnAnimation", i).apply()
+                                            animation = i; prefs.edit { putInt("turnAnimation", i) }
                                         }, label = { Text(n) })
                                     }
                                 }
@@ -408,7 +410,7 @@ internal fun SettingsStudio(
                                     Slider(value = animationDuration, valueRange = 120f..850f,
                                         onValueChange = {
                                             animationDuration = it
-                                            prefs.edit().putInt("turnDuration", it.toInt()).apply()
+                                            prefs.edit { putInt("turnDuration", it.toInt()) }
                                         })
                                 }
                                 Text("Animacja używa płynnej krzywej przyspieszania i nie obraca tekstu.",
@@ -418,25 +420,25 @@ internal fun SettingsStudio(
                                     horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                                     listOf(0 to "Brak", 13 to "Standardowe", 22 to "Duże").forEach { (percent, label) ->
                                         FilterChip(selected = tapZone == percent,
-                                            onClick = { tapZone = percent; prefs.edit().putInt("tapZone", percent).apply() },
+                                            onClick = { tapZone = percent; prefs.edit { putInt("tapZone", percent) } },
                                             label = { Text(label) })
                                     }
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text("Ogranicz animacje", modifier = Modifier.weight(1f), fontSize = 13.sp)
                                     Switch(checked = reduceMotion, onCheckedChange = {
-                                        reduceMotion = it; prefs.edit().putBoolean("reduceMotion", it).apply()
+                                        reduceMotion = it; prefs.edit { putBoolean("reduceMotion", it) }
                                     })
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text("Własna jasność czytnika", modifier = Modifier.weight(1f), fontSize = 13.sp)
                                     Switch(checked = brightness >= 0, onCheckedChange = {
                                         brightness = if (it) 45f else -1f
-                                        prefs.edit().putInt("brightness", brightness.toInt()).apply()
+                                        prefs.edit { putInt("brightness", brightness.toInt()) }
                                     })
                                 }
                                 if (brightness >= 0) Slider(value = brightness, onValueChange = {
-                                    brightness = it; prefs.edit().putInt("brightness", it.roundToInt()).apply()
+                                    brightness = it; prefs.edit { putInt("brightness", it.roundToInt()) }
                                 }, valueRange = 5f..100f)
                                 Text("Tryb skupienia aktywujesz w otwartej książce przyciskiem pełnego ekranu.",
                                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -526,7 +528,7 @@ internal fun SettingsStudio(
                                     "w pliku do 12 MB. Słownik pozostaje lokalnie i jest dołączany do kopii.",
                                     fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 OutlinedButton(onClick = onDictionaryImport) {
-                                    Icon(Icons.Rounded.MenuBook, null, Modifier.size(16.dp))
+                                    Icon(Icons.AutoMirrored.Rounded.MenuBook, null, Modifier.size(16.dp))
                                     Spacer(Modifier.width(8.dp))
                                     Text("Zaimportuj słownik TSV")
                                 }
@@ -612,7 +614,7 @@ internal fun SettingsStudio(
                                     horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                                     listOf(15, 30, 45, 60).forEach { g ->
                                         FilterChip(selected = goal == g, onClick = {
-                                            goal = g; goals.edit().putInt("daily_minutes", g).apply()
+                                            goal = g; goals.edit { putInt("daily_minutes", g) }
                                         }, label = { Text(g.toString() + " min") })
                                     }
                                 }
@@ -709,8 +711,10 @@ internal fun SettingsStudio(
                     "ink" -> customInk = candidate.toArgb() or 0xFF000000.toInt()
                     else -> customAccent = candidate.toArgb() or 0xFF000000.toInt()
                 }
-                prefs.edit().putInt("customBg", customBg).putInt("customInk", customInk)
-                    .putInt("customAccent", customAccent).putInt("mode", 6).apply()
+                prefs.edit {
+                    putInt("customBg", customBg).putInt("customInk", customInk)
+                        .putInt("customAccent", customAccent).putInt("mode", 6)
+                }
                 palette = 6
                 editingColor = null
             }) { Text("Zapisz") } },

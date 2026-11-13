@@ -175,7 +175,7 @@ fun LibrariumTheme(
         )
         else -> baseScheme
     }
-    CompositionLocalProvider(LocalUiPalette provides palette.coerceIn(0, 7)) {
+    CompositionLocalProvider(LocalUiPalette provides palette.coerceIn(0, 11)) {
     MaterialTheme(
         colorScheme = scheme,
         shapes = Shapes(

@@ -47,4 +47,23 @@ class PremiumMascotArtTest {
         assertFalse(html.contains("<iframe", ignoreCase = true))
         assertFalse(html.contains("<script src=", ignoreCase = true))
     }
+
+    @Test fun evolvedPetsPreserveBaseAndRenderOrnamentsOffline() {
+        val basePet = ReaderPet(1, "Kot Koko", species = 0, evolution = 0)
+        assertEquals(PremiumMascotArt.speciesSvg[0], PremiumMascotArt.svgForPet(basePet))
+
+        for (evolution in 1..7) {
+            val evolvedPet = ReaderPet(1 + evolution * 8, "Evolved $evolution", species = evolution % 8, evolution = evolution)
+            val evolvedXml = PremiumMascotArt.svgForPet(evolvedPet)
+            assertNotEquals(PremiumMascotArt.speciesSvg[evolvedPet.species], evolvedXml)
+            assertTrue("Evolved svg $evolution must contain mascot-ornament", evolvedXml.contains("mascot-ornament"))
+            val svg = SVG.getFromString(evolvedXml)
+            val bitmap = Bitmap.createBitmap(288, 288, Bitmap.Config.ARGB_8888)
+            svg.renderToCanvas(Canvas(bitmap))
+            val colored = (20 until 246 step 16).sumOf { y ->
+                (20 until 246 step 16).count { x -> bitmap.getPixel(x, y) ushr 24 > 0 }
+            }
+            assertTrue("Evolved mascot $evolution must render visible details", colored > 20)
+        }
+    }
 }
