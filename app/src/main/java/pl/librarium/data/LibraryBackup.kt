@@ -389,7 +389,9 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
         if (rewardsJson != null) {
             ReadingGame.mergeBackupPreferences(context, rewardsJson, mergedSeconds)
         }
-        val unlockedLevel = ReadingRewards.progress(mergedSeconds).level
+        val unlockedLevel = ReadingRewards.progress(
+            ReadingRewards.totalEffectiveSeconds(context, mergedSeconds)
+        ).level
 
         for (name in listOf("settings", "reader_settings", "reading_goals", "library_shelf", "library_view")) {
             val source = input.optJSONObject(name) ?: continue
@@ -411,7 +413,7 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
                 } else if (!pref.contains(key)) {
                     if (name == "settings" && key == "uiPalette") {
                         val paletteId = value.optInt("value", 0).coerceIn(0, 11)
-                        if (ReadingRewards.isThemeUnlocked(paletteId, unlockedLevel)) {
+                        if (ReadingRewards.isThemeUnlocked(context, paletteId, unlockedLevel)) {
                             changes.putInt(key, paletteId)
                         }
                     } else when (value.optString("kind")) {

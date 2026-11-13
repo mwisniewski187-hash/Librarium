@@ -10,12 +10,13 @@ import android.os.ParcelFileDescriptor
 import androidx.core.graphics.createBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import pl.librarium.reader.CbzArchive
 import pl.librarium.reader.EpubArchive
 import java.io.File
 import java.security.MessageDigest
 
 /**
- * Converts EPUB embedded covers and PDF first pages into local, bounded JPEG thumbnails.
+ * Converts EPUB embedded covers, PDF first pages, and CBZ first images into local, bounded JPEG thumbnails.
  * Never fetches remote content. Coil decodes these thumbnails asynchronously on the shelf.
  */
 object LocalCoverThumbnails {
@@ -61,6 +62,8 @@ object LocalCoverThumbnails {
                         }
                     }
                 }
+            } else if (book.format == "cbz") {
+                CbzArchive(source).use { it.renderPage(0, 500, 750) } ?: return@runCatching null
             } else return@runCatching null
 
             try {

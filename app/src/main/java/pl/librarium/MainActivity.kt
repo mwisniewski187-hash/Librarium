@@ -59,13 +59,37 @@ import pl.librarium.data.BookShelfEntry
 import pl.librarium.data.ReadingNoteExport
 import pl.librarium.data.ReadingInsights
 import android.content.Intent
+import kotlinx.coroutines.delay
+import pl.librarium.network.AnnaArchiveClient
+import pl.librarium.network.AnnaDownloadResolution
 import pl.librarium.network.CatalogBook
+import pl.librarium.network.CatalogCredentialsStore
+import pl.librarium.network.InAppCatalogSheet
 import pl.librarium.network.RemoteCatalog
 import pl.librarium.network.OpdsCatalog
 import pl.librarium.network.SafeSourceUrl
 import pl.librarium.network.ShadowCatalogClient
+import pl.librarium.network.UnifiedBookSearch
 import pl.librarium.network.ZLibrarySession
+import pl.librarium.reader.MultiFormatConverter
 import pl.librarium.reader.ReaderScreen
+
+private val IMPORT_MIME_TYPES = arrayOf(
+    "application/epub+zip",
+    "application/pdf",
+    "application/x-fictionbook+xml",
+    "application/fictionbook+xml",
+    "application/x-mobipocket-ebook",
+    "application/vnd.amazon.ebook",
+    "application/x-cbz",
+    "application/vnd.comicbook+zip",
+    "application/zip",
+    "text/plain",
+    "text/markdown",
+    "text/html",
+    "application/octet-stream",
+    "*/*"
+)
 
 private val Ink = Color(0xFF172D2C)
 private val Brass = Color(0xFFB99A63)
@@ -92,9 +116,9 @@ class MainActivity : ComponentActivity() {
                     uiPalette = uiPalette,
                     onUiPalette = {
                         val level = ReadingRewards.progress(
-                            ReadingRewards.totalSeconds(this) { db.readingTimeSeconds() }
+                            ReadingRewards.totalEffectiveSeconds(this) { db.readingTimeSeconds() }
                         ).level
-                        if (ReadingRewards.isThemeUnlocked(it, level)) {
+                        if (ReadingRewards.isThemeUnlocked(this, it, level)) {
                             uiPalette = it
                             settings.edit { putInt("uiPalette", uiPalette) }
                         }
@@ -109,7 +133,13 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Tab { LIBRARY, DISCOVER, DOWNLOADS, SETTINGS }
+private enum class Tab { LIBRARY, COMPANION, DISCOVER, DOWNLOADS, SETTINGS }
+
+private data class BrowserSheetRequest(
+    val url: String,
+    val title: String,
+    val expectedTitle: String = ""
+)
 
 @Composable
 private fun LibrariumApp(
@@ -119,14 +149,16 @@ private fun LibrariumApp(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
+    val credentialsStore = remember(context) { CatalogCredentialsStore(context) }
     var rewardedSeconds by remember {
-        mutableLongStateOf(ReadingRewards.totalSeconds(context) { db.readingTimeSeconds() })
+        mutableLongStateOf(ReadingRewards.totalEffectiveSeconds(context) { db.readingTimeSeconds() })
     }
     val rewardLevel = ReadingRewards.progress(rewardedSeconds)
     var selectedPetLevel by remember {
         mutableIntStateOf(ReadingRewards.selectedPet(context, rewardLevel.level))
     }
     var levelToCelebrate by remember { mutableIntStateOf(0) }
+    var liveRpgBanner by remember { mutableStateOf("") }
     val importer = remember { BookImporter(context, db) }
     val remote = remember { RemoteCatalog(context) }
     val preferences = remember { context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE) }
@@ -134,9 +166,20 @@ private fun LibrariumApp(
     var books by remember { mutableStateOf(db.allBooks()) }
     var reading by remember { mutableStateOf<LocalBook?>(null) }
     var message by remember { mutableStateOf("") }
-    var zDomain by remember { mutableStateOf(preferences.getString("zDomain", "").orEmpty()) }
+    var zDomain by remember {
+        mutableStateOf(
+            credentialsStore.loadZLibraryDomain().ifBlank { preferences.getString("zDomain", "").orEmpty() }
+        )
+    }
     var opdsTemplate by remember { mutableStateOf(preferences.getString("opdsTemplate", "").orEmpty()) }
-    var annaDomain by remember { mutableStateOf(preferences.getString("annaDomain", "").orEmpty()) }
+    var annaDomain by remember {
+        mutableStateOf(
+            preferences.getString("annaDomain", "").orEmpty().ifBlank { credentialsStore.loadAnnaDomain() }
+        )
+    }
+    var annaMemberKey by remember { mutableStateOf(credentialsStore.loadAnnaMemberKey()) }
+    var zSession by remember { mutableStateOf(credentialsStore.loadZLibrarySession()) }
+    var browserSheet by remember { mutableStateOf<BrowserSheetRequest?>(null) }
     val backupManager = remember(context, db) { LibraryBackup(context, db) }
     val webDavManager = remember(context, backupManager) { WebDavBackup(context, backupManager) }
     var autoSyncEnabled by remember { mutableStateOf(WebDavAutoSync.enabled(context)) }
@@ -150,15 +193,41 @@ private fun LibrariumApp(
     LaunchedEffect(finishedJobs) {
         books = withContext(Dispatchers.IO) { db.allBooks() }
     }
+    LaunchedEffect(liveRpgBanner) {
+        if (liveRpgBanner.isNotBlank()) {
+            delay(4500)
+            liveRpgBanner = ""
+        }
+    }
     // NavigationSuiteScaffold adapts automatically to window size classes and posture.
     var dictionaryCount by remember { mutableIntStateOf(db.dictionarySize()) }
     fun refresh() {
+        val prevLevel = ReadingRewards.progress(rewardedSeconds).level
         books = db.allBooks()
-        rewardedSeconds = ReadingRewards.totalSeconds(context) { db.readingTimeSeconds() }
+        rewardedSeconds = ReadingRewards.totalEffectiveSeconds(context) { db.readingTimeSeconds() }
         val level = ReadingRewards.progress(rewardedSeconds).level
+        if (level > prevLevel) levelToCelebrate = level
         selectedPetLevel = ReadingRewards.selectedPet(context, level)
         dictionaryCount = db.dictionarySize()
         onReloadTheme()
+    }
+    fun updateZDomain(raw: String) {
+        zDomain = raw
+        preferences.edit { putString("zDomain", raw) }
+        if (raw.isBlank() || SafeSourceUrl.normalizeDomainOrNull(raw) != null) {
+            runCatching { credentialsStore.saveZLibraryDomain(raw) }
+        }
+    }
+    fun updateAnnaDomain(raw: String) {
+        annaDomain = raw
+        preferences.edit { putString("annaDomain", raw) }
+        if (raw.isBlank() || SafeSourceUrl.normalizeDomainOrNull(raw) != null) {
+            runCatching { credentialsStore.saveAnnaDomain(raw) }
+        }
+    }
+    fun updateAnnaMemberKey(raw: String) {
+        annaMemberKey = raw
+        credentialsStore.saveAnnaMemberKey(raw)
     }
     LaunchedEffect(Unit) {
         val firstLaunch = !preferences.getBoolean("initial_sample_import_attempted", false)
@@ -228,16 +297,54 @@ private fun LibrariumApp(
 
     val current = reading
     if (current != null) {
+        LaunchedEffect(current.id) {
+            liveRpgBanner = ""
+            ReadingGame.recordFormatRead(context, current.format)
+        }
         ReaderScreen(
             book = current, db = db,
-            onClose = { reading = null; refresh() },
+            onClose = { reading = null; liveRpgBanner = ""; refresh() },
             onReadingLogged = { elapsedSeconds ->
                 val oldLevel = ReadingRewards.progress(rewardedSeconds).level
-                val nextSeconds = ReadingRewards.credit(context, elapsedSeconds)
-                val nextLevel = ReadingRewards.progress(nextSeconds).level
-                rewardedSeconds = nextSeconds
-                if (nextLevel > oldLevel) levelToCelebrate = nextLevel
-            }
+                ReadingRewards.credit(context, elapsedSeconds)
+                val dailyGoal = context.getSharedPreferences("reading_goals", android.content.Context.MODE_PRIVATE)
+                    .getInt("daily_minutes", 30).coerceAtLeast(1)
+                val streak = ReadingInsights.from(db.dailyReadingSeconds(30), dailyGoal).currentStreakDays
+                val streakAwarded = if (streak >= 2) ReadingGame.claimStreakXp(context, streak) else false
+                val finishedAwarded = db.readingStatuses()[current.id] == ReadingStatus.FINISHED &&
+                    ReadingGame.recordBookFinished(context, current.id)
+                val nextEffective = ReadingRewards.totalEffectiveSeconds(context) { db.readingTimeSeconds() }
+                val nextLevel = ReadingRewards.progress(nextEffective).level
+                rewardedSeconds = nextEffective
+                if (nextLevel > oldLevel) {
+                    levelToCelebrate = nextLevel
+                    liveRpgBanner = "✦ Poziom $nextLevel! Nowe nagrody w Klubie RPG!"
+                } else if (elapsedSeconds >= 60 || streakAwarded || finishedAwarded) {
+                    val mins = (elapsedSeconds / 60).coerceAtLeast(0)
+                    liveRpgBanner = buildString {
+                        append("✦ Zapisano sesję")
+                        if (mins > 0) append(" (+$mins min XP)")
+                        if (streakAwarded) append(" · bonus za serię!")
+                        if (finishedAwarded) append(" · ukończono książkę!")
+                    }
+                }
+            },
+            onChapterCompleted = {
+                val oldLevel = ReadingRewards.progress(rewardedSeconds).level
+                val currentChapter = db.allBooks().firstOrNull { it.id == current.id }?.chapter ?: current.chapter
+                if (ReadingGame.recordChapterCompleted(context, current.id, currentChapter)) {
+                    val nextEffective = ReadingRewards.totalEffectiveSeconds(context) { db.readingTimeSeconds() }
+                    val nextLevel = ReadingRewards.progress(nextEffective).level
+                    rewardedSeconds = nextEffective
+                    if (nextLevel > oldLevel) {
+                        levelToCelebrate = nextLevel
+                        liveRpgBanner = "✦ Rozdział ukończony! Awans na poziom $nextLevel!"
+                    } else {
+                        liveRpgBanner = "✦ Rozdział ukończony! +3 min XP"
+                    }
+                }
+            },
+            liveRpgBanner = liveRpgBanner
         )
     } else {
         EditorialNavigationFrame(
@@ -259,18 +366,19 @@ private fun LibrariumApp(
                                 EditorialBrand()
                             } else {
                                 Column {
-                                    Text("LIBRARIUM   /   TWOJA PRZESTRZEŃ",
-                                        fontSize = 11.sp, letterSpacing = .6.sp,
+                                    Text("LIBRARIUM",
+                                        fontSize = 11.sp, letterSpacing = .8.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onBackground)
                                     Text(
                                         when (tab) {
                                             Tab.LIBRARY -> "Biblioteka i ostatnio czytane"
-                                            Tab.DISCOVER -> "Katalogi książek"
+                                            Tab.COMPANION -> "Klub RPG, pupil i zadania"
+                                            Tab.DISCOVER -> "Katalogi książek i archiwa"
                                             Tab.DOWNLOADS -> "Pobrane pliki i kolejka"
-                                            Tab.SETTINGS -> "Personalizacja czytnika"
+                                            Tab.SETTINGS -> "Wygląd, czytnik i kopie"
                                         },
-                                        fontSize = 9.sp, letterSpacing = 1.sp,
+                                        fontSize = 10.sp, letterSpacing = .5.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -278,9 +386,7 @@ private fun LibrariumApp(
                             Spacer(Modifier.weight(1f))
                             if (tab == Tab.LIBRARY) {
                                 FilledTonalButton(
-                                    onClick = { picker.launch(arrayOf(
-                                        "application/epub+zip", "application/pdf", "application/octet-stream"
-                                    )) },
+                                    onClick = { picker.launch(IMPORT_MIME_TYPES) },
                                     shape = RoundedCornerShape(13.dp),
                                     contentPadding = PaddingValues(horizontal = 15.dp, vertical = 8.dp)
                                 ) {
@@ -297,6 +403,9 @@ private fun LibrariumApp(
             }
         ) { padding ->
             Box(Modifier.fillMaxSize().padding(padding)) {
+                val reducedMotion = context.getSharedPreferences(
+                    "reader_settings", android.content.Context.MODE_PRIVATE
+                ).getBoolean("reduceMotion", false)
                 when (tab) {
                     Tab.LIBRARY -> LibraryScreen(books, db,
                         todaySeconds = db.dailyReadingSeconds().lastOrNull() ?: 0L,
@@ -310,36 +419,91 @@ private fun LibrariumApp(
                             }
                         },
                         showCompanion = true,
-                        reducedMotion = context.getSharedPreferences("reader_settings",
-                            android.content.Context.MODE_PRIVATE).getBoolean("reduceMotion", false),
+                        reducedMotion = reducedMotion,
                         onOpen = { reading = it },
-                        onImport = { picker.launch(arrayOf("application/epub+zip", "application/pdf", "application/octet-stream")) },
+                        onImport = { picker.launch(IMPORT_MIME_TYPES) },
                         remove = { db.deleteBook(it); refresh() },
-                        onMetadataUpdated = { refresh() }
+                        onMetadataUpdated = { refresh() },
+                        onOpenCompanion = { tab = Tab.COMPANION }
                     )
-                    Tab.DISCOVER -> DiscoverScreen(remote, zDomain, opdsTemplate, annaDomain, ::beginDownload,
-                        authenticatedImport = { book ->
-                            val temporary = remote.download(book) {}
+                    Tab.COMPANION -> {
+                        val statuses = remember(books) { db.readingStatuses() }
+                        val allNotesCount = remember(books) { db.allReaderNotes().size }
+                        val dailySeries = remember(rewardedSeconds, books) { db.dailyReadingSeconds(30) }
+                        val formatsUsed = maxOf(
+                            ReadingGame.formatsReadCount(context),
+                            books.map { it.format.lowercase() }.distinct().size.coerceAtLeast(1)
+                        )
+                        ReadingClubScreen(
+                            stats = GameStats(
+                                lifetimeMinutes = rewardLevel.totalMinutes,
+                                dailySeconds = dailySeries,
+                                totalBooks = books.size,
+                                finishedBooks = statuses.values.count { it == ReadingStatus.FINISHED },
+                                notes = allNotesCount,
+                                level = rewardLevel.level,
+                                chaptersCompleted = ReadingGame.chaptersCompletedTotal(context),
+                                todayChapters = ReadingGame.todayChaptersCount(context),
+                                dictionaryLookups = ReadingGame.dictionaryLookupsTotal(context),
+                                formatsCount = formatsUsed
+                            ),
+                            rewardLevel = rewardLevel,
+                            selectedPetLevel = selectedPetLevel,
+                            onChoosePet = { level ->
+                                if (ReadingRewards.choosePet(context, level, rewardLevel.level)) {
+                                    selectedPetLevel = level
+                                }
+                            },
+                            reducedMotion = reducedMotion,
+                            onStateChanged = { refresh() },
+                            onUnlockOrSelectTheme = { themeId ->
+                                onUiPalette(themeId)
+                                refresh()
+                            },
+                            activeThemeId = uiPalette
+                        )
+                    }
+                    Tab.DISCOVER -> DiscoverScreen(
+                        remote = remote,
+                        credentialsStore = credentialsStore,
+                        zDomain = zDomain,
+                        onZDomainUpdated = { updateZDomain(it) },
+                        opdsTemplate = opdsTemplate,
+                        annaDomain = annaDomain,
+                        onAnnaDomainUpdated = { updateAnnaDomain(it) },
+                        annaMemberKey = annaMemberKey,
+                        onAnnaMemberKey = { updateAnnaMemberKey(it) },
+                        zSession = zSession,
+                        onZSessionChanged = { next ->
+                            zSession = next
+                            if (next != null) {
+                                credentialsStore.saveZLibrarySession(next)
+                                if (zDomain.isBlank()) updateZDomain(next.host)
+                            } else {
+                                credentialsStore.clearZLibrarySession()
+                            }
+                        },
+                        download = ::beginDownload,
+                        authenticatedImport = { book, headers ->
+                            val temporary = remote.download(book, headers) {}
                             try {
                                 importer.importDownloaded(temporary, book.title, book.author)
                                 refresh()
                             } finally { temporary.delete() }
-                        })
+                        },
+                        onOpenBrowserSheet = { url, sheetTitle, expectedTitle ->
+                            browserSheet = BrowserSheetRequest(url, sheetTitle, expectedTitle)
+                        }
+                    )
                     Tab.DOWNLOADS -> DownloadsScreen(downloadJobs, onLibrary = { tab = Tab.LIBRARY },
                         onCancel = { workManager.cancelWorkById(it) })
                     Tab.SETTINGS -> SettingsStudio(
-                        zDomain = zDomain, onZDomain = {
-                            zDomain = it
-                            preferences.edit { putString("zDomain", it) }
-                        },
+                        zDomain = zDomain, onZDomain = { updateZDomain(it) },
                         opdsTemplate = opdsTemplate, onOpdsTemplate = {
                             opdsTemplate = it
                             preferences.edit { putString("opdsTemplate", it) }
                         },
-                        annaDomain = annaDomain, onAnnaDomain = {
-                            annaDomain = it
-                            preferences.edit { putString("annaDomain", it) }
-                        },
+                        annaDomain = annaDomain, onAnnaDomain = { updateAnnaDomain(it) },
                         darkMode = darkMode, onDarkMode = onDarkMode,
                         uiPalette = uiPalette, onUiPalette = onUiPalette,
                         rewardLevel = rewardLevel,
@@ -347,7 +511,7 @@ private fun LibrariumApp(
                         dailySeconds = db.dailyReadingSeconds(30),
                         dictionaryEntries = dictionaryCount,
                         onDictionaryImport = { dictionaryPicker.launch(arrayOf("text/plain", "text/tab-separated-values", "application/octet-stream")) },
-                        onImport = { picker.launch(arrayOf("application/epub+zip", "application/pdf")) },
+                        onImport = { picker.launch(IMPORT_MIME_TYPES) },
                         onBackupExport = { if (!backupBusy) backupWriter.launch("Librarium-backup.zip") },
                         onBackupImport = { if (!backupBusy) backupReader.launch(arrayOf(
                             "application/zip", "application/x-zip-compressed", "application/octet-stream"
@@ -391,6 +555,42 @@ private fun LibrariumApp(
                             WebDavAutoSync.disable(context)
                             autoSyncEnabled = false
                             message = "Wyłączono automatyczne kopie WebDAV."
+                        },
+                        annaMemberKey = annaMemberKey,
+                        onAnnaMemberKey = { updateAnnaMemberKey(it) },
+                        zConnected = zSession != null,
+                        onOpenZLibraryBrowser = {
+                            val host = SafeSourceUrl.normalizeDomainOrNull(zDomain)
+                                ?: zSession?.host
+                                ?: CatalogCredentialsStore.KNOWN_ZLIBRARY_HOSTS.first()
+                            browserSheet = BrowserSheetRequest(
+                                url = "https://$host/",
+                                title = "Z-Library"
+                            )
+                        },
+                        onDisconnectZLibrary = {
+                            zSession = null
+                            credentialsStore.clearZLibrarySession()
+                            message = "Rozłączono zapisaną sesję Z-Library."
+                        },
+                        onThemeUnlocked = { refresh() }
+                    )
+                }
+                val sheetReq = browserSheet
+                if (sheetReq != null) {
+                    InAppCatalogSheet(
+                        initialUrl = sheetReq.url,
+                        title = sheetReq.title,
+                        expectedTitle = sheetReq.expectedTitle,
+                        onDismiss = { browserSheet = null },
+                        onDownloadedFile = { file, suggestedTitle, _ ->
+                            importer.importDownloaded(file, suggestedTitle, "")
+                            refresh()
+                        },
+                        onZLibraryCookiesCaptured = { captured ->
+                            zSession = captured
+                            credentialsStore.saveZLibrarySession(captured)
+                            if (zDomain.isBlank()) updateZDomain(captured.host)
                         }
                     )
                 }
@@ -466,31 +666,102 @@ private fun PageHeading(eyebrow: String, title: String, detail: String) {
 }
 
 @Composable
-private fun LibraryStat(value: String, label: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
+private fun CompanionMiniBar(
+    level: ReaderLevel,
+    selectedPetLevel: Int,
+    sparks: Int,
+    todayMinutes: Int,
+    goalMinutes: Int,
+    bookCount: Int,
+    reducedMotion: Boolean,
+    onOpenCompanion: () -> Unit
+) {
+    val pet = ReadingRewards.petForLevel(selectedPetLevel)
     Surface(
+        onClick = onOpenCompanion,
         modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(16.dp),
-        shadowElevation = 2.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f))
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .75f)),
+        shadowElevation = 2.dp
     ) {
-        Column(Modifier.padding(horizontal = 15.dp, vertical = 15.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(33.dp).clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center) {
-                    Icon(icon, null, Modifier.size(17.dp), tint = MaterialTheme.colorScheme.primary)
-                }
-                Spacer(Modifier.weight(1f))
-                Box(Modifier.size(5.dp).clip(RoundedCornerShape(3.dp))
-                    .background(LibraryWarmAccent))
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                Modifier.size(48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = .65f))
+                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = .28f), RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                CompanionPortrait(
+                    pet = pet,
+                    modifier = Modifier.size(38.dp),
+                    animated = false,
+                    reducedMotion = reducedMotion
+                )
             }
-            Spacer(Modifier.height(9.dp))
-            Text(value, fontFamily = FontFamily.SansSerif,
-                fontWeight = FontWeight.Bold, fontSize = 23.sp, lineHeight = 28.sp,
-                color = MaterialTheme.colorScheme.onSurface)
-            Text(label, fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        pet.name,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        val rankTitle = ReadingRewards.unlockedMilestones(level.level)
+                            .lastOrNull()?.second ?: "Nowicjusz"
+                        Text(
+                            "POZ. ${level.level} · $rankTitle",
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.tertiaryContainer
+                    ) {
+                        Text(
+                            "✦ $sparks",
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                    }
+                }
+                Spacer(Modifier.height(5.dp))
+                LinearProgressIndicator(
+                    progress = { level.fraction },
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Dzisiaj $todayMinutes/$goalMinutes min · Książki: $bookCount",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            FilledTonalButton(
+                onClick = onOpenCompanion,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Text("Klub RPG", fontSize = 11.sp)
+            }
         }
     }
 }
@@ -541,7 +812,7 @@ internal fun ContinueReadingCard(book: LocalBook, onClick: () -> Unit, wide: Boo
                         Box(Modifier.size(7.dp).clip(RoundedCornerShape(4.dp))
                             .background(LibraryWarmAccent))
                         Spacer(Modifier.width(8.dp))
-                        Text("TERAZ CZYTASZ / 001", color = Color(0xFFDCE7FA),
+                        Text("TERAZ CZYTASZ", color = Color(0xFFDCE7FA),
                             letterSpacing = .9.sp, fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold)
                     }
@@ -557,8 +828,11 @@ internal fun ContinueReadingCard(book: LocalBook, onClick: () -> Unit, wide: Boo
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Spacer(Modifier.height(9.dp))
                         Text(
-                            if (book.format == "pdf") "PDF  •  STRONA " + (book.pdfPage + 1)
-                            else "EPUB  •  ROZDZIAŁ " + (book.chapter + 1),
+                            when (book.format.lowercase()) {
+                                "pdf" -> "PDF  •  STRONA " + (book.pdfPage + 1)
+                                "cbz" -> "CBZ  •  STRONA " + (book.pdfPage + 1)
+                                else -> book.format.uppercase() + "  •  ROZDZIAŁ " + (book.chapter + 1)
+                            },
                             fontSize = 10.sp, color = Color(0xFFDDE7F7)
                         )
                     }
@@ -601,7 +875,8 @@ internal fun LibraryScreen(
     showCompanion: Boolean = false,
     reducedMotion: Boolean = false,
     onOpen: (LocalBook) -> Unit, onImport: () -> Unit, remove: (LocalBook) -> Unit,
-    onMetadataUpdated: () -> Unit
+    onMetadataUpdated: () -> Unit,
+    onOpenCompanion: () -> Unit = {}
 ) {
     val wide = LocalConfiguration.current.screenWidthDp >= 840
     var filter by remember { mutableStateOf("") }
@@ -649,8 +924,8 @@ internal fun LibraryScreen(
     val recent = books.filter { it.lastReadAt > 0L }.maxByOrNull { it.lastReadAt } ?: books.firstOrNull()
     val minutes = (todaySeconds / 60L).toInt()
     val goal = dailyGoalMinutes.coerceAtLeast(1)
-    val insights = remember(recentDailySeconds, goal) {
-        ReadingInsights.from(recentDailySeconds, goal)
+    val sparksBalance = remember(rewardLevel.totalMinutes, books.size) {
+        ReadingGame.sparks(context)
     }
     val filtered = remember(books, filter, sort, category, favoriteIds, collectionFilter, memberships, readingStatuses, tagsByBook) {
         val underlying = when (category) {
@@ -713,7 +988,7 @@ internal fun LibraryScreen(
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) {
-                            PageHeading("Twój osobisty księgozbiór", "Moja biblioteka.", "Wróć do czytania albo odkryj coś nowego.")
+                            PageHeading("Księgozbiór", "Moja biblioteka.", "Wróć do lektury lub dodaj nową książkę.")
                         }
                         FilledTonalIconButton(onClick = onImport, modifier = Modifier.size(46.dp)) {
                             Icon(Icons.Rounded.Add, "Dodaj książkę")
@@ -722,46 +997,21 @@ internal fun LibraryScreen(
                     if (recent != null) {
                         Spacer(Modifier.height(6.dp))
                         ContinueReadingCard(recent, { onOpen(recent) }, wide)
-                        Spacer(Modifier.height(20.dp))
+                        Spacer(Modifier.height(14.dp))
                     }
                     if (showCompanion) {
-                        ReadingCompanionCard(
+                        CompanionMiniBar(
                             level = rewardLevel,
                             selectedPetLevel = selectedPetLevel,
-                            onChoosePet = onChoosePet,
-                            reducedMotion = reducedMotion
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        ReadingClubPanel(
-                            stats = GameStats(
-                                lifetimeMinutes = rewardLevel.totalMinutes,
-                                dailySeconds = recentDailySeconds,
-                                totalBooks = books.size,
-                                finishedBooks = readingStatuses.values.count { it == ReadingStatus.FINISHED },
-                                notes = db.allReaderNotes().size,
-                                level = rewardLevel.level
-                            ),
-                            selectedPetLevel = selectedPetLevel,
-                            reducedMotion = reducedMotion
+                            sparks = sparksBalance,
+                            todayMinutes = minutes,
+                            goalMinutes = goal,
+                            bookCount = books.size,
+                            reducedMotion = reducedMotion,
+                            onOpenCompanion = onOpenCompanion
                         )
                         Spacer(Modifier.height(18.dp))
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Box(Modifier.weight(1f)) {
-                            LibraryStat("${books.size}", "Książki", Icons.Rounded.AutoStories)
-                        }
-                        Box(Modifier.weight(1f)) {
-                            LibraryStat("${minutes} min", "Dzisiaj", Icons.Rounded.Timer)
-                        }
-                        if (wide) Box(Modifier.weight(1f)) {
-                            LibraryStat("${(minutes * 100 / goal).coerceAtMost(100)}%", "Cel dzienny", Icons.Rounded.LocalFireDepartment)
-                        }
-                    }
-                    Spacer(Modifier.height(15.dp))
-                    ReadingRhythmPanel(insights, goal)
-                    Spacer(Modifier.height(23.dp))
-                    RecentBooksShelf(books, onOpen)
-                    Spacer(Modifier.height(25.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Twoje książki", fontFamily = FontFamily.Serif, fontSize = 26.sp,
                             color = MaterialTheme.colorScheme.onBackground)
@@ -784,7 +1034,10 @@ internal fun LibraryScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                        listOf("Wszystkie", "Czytam", "Do przeczytania", "Przeczytane", "Ulubione", "EPUB", "PDF").forEach { option ->
+                        listOf(
+                            "Wszystkie", "Czytam", "Do przeczytania", "Przeczytane", "Ulubione",
+                            "EPUB", "PDF", "FB2", "MOBI/AZW", "CBZ", "TXT/HTML"
+                        ).forEach { option ->
                             FilterChip(selected = category == option,
                                 onClick = { category = option }, label = { Text(option, fontSize = 11.sp) })
                         }
@@ -827,8 +1080,14 @@ internal fun LibraryScreen(
                                 OutlinedButton(
                                     enabled = selectedIds.isNotEmpty(),
                                     onClick = {
-                                        selectedIds.forEach { db.setReadingStatus(it, status) }
+                                        selectedIds.forEach { id ->
+                                            db.setReadingStatus(id, status)
+                                            if (status == ReadingStatus.FINISHED) {
+                                                ReadingGame.recordBookFinished(context, id)
+                                            }
+                                        }
                                         reloadOrganizer()
+                                        onMetadataUpdated()
                                         selectedIds = emptySet()
                                         multiSelect = false
                                     }
@@ -915,7 +1174,9 @@ internal fun LibraryScreen(
                             Text(if (books.isEmpty()) "Twoja półka czeka na pierwszą książkę" else "Nie znaleziono książek",
                                 fontFamily = FontFamily.Serif, fontSize = 20.sp, textAlign = TextAlign.Center)
                             Spacer(Modifier.height(10.dp))
-                            if (books.isEmpty()) Button(onClick = onImport) { Text("Importuj EPUB lub PDF") }
+                            if (books.isEmpty()) Button(onClick = onImport) {
+                                Text("Dodaj książkę (EPUB, PDF, FB2, MOBI, AZW3, CBZ, TXT)")
+                            }
                             else Text("Zmień filtr lub wpisaną frazę", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -1023,7 +1284,14 @@ internal fun LibraryScreen(
         notes = remember(chosen.id) { db.readerNotes(chosen.id) },
         tags = tagsByBook[chosen.id].orEmpty(),
         readingSeconds = remember(chosen.id) { db.bookReadingSeconds(chosen.id) },
-        onStatusChange = { db.setReadingStatus(chosen.id, it); reloadOrganizer() },
+        onStatusChange = {
+            db.setReadingStatus(chosen.id, it)
+            if (it == ReadingStatus.FINISHED) {
+                ReadingGame.recordBookFinished(context, chosen.id)
+            }
+            reloadOrganizer()
+            onMetadataUpdated()
+        },
         onMembership = { collectionId, include ->
             db.setBookInCollection(chosen.id, collectionId, include); reloadOrganizer()
         },
@@ -1060,7 +1328,7 @@ internal fun LibraryScreen(
                     Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Zmiany dotyczą tylko biblioteki Librarium. Oryginalny plik EPUB/PDF pozostaje bez zmian.",
+                    Text("Zmiany dotyczą tylko biblioteki Librarium. Oryginalny plik książki pozostaje bez zmian.",
                         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(
                         value = newTitle, onValueChange = { newTitle = it.take(240); saveError = false },
@@ -1228,18 +1496,45 @@ private fun BookCover(title: String, format: String, modifier: Modifier = Modifi
     }
 }
 
+private fun matchesDiscoverFormat(bookFormat: String, selectedFilter: String): Boolean {
+    val norm = bookFormat.trim().lowercase()
+    return when (selectedFilter) {
+        "Wszystkie formaty" -> true
+        "EPUB" -> norm == "epub"
+        "PDF" -> norm == "pdf"
+        "FB2" -> norm == "fb2" || norm == "fb2.zip"
+        "MOBI/AZW" -> norm in setOf("mobi", "azw", "azw3")
+        "CBZ/TXT" -> norm in setOf("cbz", "txt", "md", "html", "htm")
+        else -> norm == selectedFilter.lowercase()
+    }
+}
+
 @Composable
 private fun DiscoverScreen(
-    remote: RemoteCatalog, zDomain: String, opdsTemplate: String,
-    annaDomain: String, download: (CatalogBook) -> Unit,
-    authenticatedImport: suspend (CatalogBook) -> Unit
+    remote: RemoteCatalog,
+    credentialsStore: CatalogCredentialsStore,
+    zDomain: String,
+    onZDomainUpdated: (String) -> Unit,
+    opdsTemplate: String,
+    annaDomain: String,
+    onAnnaDomainUpdated: (String) -> Unit,
+    annaMemberKey: String,
+    onAnnaMemberKey: (String) -> Unit,
+    zSession: ZLibrarySession?,
+    onZSessionChanged: (ZLibrarySession?) -> Unit,
+    download: (CatalogBook) -> Unit,
+    authenticatedImport: suspend (CatalogBook, Map<String, String>) -> Unit,
+    onOpenBrowserSheet: (String, String, String) -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val opds = remember { OpdsCatalog() }
     val shadow = remember { ShadowCatalogClient() }
-    val sources = listOf("Wszystkie", "Gutenberg", "Wolne Lektury", "Open Library",
-        "OPDS", "Z-Library β", "Anna’s Archive")
-    fun openInBrowser(target: String) {
+    val annaClient = remember { AnnaArchiveClient() }
+    val sources = listOf(
+        "Wszystkie", "Gutenberg", "Wolne Lektury", "Open Library",
+        "OPDS", "Z-Library", "Anna’s Archive"
+    )
+    fun openExternalBrowser(target: String) {
         try {
             SafeSourceUrl.https(target)
             context.startActivity(Intent(Intent.ACTION_VIEW, target.toUri()))
@@ -1256,123 +1551,166 @@ private fun DiscoverScreen(
     var error by remember { mutableStateOf("") }
     var accountBusy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
-    var zSession by remember { mutableStateOf<ZLibrarySession?>(null) }
+    fun effectiveZHost(): String =
+        zDomain.ifBlank { CatalogCredentialsStore.KNOWN_ZLIBRARY_HOSTS.first() }
+    fun effectiveAnnaHost(): String =
+        annaDomain.ifBlank { CatalogCredentialsStore.DEFAULT_ANNA_MIRRORS.first() }
     fun search() {
         if (query.isBlank()) return
-        searching = true; error = ""; results = emptyList()
+        searching = true; error = ""; results = emptyList(); status = ""
         scope.launch {
             try {
+                val annaFmt = when (formatFilter) {
+                    "EPUB" -> "epub"
+                    "PDF" -> "pdf"
+                    "FB2" -> "fb2"
+                    "MOBI/AZW" -> "mobi"
+                    "CBZ/TXT" -> "cbz"
+                    else -> null
+                }
                 results = when (selected) {
-                    0 -> pl.librarium.network.UnifiedBookSearch.search(query, remote, opdsTemplate)
+                    0 -> pl.librarium.network.UnifiedBookSearch.search(
+                        query = query,
+                        remote = remote,
+                        opdsTemplate = opdsTemplate,
+                        annaDomain = annaDomain,
+                        zDomain = zDomain,
+                        zSession = zSession,
+                        annaClient = annaClient,
+                        shadowClient = shadow
+                    )
                     1 -> remote.searchGutenberg(query)
                     2 -> remote.searchWolneLektury(query)
                     3 -> remote.searchOpenLibrary(query)
                     4 -> opds.search(opdsTemplate, query, opdsUser, opdsPassword)
-                    5 -> shadow.search(zDomain, query, zSession)
+                    5 -> shadow.search(effectiveZHost(), query, zSession)
+                    6 -> annaClient.search(
+                        query = query,
+                        preferredDomain = effectiveAnnaHost(),
+                        formatFilter = annaFmt
+                    )
                     else -> emptyList()
                 }
-            } catch (e: Exception) { error = e.message ?: "Nie udało się pobrać wyników" }
-            finally { searching = false }
+            } catch (e: Exception) {
+                error = e.message ?: "Nie udało się pobrać wyników"
+            } finally {
+                searching = false
+            }
         }
     }
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 22.dp)) {
-            PageHeading("Indeks otwarty / 02", "Odkryj coś nowego.", "Tysiące historii. Jedno miejsce.")
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-                    .background(Brush.horizontalGradient(
-                        listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary)
-                    ))
-                    .padding(horizontal = 24.dp, vertical = 23.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("THE OPEN CATALOGUE  /  07 SOURCES",
-                        fontSize = 9.sp, letterSpacing = 1.5.sp,
-                        color = Color.White.copy(alpha = .77f), fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(8.dp))
-                    Text("Książki czekają.", fontFamily = FontFamily.Serif,
-                        fontSize = 28.sp, lineHeight = 31.sp, color = Color.White)
-                    Spacer(Modifier.height(4.dp))
-                    Text("Wybierz źródło i zacznij szukać.",
-                        fontSize = 12.sp, color = Color.White.copy(alpha = .85f))
-                }
-                Text("↗", fontFamily = FontFamily.Serif, fontSize = 66.sp,
-                    color = Color.White.copy(alpha = .82f))
-            }
-            Spacer(Modifier.height(10.dp))
+            PageHeading(
+                "Katalogi online",
+                "Odkryj coś nowego.",
+                "Wyszukuj w otwartych bibliotekach, OPDS, Z-Library i Anna’s Archive."
+            )
         }
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                .padding(horizontal = 22.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             sources.forEachIndexed { index, label ->
-                FilterChip(selected = selected == index, onClick = {
-                    selected = index; results = emptyList(); error = ""
-                }, label = { Text(label, fontSize = 11.sp) })
+                FilterChip(
+                    selected = selected == index,
+                    onClick = { selected = index; results = emptyList(); error = ""; status = "" },
+                    label = { Text(label, fontSize = 11.sp) }
+                )
             }
         }
         OutlinedTextField(
             value = query, onValueChange = { query = it },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp),
-            placeholder = { Text("Tytuł lub autor...") },
+            placeholder = { Text("Tytuł, autor lub ISBN...") },
             singleLine = true, shape = RoundedCornerShape(16.dp),
             leadingIcon = { Icon(Icons.Rounded.Search, null) },
-            trailingIcon = { IconButton(onClick = { search() }) { Icon(Icons.AutoMirrored.Rounded.ArrowForward, "Szukaj") } },
+            trailingIcon = {
+                IconButton(onClick = { search() }) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowForward, "Szukaj")
+                }
+            },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { search() })
         )
         if (selected == 4 && opdsTemplate.isBlank()) {
-            Text("Podaj szablon wyszukiwania OPDS w Ustawieniach z parametrem {searchTerms}.",
-                color = Brass, modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp), fontSize = 12.sp)
+            Text(
+                "Podaj szablon wyszukiwania OPDS w Ustawieniach z parametrem {searchTerms}.",
+                color = Brass, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp), fontSize = 12.sp
+            )
         }
         if (selected == 4 && opdsTemplate.isNotBlank()) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 4.dp)) {
-                Text("Calibre-Web / prywatny katalog OPDS — opcjonalne logowanie HTTP Basic przez HTTPS.",
-                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedTextField(value = opdsUser, onValueChange = { opdsUser = it.take(200) },
+                Text(
+                    "Calibre-Web / prywatny katalog OPDS — opcjonalne logowanie HTTP Basic przez HTTPS.",
+                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = opdsUser, onValueChange = { opdsUser = it.take(200) },
                     label = { Text("Login OPDS (opcjonalny)") },
-                    modifier = Modifier.fillMaxWidth(), singleLine = true)
-                OutlinedTextField(value = opdsPassword, onValueChange = { opdsPassword = it },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true
+                )
+                OutlinedTextField(
+                    value = opdsPassword, onValueChange = { opdsPassword = it },
                     label = { Text("Hasło OPDS") },
                     visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    modifier = Modifier.fillMaxWidth(), singleLine = true
+                )
             }
         }
-        if (selected == 5 && zDomain.isBlank()) {
-            Text("Podaj zaufaną domenę Z-Library w Ustawieniach. Nieoficjalne API może wymagać sesji.",
-                color = Brass, modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp), fontSize = 12.sp)
-        }
-        if (selected == 6) {
-            Text("Anna’s Archive nie udostępnia stabilnego API wyszukiwania. " +
-                "Otwórz zweryfikowaną domenę w przeglądarce i zaimportuj legalnie uzyskany plik.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp), fontSize = 12.sp)
-            OutlinedButton(onClick = {
-                runCatching {
-                    val domain = SafeSourceUrl.configuredDomain(annaDomain)
-                    openInBrowser("https://" + domain + "/search?q=" +
-                        java.net.URLEncoder.encode(query.trim(), "UTF-8"))
-                }.onFailure { error = "Skonfiguruj domenę Anna’s Archive w Ustawieniach." }
-            }, modifier = Modifier.padding(horizontal = 22.dp)) {
-                Icon(Icons.Rounded.OpenInBrowser, null, Modifier.size(16.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Szukaj w przeglądarce")
-            }
-        }
-        if (selected == 5 && zDomain.isNotBlank()) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp)) {
-                Text("Logujesz się do domeny: https://" + zDomain +
-                    ". Upewnij się, że jest autentyczna, zanim podasz hasło lub tokeny.",
-                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(8.dp))
+        if (selected == 5) {
+            val zHost = effectiveZHost()
+            Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 6.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CatalogCredentialsStore.KNOWN_ZLIBRARY_HOSTS.forEach { host ->
+                        FilterChip(
+                            selected = zHost.equals(host, ignoreCase = true),
+                            onClick = { onZDomainUpdated(host); status = "Wybrano lustro: $host" },
+                            label = { Text(host, fontSize = 11.sp) }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(onClick = {
+                        onOpenBrowserSheet("https://$zHost", "Z-Library", query.ifBlank { "Z-Library" })
+                    }) {
+                        Icon(Icons.Rounded.OpenInBrowser, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Loguj w przeglądarce", fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        enabled = !accountBusy,
+                        onClick = {
+                            scope.launch {
+                                accountBusy = true; error = ""; status = "Szukam działającego lustra Z-Library…"
+                                try {
+                                    val found = credentialsStore.findWorkingZLibraryHost(zHost, shadow)
+                                    if (found != null) {
+                                        onZDomainUpdated(found)
+                                        status = "Połączono z działającym lustrem: $found"
+                                    } else {
+                                        error = "Żadne znane lustro Z-Library nie odpowiedziało."
+                                    }
+                                } catch (e: Exception) {
+                                    error = e.message ?: "Błąd sprawdzania luster"
+                                } finally { accountBusy = false }
+                            }
+                        }
+                    ) { Text("Znajdź lustro", fontSize = 12.sp) }
+                }
+                Spacer(Modifier.height(6.dp))
                 ZLibraryAccountPanel(
-                    connected = zSession?.host == runCatching {
-                        SafeSourceUrl.configuredDomain(zDomain)
-                    }.getOrNull(),
+                    connected = zSession != null,
                     busy = accountBusy,
                     onDiagnostics = {
                         scope.launch {
                             accountBusy = true; status = ""; error = ""
-                            try { status = shadow.diagnostics(zDomain) }
+                            try { status = shadow.diagnostics(zHost) }
                             catch (e: Exception) { error = e.message ?: "Test EAPI nie powiódł się" }
                             finally { accountBusy = false }
                         }
@@ -1381,13 +1719,13 @@ private fun DiscoverScreen(
                         scope.launch {
                             accountBusy = true; error = ""; status = ""
                             try {
-                                val candidate = shadow.login(zDomain, email, password)
-                                shadow.verifySession(zDomain, candidate)
-                                zSession = candidate
-                                status = "Sesja zweryfikowana przez profil konta."
+                                val candidate = shadow.login(zHost, email, password)
+                                shadow.verifySession(zHost, candidate)
+                                onZSessionChanged(candidate)
+                                status = "Sesja Z-Library zapisana i zweryfikowana."
                             } catch (e: Exception) {
                                 error = "Logowanie EAPI: " + (e.message ?: "brak dostępu") +
-                                    ". Jeżeli API odrzuca poprawne hasło, użyj własnych tokenów."
+                                    ". Możesz użyć przycisku \"Loguj w przeglądarce\" powyżej."
                             } finally { accountBusy = false }
                         }
                     },
@@ -1395,127 +1733,236 @@ private fun DiscoverScreen(
                         scope.launch {
                             accountBusy = true; error = ""; status = ""
                             try {
-                                val candidate = shadow.session(zDomain, id, key)
-                                shadow.verifySession(zDomain, candidate)
-                                zSession = candidate
-                                status = "Sesja tokenowa zweryfikowana przez EAPI."
+                                val candidate = shadow.session(zHost, id, key)
+                                shadow.verifySession(zHost, candidate)
+                                onZSessionChanged(candidate)
+                                status = "Sesja tokenowa zapisana i zweryfikowana."
                             } catch (e: Exception) {
-                                zSession = null
+                                onZSessionChanged(null)
                                 error = e.message ?: "Sesja została odrzucona"
                             } finally { accountBusy = false }
                         }
                     },
                     onDisconnect = {
-                        zSession = null
-                        status = "Sesja zamknięta."
+                        onZSessionChanged(null)
+                        status = "Sesja Z-Library zamknięta."
                     }
                 )
             }
         }
-        if (selected == 6 && annaDomain.isNotBlank()) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 7.dp)) {
-                Text("Klucz członkowski zostanie wysłany do: https://" + annaDomain +
-                    ". Zweryfikuj domenę przed kontynuowaniem.",
-                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                AnnaMemberPanel(accountBusy) { md5, key, extension ->
-                    scope.launch {
-                        accountBusy = true; error = ""; status = "Sprawdzam link członkowski…"
-                        try {
-                            val direct = shadow.resolveAnnaFastDownload(annaDomain, md5, key)
-                            status = "Pobieram plik z uprawnionego adresu…"
-                            authenticatedImport(CatalogBook(
-                                md5, "Anna’s Archive " + md5.take(10), "Nieznany autor",
-                                extension, "?", null, direct, "Anna’s Archive"
-                            ))
-                            status = "Zaimportowano plik do biblioteki."
-                        } catch (e: Exception) { error = e.message ?: "Pobieranie nie powiodło się" }
-                        finally { accountBusy = false }
+        if (selected == 6) {
+            val aHost = effectiveAnnaHost()
+            Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 6.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CatalogCredentialsStore.DEFAULT_ANNA_MIRRORS.forEach { host ->
+                        FilterChip(
+                            selected = aHost.equals(host, ignoreCase = true),
+                            onClick = { onAnnaDomainUpdated(host); status = "Wybrano lustro: $host" },
+                            label = { Text(host, fontSize = 11.sp) }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = annaMemberKey,
+                        onValueChange = { onAnnaMemberKey(it) },
+                        label = { Text("Klucz członkowski Anna’s Archive (opcjonalny)") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilledTonalButton(onClick = {
+                        val searchUrl = if (query.isBlank()) "https://$aHost"
+                        else "https://$aHost/search?q=" + java.net.URLEncoder.encode(query.trim(), "UTF-8")
+                        onOpenBrowserSheet(searchUrl, "Anna’s Archive", query.ifBlank { "Anna’s Archive" })
+                    }) {
+                        Icon(Icons.Rounded.OpenInBrowser, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Przeglądarka", fontSize = 12.sp)
                     }
                 }
             }
         }
-        if (status.isNotBlank()) Text(status, color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp), fontSize = 12.sp)
-        if (accountBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (searching) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.padding(22.dp))
-        if (!searching && results.isEmpty() && error.isEmpty()) {
-            Column(Modifier.fillMaxWidth().padding(top = 55.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Rounded.TravelExplore, null, Modifier.size(66.dp), tint = Brass)
-                Spacer(Modifier.height(15.dp))
-                Text("Twoja następna książka czeka.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
-            }
-        }
-        Row(Modifier.padding(horizontal = 22.dp),
-            horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            listOf("Wszystkie formaty", "EPUB", "PDF").forEach { choice ->
-                FilterChip(selected = formatFilter == choice,
+        if (status.isNotBlank()) Text(
+            status, color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp), fontSize = 12.sp
+        )
+        if (accountBusy || searching) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (error.isNotBlank()) Text(
+            error, color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp), fontSize = 12.sp
+        )
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                .padding(horizontal = 22.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            listOf("Wszystkie formaty", "EPUB", "PDF", "FB2", "MOBI/AZW", "CBZ/TXT").forEach { choice ->
+                FilterChip(
+                    selected = formatFilter == choice,
                     onClick = { formatFilter = choice },
-                    label = { Text(choice, fontSize = 11.sp) })
+                    label = { Text(choice, fontSize = 11.sp) }
+                )
             }
         }
-        val visibleResults = results.filter {
-            formatFilter == "Wszystkie formaty" ||
-                it.format.equals(formatFilter, ignoreCase = true)
+        if (!searching && results.isEmpty() && error.isEmpty()) {
+            Column(
+                Modifier.fillMaxWidth().padding(top = 42.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Icon(Icons.Rounded.TravelExplore, null, Modifier.size(58.dp), tint = Brass)
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Wpisz tytuł lub autora i wybierz źródło wyszukiwania.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp
+                )
+            }
         }
+        val visibleResults = results.filter { matchesDiscoverFormat(it.format, formatFilter) }
         if (results.isNotEmpty()) Text(
-            "Znaleziono " + visibleResults.size + " wydań · wyniki z dostępnych źródeł",
+            "Znaleziono " + visibleResults.size + " wydań",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 11.sp, modifier = Modifier.padding(horizontal = 22.dp, vertical = 5.dp))
+            fontSize = 11.sp, modifier = Modifier.padding(horizontal = 22.dp, vertical = 5.dp)
+        )
         LazyColumn(contentPadding = PaddingValues(start = 22.dp, end = 22.dp, bottom = 28.dp)) {
-            items(visibleResults, key = { "${it.provider}-${it.id}" }) { b ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+            items(visibleResults, key = { "${it.provider}-${it.id}-${it.format}" }) { b ->
+                val canDownload = b.format.lowercase() in MultiFormatConverter.ALL_IMPORT_FORMATS &&
+                    (b.downloadUrl != null || b.provider == "Z-Library" || b.provider == "Anna’s Archive")
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     BookCover(b.title, b.format, Modifier.width(72.dp).height(100.dp))
                     Spacer(Modifier.width(15.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(b.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                        Text(b.author, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
-                        Spacer(Modifier.height(8.dp))
-                        Text("${b.provider} · ${b.format.uppercase()} · ${b.language}", color = Brass, fontSize = 10.sp)
+                        Text(
+                            b.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
+                            maxLines = 3, overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            b.author, fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "${b.provider} · ${b.format.uppercase()} · ${b.language}",
+                            color = Brass, fontSize = 10.sp
+                        )
                         Spacer(Modifier.height(7.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                             Button(
                                 onClick = {
-                                    if (b.provider == "Z-Library") {
-                                        scope.launch {
+                                    when (b.provider) {
+                                        "Anna’s Archive" -> scope.launch {
                                             accountBusy = true; error = ""
-                                            status = "Pobieram autoryzowany link Z-Library…"
+                                            status = "Szukam bezpośredniego linku w Anna’s Archive…"
                                             try {
-                                                val active = zSession ?: throw java.io.IOException(
-                                                    "Najpierw połącz konto Z-Library")
-                                                val link = shadow.resolveZLibraryFile(zDomain, b.id, active)
-                                                status = "Pobieram książkę…"
-                                                authenticatedImport(b.copy(downloadUrl = link))
-                                                status = "Zaimportowano książkę do biblioteki."
+                                                when (val res = annaClient.resolveDownload(
+                                                    domain = effectiveAnnaHost(),
+                                                    md5 = b.id,
+                                                    memberKey = annaMemberKey
+                                                )) {
+                                                    is AnnaDownloadResolution.DirectUrl -> {
+                                                        if (res.resolvedDomain.isNotBlank()) {
+                                                            onAnnaDomainUpdated(res.resolvedDomain)
+                                                        }
+                                                        status = "Pobieram z: ${res.sourceLabel}…"
+                                                        authenticatedImport(
+                                                            b.copy(downloadUrl = res.url),
+                                                            emptyMap()
+                                                        )
+                                                        status = "Zaimportowano do biblioteki."
+                                                    }
+                                                    is AnnaDownloadResolution.RequiresBrowser -> {
+                                                        status = res.reason
+                                                        onOpenBrowserSheet(res.detailsUrl, "Anna’s Archive", b.title)
+                                                    }
+                                                }
                                             } catch (e: Exception) {
-                                                error = e.message ?: "Pobieranie nie powiodło się"
+                                                val fallbackUrl = b.detailsUrl
+                                                    ?: "https://${effectiveAnnaHost()}/md5/${b.id}"
+                                                status = e.message ?: "Otwieram stronę pobierania w aplikacji…"
+                                                onOpenBrowserSheet(fallbackUrl, "Anna’s Archive", b.title)
                                             } finally { accountBusy = false }
                                         }
-                                    } else download(b)
+                                        "Z-Library" -> {
+                                            val active = zSession
+                                            if (active == null) {
+                                                val target = b.detailsUrl ?: "https://${effectiveZHost()}"
+                                                onOpenBrowserSheet(target, "Z-Library", b.title)
+                                            } else {
+                                                scope.launch {
+                                                    accountBusy = true; error = ""
+                                                    status = "Pobieram plik Z-Library…"
+                                                    try {
+                                                        val link = shadow.resolveZLibraryFile(
+                                                            active.host.ifBlank { effectiveZHost() },
+                                                            b.id,
+                                                            active
+                                                        )
+                                                        authenticatedImport(
+                                                            b.copy(downloadUrl = link),
+                                                            shadow.sessionHeaders(active)
+                                                        )
+                                                        status = "Zaimportowano książkę do biblioteki."
+                                                    } catch (e: Exception) {
+                                                        val target = b.detailsUrl ?: "https://${effectiveZHost()}"
+                                                        status = e.message ?: "Otwieram Z-Library w aplikacji…"
+                                                        onOpenBrowserSheet(target, "Z-Library", b.title)
+                                                    } finally { accountBusy = false }
+                                                }
+                                            }
+                                        }
+                                        else -> download(b)
+                                    }
                                 },
-                                enabled = !accountBusy && b.format in listOf("epub", "pdf") &&
-                                    (b.downloadUrl != null ||
-                                     (b.provider == "Z-Library" && zSession != null)),
+                                enabled = !accountBusy && canDownload,
                                 contentPadding = PaddingValues(horizontal = 13.dp, vertical = 0.dp),
                                 modifier = Modifier.height(34.dp)
                             ) {
                                 Icon(Icons.Rounded.Download, null, Modifier.size(15.dp))
                                 Spacer(Modifier.width(5.dp))
-                                Text(if (b.provider == "Z-Library") "Pobierz z sesją"
-                                    else if (b.downloadUrl == null) "Brak pliku" else "Pobierz",
-                                    fontSize = 12.sp)
+                                Text(
+                                    when {
+                                        !canDownload -> "Niedostępne"
+                                        b.provider == "Z-Library" && zSession != null -> "Pobierz"
+                                        b.provider == "Z-Library" -> "Pobierz / Zaloguj"
+                                        b.provider == "Anna’s Archive" -> "Pobierz"
+                                        else -> "Pobierz"
+                                    },
+                                    fontSize = 12.sp
+                                )
                             }
                             if (b.detailsUrl != null) OutlinedButton(
-                                onClick = { openInBrowser(b.detailsUrl) },
+                                onClick = {
+                                    if (b.provider == "Z-Library" || b.provider == "Anna’s Archive") {
+                                        onOpenBrowserSheet(b.detailsUrl, b.provider, b.title)
+                                    } else {
+                                        openExternalBrowser(b.detailsUrl)
+                                    }
+                                },
                                 modifier = Modifier.height(34.dp),
                                 contentPadding = PaddingValues(horizontal = 10.dp)
                             ) {
                                 Text("Szczegóły", fontSize = 11.sp)
                             }
                         }
-                        if (b.description.isNotEmpty()) Text(b.description,
-                            fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                        if (b.description.isNotEmpty()) Text(
+                            b.description,
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2
+                        )
                     }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f))
@@ -1530,7 +1977,7 @@ private fun DownloadsScreen(downloads: List<WorkInfo>, onLibrary: () -> Unit,
     val ordered = remember(downloads) { downloads.reversed() }
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.padding(horizontal = 22.dp)) {
-            PageHeading("Transfery", "Pobieranie", "Twoja lista transferów, zawsze pod kontrolą.")
+            PageHeading("Transfery", "Pobrania", "Kolejka pobierania i automatycznego importu do biblioteki.")
         }
         if (ordered.isEmpty()) {
             Column(Modifier.fillMaxWidth().padding(45.dp), horizontalAlignment = Alignment.CenterHorizontally) {

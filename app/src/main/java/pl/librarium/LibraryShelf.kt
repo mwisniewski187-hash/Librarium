@@ -14,6 +14,10 @@ object LibraryShelf {
             when (category) {
                 "EPUB" -> format(item).equals("epub", ignoreCase = true)
                 "PDF" -> format(item).equals("pdf", ignoreCase = true)
+                "CBZ" -> format(item).equals("cbz", ignoreCase = true)
+                "FB2" -> format(item).lowercase().startsWith("fb2")
+                "MOBI/AZW" -> format(item).lowercase() in setOf("mobi", "azw", "azw3")
+                "TXT/HTML" -> format(item).lowercase() in setOf("txt", "md", "html", "htm")
                 "Czytane" -> lastReadAt(item) > 0L
                 else -> true
             }

@@ -2,6 +2,7 @@ package pl.librarium
 
 import android.content.Context
 import androidx.core.content.edit
+import org.json.JSONObject
 
 /** Persistent, device-local reading rewards independent of library deletion/backup restore. */
 internal data class ReaderLevel(
@@ -28,7 +29,10 @@ internal object ReadingRewards {
     private const val PREFS = "reading_rewards"
     private const val INITIALIZED = "imported_v1"
     private const val TOTAL_SECONDS = "lifetime_credited_seconds"
+    private const val BONUS_XP_SECONDS = "bonus_xp_seconds"
     private const val SELECTED_PET = "selected_pet_level"
+    private const val UNLOCKED_THEMES_SPARKS = "unlocked_themes_sparks"
+    private const val UNLOCKED_PETS_SPARKS = "unlocked_pets_sparks"
 
     /** The first three themes remain free for users upgrading from earlier releases. */
     val themes = listOf(
@@ -86,6 +90,71 @@ internal object ReadingRewards {
     fun isThemeUnlocked(themeId: Int, level: Int): Boolean =
         themes.firstOrNull { it.id == themeId }?.requiredLevel?.let { level >= it } ?: false
 
+    fun themeSparkCost(themeId: Int): Int = when (themeId) {
+        0, 1, 2 -> 0
+        3 -> 15
+        4 -> 25
+        5 -> 40
+        6 -> 55
+        7 -> 70
+        8 -> 90
+        9 -> 120
+        10 -> 150
+        11 -> 200
+        else -> 0
+    }
+
+    fun petSparkCost(unlockLevel: Int): Int =
+        if (unlockLevel <= 1) 0 else (unlockLevel * 6).coerceIn(10, 250)
+
+    fun unlockedThemesWithSparks(context: Context): Set<Int> {
+        val valid = themes.map { it.id }.toSet()
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getStringSet(UNLOCKED_THEMES_SPARKS, emptySet())
+            .orEmpty()
+            .mapNotNull { it.toIntOrNull() }
+            .filterTo(mutableSetOf()) { it in valid }
+    }
+
+    fun unlockedPetsWithSparks(context: Context): Set<Int> =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getStringSet(UNLOCKED_PETS_SPARKS, emptySet())
+            .orEmpty()
+            .mapNotNull { it.toIntOrNull() }
+            .filterTo(mutableSetOf()) { it >= 1 }
+
+    fun isThemeUnlocked(context: Context, themeId: Int, level: Int): Boolean =
+        isThemeUnlocked(themeId, level) || themeId in unlockedThemesWithSparks(context)
+
+    @Synchronized
+    fun unlockThemeWithSparks(context: Context, themeId: Int, currentLevel: Int): Boolean {
+        if (themes.none { it.id == themeId }) return false
+        if (isThemeUnlocked(context, themeId, currentLevel)) return false
+        val cost = themeSparkCost(themeId)
+        if (cost <= 0 || !ReadingGame.spendSparks(context, cost)) return false
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val next = (prefs.getStringSet(UNLOCKED_THEMES_SPARKS, emptySet()).orEmpty() +
+            themeId.toString()).toSet()
+        prefs.edit(commit = true) { putStringSet(UNLOCKED_THEMES_SPARKS, next) }
+        return true
+    }
+
+    fun isPetUnlocked(context: Context, petLevel: Int, readerLevel: Int): Boolean =
+        petLevel in 1..readerLevel.coerceAtLeast(1) || petLevel in unlockedPetsWithSparks(context)
+
+    @Synchronized
+    fun unlockPetWithSparks(context: Context, petLevel: Int, readerLevel: Int): Boolean {
+        if (petLevel < 1) return false
+        if (isPetUnlocked(context, petLevel, readerLevel)) return false
+        val cost = petSparkCost(petLevel)
+        if (cost <= 0 || !ReadingGame.spendSparks(context, cost)) return false
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val next = (prefs.getStringSet(UNLOCKED_PETS_SPARKS, emptySet()).orEmpty() +
+            petLevel.toString()).toSet()
+        prefs.edit(commit = true) { putStringSet(UNLOCKED_PETS_SPARKS, next) }
+        return true
+    }
+
     /** Every level awards one distinct collectible pet, including new evolutions after level 8. */
     fun petForLevel(level: Int): ReaderPet {
         val safe = level.coerceAtLeast(1)
@@ -96,6 +165,35 @@ internal object ReadingRewards {
         val variant = if (evolution > evolutionNames.size) " " + (evolution + 1) else ""
         return ReaderPet(safe, prefix + petNames[species] + variant, species, evolution)
     }
+
+    fun bonusXpSeconds(context: Context): Long =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getLong(BONUS_XP_SECONDS, 0L)
+            .coerceAtLeast(0L)
+
+    @Synchronized
+    fun addBonusXpSeconds(context: Context, seconds: Long): Long {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val current = prefs.getLong(BONUS_XP_SECONDS, 0L).coerceAtLeast(0L)
+        val addition = seconds.coerceAtLeast(0L)
+        if (addition == 0L) return current
+        val next = if (Long.MAX_VALUE - current < addition) Long.MAX_VALUE else current + addition
+        prefs.edit(commit = true) { putLong(BONUS_XP_SECONDS, next) }
+        return next
+    }
+
+    @Synchronized
+    fun addBonusXpMinutes(context: Context, minutes: Int): Long =
+        addBonusXpSeconds(context, minutes.coerceAtLeast(0).toLong() * 60L)
+
+    fun totalEffectiveSeconds(context: Context, readingSeconds: Long): Long {
+        val base = readingSeconds.coerceAtLeast(0L)
+        val bonus = bonusXpSeconds(context)
+        return if (Long.MAX_VALUE - base < bonus) Long.MAX_VALUE else base + bonus
+    }
+
+    fun totalEffectiveSeconds(context: Context, existingReadingSeconds: () -> Long): Long =
+        totalEffectiveSeconds(context, totalSeconds(context, existingReadingSeconds))
 
     /**
      * One-time migration from existing SQLite reading sessions. Later rewards have their own
@@ -130,16 +228,72 @@ internal object ReadingRewards {
             (restoredSeconds ?: 0L).coerceAtLeast(0L),
             maxExistingReadingSeconds().coerceAtLeast(0L)
         )
-        val level = progress(mergedSeconds).level.coerceAtLeast(1)
+        val level = progress(totalEffectiveSeconds(context, mergedSeconds)).level.coerceAtLeast(1)
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val existingPet = if (prefs.contains(SELECTED_PET)) prefs.getInt(SELECTED_PET, 1) else null
-        val mergedPet = (existingPet ?: restoredSelectedPet ?: 1).coerceIn(1, level)
+        val candidatePet = existingPet ?: restoredSelectedPet ?: 1
+        val mergedPet = if (isPetUnlocked(context, candidatePet, level)) candidatePet
+            else candidatePet.coerceIn(1, level)
         prefs.edit(commit = true) {
             putLong(TOTAL_SECONDS, mergedSeconds)
             putBoolean(INITIALIZED, true)
             putInt(SELECTED_PET, mergedPet)
         }
         return mergedSeconds
+    }
+
+    @Synchronized
+    fun mergeExtraBackupRewards(context: Context, source: JSONObject, restoredSelectedPet: Int?) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val localBonus = bonusXpSeconds(context)
+        val backupBonus = source.optJSONObject(BONUS_XP_SECONDS)
+            ?.takeIf { it.optString("kind") == "long" || it.optString("kind") == "int" }
+            ?.optLong("value", 0L)
+            ?.coerceAtLeast(0L) ?: 0L
+        val mergedBonus = maxOf(localBonus, backupBonus)
+
+        val validThemes = themes.map { it.id }.toSet()
+        val localThemes = unlockedThemesWithSparks(context)
+        val backupThemes = mutableSetOf<Int>()
+        source.optJSONObject(UNLOCKED_THEMES_SPARKS)
+            ?.takeIf { it.optString("kind") == "set" }
+            ?.optJSONArray("value")
+            ?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    arr.optString(i).toIntOrNull()?.takeIf { it in validThemes }?.let { backupThemes += it }
+                }
+            }
+        val mergedThemes = (localThemes + backupThemes).map { it.toString() }.toSet()
+
+        val localPets = unlockedPetsWithSparks(context)
+        val backupPets = mutableSetOf<Int>()
+        source.optJSONObject(UNLOCKED_PETS_SPARKS)
+            ?.takeIf { it.optString("kind") == "set" }
+            ?.optJSONArray("value")
+            ?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    arr.optString(i).toIntOrNull()?.takeIf { it >= 1 }?.let { backupPets += it }
+                }
+            }
+        val mergedPets = (localPets + backupPets).map { it.toString() }.toSet()
+
+        val reading = prefs.getLong(TOTAL_SECONDS, 0L).coerceAtLeast(0L)
+        val effective = if (Long.MAX_VALUE - reading < mergedBonus) Long.MAX_VALUE else reading + mergedBonus
+        val level = progress(effective).level.coerceAtLeast(1)
+        val candidatePet = if (prefs.contains(SELECTED_PET)) prefs.getInt(SELECTED_PET, 1)
+            else (restoredSelectedPet ?: 1)
+        val mergedPet = if (candidatePet in 1..level || candidatePet in (localPets + backupPets)) {
+            candidatePet
+        } else {
+            candidatePet.coerceIn(1, level)
+        }
+
+        prefs.edit(commit = true) {
+            putLong(BONUS_XP_SECONDS, mergedBonus)
+            putStringSet(UNLOCKED_THEMES_SPARKS, mergedThemes)
+            putStringSet(UNLOCKED_PETS_SPARKS, mergedPets)
+            putInt(SELECTED_PET, mergedPet)
+        }
     }
 
     /**
@@ -161,13 +315,14 @@ internal object ReadingRewards {
     fun selectedPet(context: Context, level: Int): Int {
         val requested = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getInt(SELECTED_PET, 1)
-        return requested.coerceIn(1, level.coerceAtLeast(1))
+        return if (isPetUnlocked(context, requested, level)) requested
+        else requested.coerceIn(1, level.coerceAtLeast(1))
     }
 
     fun choosePet(context: Context, unlockLevel: Int, currentLevel: Int): Boolean {
-        if (unlockLevel !in 1..currentLevel) return false
+        if (!isPetUnlocked(context, unlockLevel, currentLevel)) return false
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit { putInt(SELECTED_PET, unlockLevel) }
+            .edit(commit = true) { putInt(SELECTED_PET, unlockLevel) }
         return true
     }
 }

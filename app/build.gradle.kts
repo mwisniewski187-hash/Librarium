@@ -12,8 +12,8 @@ android {
         applicationId = "pl.librarium.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 42
-        versionName = "0.42.0-companion-motion"
+        versionCode = 43
+        versionName = "0.43.0-pixel-rpg"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {

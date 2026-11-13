@@ -11,7 +11,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import com.caverock.androidsvg.SVG
 
-/** Original mascot SVGs must parse and render offline on Android 35. */
+/** Original 32x32 pixel-art mascot SVGs must parse and render offline on Android 35. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35])
@@ -21,6 +21,8 @@ class PremiumMascotArtTest {
         assertEquals(8, PremiumMascotArt.speciesSvg.distinct().size)
         PremiumMascotArt.speciesSvg.forEachIndexed { index, xml ->
             assertTrue("Mascot $index must remain a local SVG", xml.startsWith("<svg"))
+            assertTrue("Mascot $index must use 32x32 pixel grid", xml.contains("""viewBox="0 0 32 32""""))
+            assertTrue("Mascot $index must use crispEdges", xml.contains("""shape-rendering="crispEdges""""))
             assertFalse(xml.contains("http://www.w3.org", ignoreCase = false) &&
                 xml.contains("<script", ignoreCase = true))
             val svg = SVG.getFromString(xml)
@@ -29,7 +31,28 @@ class PremiumMascotArtTest {
             val colored = (40 until 246 step 16).sumOf { y ->
                 (40 until 246 step 16).count { x -> bitmap.getPixel(x, y) ushr 24 > 0 }
             }
-            assertTrue("Mascot $index must render visible details", colored > 20)
+            assertTrue("Mascot $index must render visible details (got $colored)", colored > 20)
+        }
+    }
+
+    @Test fun pixelGridsAreExact32By32() {
+        assertEquals(8, PremiumMascotArt.speciesSprites.size)
+        PremiumMascotArt.speciesSprites.forEach { sprite ->
+            sprite.layers.forEach { layer ->
+                assertEquals("Species ${sprite.id} layer ${layer.cssClass} must have 32 rows", 32, layer.rows.size)
+                layer.rows.forEachIndexed { rowIndex, row ->
+                    assertEquals(
+                        "Species ${sprite.id} layer ${layer.cssClass} row $rowIndex must be 32 chars",
+                        32,
+                        row.length
+                    )
+                }
+            }
+        }
+        for (evo in 1..7) {
+            val layer = PremiumMascotArt.ornamentLayer(evo)!!
+            assertEquals(32, layer.rows.size)
+            layer.rows.forEach { assertEquals(32, it.length) }
         }
     }
 
@@ -41,9 +64,13 @@ class PremiumMascotArtTest {
         assertTrue(html.contains("mascotWing"))
         assertTrue(html.contains("mascotTail"))
         assertTrue(html.contains("mascotBlink"))
+        assertTrue(html.contains("mascotZzz"))
         assertTrue(html.contains("reactPet"))
         assertTrue(html.contains("setPose"))
         assertTrue(html.contains("reduce-motion"))
+        assertTrue(html.contains("""viewBox="0 0 32 32""""))
+        assertTrue(html.contains("crispEdges"))
+        assertTrue(html.contains("pixelated"))
         assertFalse(html.contains("<iframe", ignoreCase = true))
         assertFalse(html.contains("<script src=", ignoreCase = true))
     }
@@ -51,6 +78,11 @@ class PremiumMascotArtTest {
     @Test fun evolvedPetsPreserveBaseAndRenderOrnamentsOffline() {
         val basePet = ReaderPet(1, "Kot Koko", species = 0, evolution = 0)
         assertEquals(PremiumMascotArt.speciesSvg[0], PremiumMascotArt.svgForPet(basePet))
+
+        val sameSpeciesEvolutions = (1..7).map { evo ->
+            PremiumMascotArt.svgForPet(ReaderPet(1 + evo * 8, "Koko $evo", species = 0, evolution = evo))
+        }
+        assertEquals(7, sameSpeciesEvolutions.distinct().size)
 
         for (evolution in 1..7) {
             val evolvedPet = ReaderPet(1 + evolution * 8, "Evolved $evolution", species = evolution % 8, evolution = evolution)

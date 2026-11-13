@@ -1,9 +1,25 @@
 package pl.librarium
 
+import android.content.Context
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class ReadingRewardsTest {
+    private lateinit var context: Context
+
+    @Before fun reset() {
+        context = RuntimeEnvironment.getApplication()
+        context.getSharedPreferences("reading_rewards", Context.MODE_PRIVATE)
+            .edit().clear().commit()
+    }
+
     @Test fun levelThresholdsAdvanceWithoutCountingBookOpens() {
         val first = ReadingRewards.progress(0L)
         assertEquals(1, first.level)
@@ -68,5 +84,38 @@ class ReadingRewardsTest {
         assertTrue(result.remainingMinutes >= 0L)
         assertEquals(result.minutesToNextLevel,
             result.currentMinutes + result.remainingMinutes)
+    }
+
+    @Test fun bonusXpSecondsCombineWithReadingSecondsToAdvanceLevel() {
+        assertEquals(0L, ReadingRewards.bonusXpSeconds(context))
+        ReadingRewards.addBonusXpMinutes(context, 15)
+        assertEquals(900L, ReadingRewards.bonusXpSeconds(context))
+        val effective = ReadingRewards.totalEffectiveSeconds(context, 0L)
+        assertEquals(900L, effective)
+        assertEquals(2, ReadingRewards.progress(effective).level)
+    }
+
+    @Test fun themesAndPetsCanBeUnlockedEarlyWithSparks() {
+        assertFalse(ReadingRewards.isThemeUnlocked(context, 3, level = 1))
+        assertFalse(ReadingRewards.unlockThemeWithSparks(context, 3, currentLevel = 1))
+
+        // Earn 30 sparks (150 minutes of reading)
+        ReadingGame.earnForReading(context, 0L, 150L * 60L)
+        assertEquals(30, ReadingGame.sparks(context))
+
+        // Unlock theme 3 (cost 15)
+        assertTrue(ReadingRewards.unlockThemeWithSparks(context, 3, currentLevel = 1))
+        assertTrue(ReadingRewards.isThemeUnlocked(context, 3, level = 1))
+        assertEquals(15, ReadingGame.sparks(context))
+        // Cannot unlock same theme twice
+        assertFalse(ReadingRewards.unlockThemeWithSparks(context, 3, currentLevel = 1))
+
+        // Unlock pet level 2 (cost 12)
+        assertFalse(ReadingRewards.isPetUnlocked(context, 2, readerLevel = 1))
+        assertTrue(ReadingRewards.unlockPetWithSparks(context, 2, readerLevel = 1))
+        assertTrue(ReadingRewards.isPetUnlocked(context, 2, readerLevel = 1))
+        assertEquals(3, ReadingGame.sparks(context))
+        assertTrue(ReadingRewards.choosePet(context, 2, currentLevel = 1))
+        assertEquals(2, ReadingRewards.selectedPet(context, level = 1))
     }
 }

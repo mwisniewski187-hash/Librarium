@@ -4,7 +4,9 @@ import android.content.Context
 import androidx.work.*
 import pl.librarium.data.BookImporter
 import pl.librarium.data.LibraryDb
+import pl.librarium.reader.MultiFormatConverter
 import java.io.IOException
+import java.util.Locale
 
 /** Persistent, network-constrained downloads, surviving Activity destruction and rotation. */
 class BookDownloadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
@@ -20,11 +22,14 @@ class BookDownloadWorker(context: Context, params: WorkerParameters) : Coroutine
 
         fun enqueue(context: Context, book: CatalogBook) {
             val url = book.downloadUrl ?: throw IOException("Brak adresu pobierania")
-            if (book.format !in listOf("epub", "pdf")) throw IOException("Nieobsługiwany format")
+            val format = book.format.trim().lowercase(Locale.ROOT)
+            if (format !in MultiFormatConverter.ALL_IMPORT_FORMATS) {
+                throw IOException("Nieobsługiwany format: ${book.format}")
+            }
             val request = OneTimeWorkRequestBuilder<BookDownloadWorker>()
                 .setInputData(workDataOf(
                     KEY_URL to url, KEY_TITLE to book.title.take(200),
-                    KEY_AUTHOR to book.author.take(200), KEY_FORMAT to book.format
+                    KEY_AUTHOR to book.author.take(200), KEY_FORMAT to format
                 ))
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .addTag(TAG)
@@ -38,7 +43,11 @@ class BookDownloadWorker(context: Context, params: WorkerParameters) : Coroutine
         val url = inputData.getString(KEY_URL) ?: return Result.failure()
         val title = inputData.getString(KEY_TITLE) ?: "Ebook"
         val author = inputData.getString(KEY_AUTHOR) ?: "Nieznany autor"
-        val format = inputData.getString(KEY_FORMAT) ?: return Result.failure()
+        val format = inputData.getString(KEY_FORMAT)?.trim()?.lowercase(Locale.ROOT)
+            ?: return Result.failure()
+        if (format !in MultiFormatConverter.ALL_IMPORT_FORMATS) {
+            return Result.failure(workDataOf(KEY_ERROR to "Nieobsługiwany format: $format"))
+        }
         val catalogBook = CatalogBook("", title, author, format, "", null, url, "")
         return try {
             var lastPercent = -1

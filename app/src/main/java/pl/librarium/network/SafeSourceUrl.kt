@@ -22,6 +22,17 @@ object SafeSourceUrl {
         return hostname
     }
 
+    fun isSafeHttps(url: String): Boolean = runCatching { https(url) }.isSuccess
+
+    fun normalizeDomainOrNull(value: String): String? = runCatching { configuredDomain(value) }.getOrNull()
+
+    fun isSameOrSubdomain(url: String, domain: String): Boolean {
+        val parsed = runCatching { https(url) }.getOrNull() ?: return false
+        val normalizedDomain = normalizeDomainOrNull(domain) ?: return false
+        val host = parsed.host.lowercase(java.util.Locale.ROOT)
+        return host == normalizedDomain || host.endsWith(".$normalizedDomain")
+    }
+
     private fun validHost(value: String): Boolean {
         if (value.length > 253 || !domain.matches(value)) return false
         if (value.endsWith(".local") || value.endsWith(".internal") ||

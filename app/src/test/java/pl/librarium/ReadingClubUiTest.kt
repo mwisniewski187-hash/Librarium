@@ -90,4 +90,32 @@ class ReadingClubPhoneUiTest {
         assertEquals(11, observedPalette)
         rule.onNodeWithText("Lalka").assertExists()
     }
+
+    @Test fun fiveTabNavigationFrameAndReadingClubScreenRenderCleanly() {
+        rule.setContent {
+            LibrariumTheme(dark = false, palette = 0) {
+                EditorialNavigationFrame(selected = 1, onSelect = {}) {
+                    ReadingClubScreen(
+                        stats = GameStats(185L, listOf(0L, 1200L, 1800L), 4, 2, 3, 5, LocalDate.of(2026, 11, 15)),
+                        rewardLevel = ReadingRewards.progress(9000L),
+                        selectedPetLevel = 1,
+                        onChoosePet = {},
+                        reducedMotion = true
+                    )
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("Biblioteka").assertExists()
+        rule.onNodeWithText("Klub RPG").assertExists()
+        rule.onNodeWithText("Katalogi").assertExists()
+        rule.onNodeWithText("Pobrania").assertExists()
+        rule.onNodeWithText("Ustawienia").assertExists()
+        rule.onNodeWithText("KLUB RPG · BIBLIOTEKA TOWARZYSZA").assertExists()
+        rule.onNodeWithText("Zadania").performClick()
+        rule.onNodeWithText("Rozgrzewka").assertExists()
+        rule.onNodeWithText("Sklep i pupile").performClick()
+        rule.onNodeWithText("Osiągnięcia").performClick()
+        rule.onNodeWithText("Pierwsza iskra").assertExists()
+    }
 }

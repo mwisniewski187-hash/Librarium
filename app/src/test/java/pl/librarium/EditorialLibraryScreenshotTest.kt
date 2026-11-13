@@ -45,14 +45,18 @@ class EditorialLibraryScreenshotTest {
                         LibraryScreen(
                             books = books, db = db, todaySeconds = 1480,
                             recentDailySeconds = listOf(0L, 1200L, 1800L, 2400L, 0L, 1900L, 700L),
-                            dailyGoalMinutes = 30, onOpen = {}, onImport = {},
+                            dailyGoalMinutes = 30,
+                            rewardLevel = ReadingRewards.progress(5400L),
+                            showCompanion = true,
+                            reducedMotion = true,
+                            onOpen = {}, onImport = {},
                             remove = {}, onMetadataUpdated = {}
                         )
                     }
                 }
             }
             rule.onNodeWithText("Moja biblioteka.").assertExists()
-            rule.onNodeWithText("TERAZ CZYTASZ / 001").assertExists()
+            rule.onNodeWithText("TERAZ CZYTASZ").assertExists()
             rule.waitForIdle()
             rule.onRoot().captureRoboImage(
                 "build/outputs/roborazzi/editorial_library_tablet.png",

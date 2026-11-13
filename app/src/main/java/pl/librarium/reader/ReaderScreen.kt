@@ -87,7 +87,9 @@ private val Gold = Color(0xFFC4A46D)
 @Composable
 fun ReaderScreen(
     book: LocalBook, db: LibraryDb, onClose: () -> Unit,
-    onReadingLogged: (Int) -> Unit = {}
+    onReadingLogged: (Int) -> Unit = {},
+    onChapterCompleted: () -> Unit = {},
+    liveRpgBanner: String = ""
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -168,8 +170,20 @@ fun ReaderScreen(
     var pendingReadingJump by remember(book.id) { mutableStateOf<ReaderJump?>(null) }
     val archive = remember(book.id) { if (book.format == "epub") runCatching { EpubArchive(File(book.filePath)) }.getOrNull() else null }
     DisposableEffect(archive) { onDispose { archive?.close() } }
+    val cbzArchive = remember(book.id) { if (book.format == "cbz") runCatching { CbzArchive(File(book.filePath)) }.getOrNull() else null }
+    DisposableEffect(cbzArchive) { onDispose { cbzArchive?.close() } }
     val pdfCount = remember(book.id) { if (book.format == "pdf") pdfPages(File(book.filePath)) else 0 }
     val displayedPdfPage = PdfSpread.start(pdfPage, pdfCount, pdfColumns == 2)
+    val cbzCount = cbzArchive?.pageCount ?: 0
+    var cbzPage by remember(book.id) { mutableIntStateOf(book.pdfPage.coerceIn(0, (cbzCount - 1).coerceAtLeast(0))) }
+    var showCbzJump by remember(book.id) { mutableStateOf(false) }
+    var cbzSpread by remember(book.id) { mutableStateOf(prefs.getBoolean("cbzSpread", true)) }
+    val cbzColumns = PageLayout.spreadColumns(availableWidthDp, cbzSpread)
+    val displayedCbzPage = PdfSpread.start(cbzPage, cbzCount, cbzColumns == 2)
+    val completedChapters = remember(book.id) { mutableSetOf<Int>() }
+    fun markChapterCompleted(doneChapter: Int) {
+        if (completedChapters.add(doneChapter)) onChapterCompleted()
+    }
     val chapterWords = remember(archive) { archive?.chapterWordCounts.orEmpty() }
     LaunchedEffect(archive, chapter) {
         val source = archive ?: return@LaunchedEffect
@@ -180,13 +194,17 @@ fun ReaderScreen(
     BackHandler {
         if (focusMode) focusMode = false
         else {
-            if (book.format == "epub") {
-                prefs.edit {
-                    putFloat("fraction_${book.id}", chapterFraction)
-                    putInt("fraction_chapter_${book.id}", chapter)
+            when (book.format) {
+                "epub" -> {
+                    prefs.edit {
+                        putFloat("fraction_${book.id}", chapterFraction)
+                        putInt("fraction_chapter_${book.id}", chapter)
+                    }
+                    db.updateEpubPosition(book.id, chapter, webView?.scrollY ?: scroll)
                 }
-                db.updateEpubPosition(book.id, chapter, webView?.scrollY ?: scroll)
-            } else db.updatePdfPage(book.id, pdfPage)
+                "cbz" -> db.updatePdfPage(book.id, cbzPage)
+                else -> db.updatePdfPage(book.id, pdfPage)
+            }
             onClose()
         }
     }
@@ -310,13 +328,16 @@ fun ReaderScreen(
         }
     }
     fun save() {
-        if (book.format == "epub") {
-            captureAnchor()
-            if (pageMode) prefs.edit { putInt("page_${book.id}", pageIndex) }
-            persistFraction()
-            db.updateEpubPosition(book.id, chapter, if (pageMode) scroll else webView?.scrollY ?: scroll)
+        when (book.format) {
+            "epub" -> {
+                captureAnchor()
+                if (pageMode) prefs.edit { putInt("page_${book.id}", pageIndex) }
+                persistFraction()
+                db.updateEpubPosition(book.id, chapter, if (pageMode) scroll else webView?.scrollY ?: scroll)
+            }
+            "cbz" -> db.updatePdfPage(book.id, cbzPage)
+            else -> db.updatePdfPage(book.id, pdfPage)
         }
-        else db.updatePdfPage(book.id, pdfPage)
     }
     fun changeChapter(newChapter: Int, position: Int = 0, lastPage: Boolean = false) {
         if (chapter == newChapter) return
@@ -385,12 +406,17 @@ fun ReaderScreen(
                     if (animatedTarget == target) animatedTarget = -1
                     if (pageIndex == target) captureAnchor()
                 }, if (effectiveAnimation == 0) 110L else turnDuration.toLong() + 120L)
+                if (direction > 0 && chapter == epub.chapters.lastIndex && target == pageCount - 1) {
+                    markChapterCompleted(chapter)
+                }
             } else if (direction > 0 && chapter < epub.chapters.lastIndex) {
+                markChapterCompleted(chapter)
                 changeChapter(chapter + 1)
             } else if (direction < 0 && chapter > 0) {
                 changeChapter(chapter - 1, lastPage = true)
             }
         } else if (direction > 0 && chapter < epub.chapters.lastIndex) {
+            markChapterCompleted(chapter)
             changeChapter(chapter + 1)
         } else if (direction < 0 && chapter > 0) {
             changeChapter(chapter - 1)
@@ -403,6 +429,14 @@ fun ReaderScreen(
             val next = (fraction * (pdfCount - 1).coerceAtLeast(0)).roundToInt()
             pdfPage = PdfSpread.start(next, pdfCount, pdfColumns == 2)
             db.updatePdfPage(book.id, pdfPage)
+            return
+        }
+        if (book.format == "cbz") {
+            if (cbzCount <= 0) return
+            val fraction = destination.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+            val next = (fraction * (cbzCount - 1).coerceAtLeast(0)).roundToInt()
+            cbzPage = PdfSpread.start(next, cbzCount, cbzColumns == 2)
+            db.updatePdfPage(book.id, cbzPage)
             return
         }
         val epub = archive ?: return
@@ -497,7 +531,43 @@ fun ReaderScreen(
         }
     }
 
+    fun toggleCbzSpread() {
+        cbzSpread = !cbzSpread
+        if (cbzSpread) cbzPage = PdfSpread.start(cbzPage, cbzCount, true)
+        prefs.edit { putBoolean("cbzSpread", cbzSpread) }
+    }
+
+    fun turnCbz(direction: Int) {
+        if (cbzCount <= 0) return
+        val twoUp = cbzColumns == 2
+        val target = if (direction > 0) {
+            PdfSpread.next(cbzPage, cbzCount, twoUp)
+        } else {
+            PdfSpread.previous(cbzPage, cbzCount, twoUp)
+        }
+        if (target != cbzPage) {
+            cbzPage = target
+            db.updatePdfPage(book.id, target)
+        }
+    }
+
     Column(Modifier.fillMaxSize().background(background)) {
+        if (liveRpgBanner.isNotBlank()) {
+            Surface(
+                color = readerAccent.copy(alpha = 0.12f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = liveRpgBanner,
+                    color = readerAccent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+            }
+        }
         if (!focusMode) Row(
             Modifier.fillMaxWidth().height(64.dp)
                 .padding(horizontal = if (availableWidthDp >= 980) 12.dp else 3.dp),
@@ -559,6 +629,15 @@ fun ReaderScreen(
                         Icon(Icons.Rounded.AutoStories, "Rozkładówka PDF", tint = foreground)
                     }
                 }
+            } else if (book.format == "cbz") {
+                if (availableWidthDp >= 980) {
+                    IconButton(onClick = { showCbzJump = true }) {
+                        Icon(Icons.Rounded.FindInPage, "Przejdź do strony", tint = foreground)
+                    }
+                    IconButton(onClick = { toggleCbzSpread() }) {
+                        Icon(Icons.Rounded.AutoStories, "Rozkładówka CBZ", tint = foreground)
+                    }
+                }
             }
             if (availableWidthDp < 980) {
                 Box {
@@ -582,6 +661,11 @@ fun ReaderScreen(
                                 onClick = { showReaderMenu = false; showBookmarks = true })
                             DropdownMenuItem(text = { Text("Notatki i zaznaczenia") },
                                 onClick = { showReaderMenu = false; showNotes = true })
+                        } else if (book.format == "cbz") {
+                            DropdownMenuItem(text = { Text("Przejdź do strony") },
+                                onClick = { showReaderMenu = false; showCbzJump = true })
+                            DropdownMenuItem(text = { Text("Jedna / dwie strony") },
+                                onClick = { showReaderMenu = false; toggleCbzSpread() })
                         } else {
                             DropdownMenuItem(text = { Text("Przytnij marginesy") },
                                 onClick = { showReaderMenu = false; showPdfCrop = true })
@@ -938,6 +1022,40 @@ fun ReaderScreen(
                         } else PdfCanvas(book, pdfPage, background, 2000, pdfCrop, tapZonePercent, ::turnPdf)
                     }
                 } else Text("PDF jest uszkodzony lub zabezpieczony.", modifier = Modifier.padding(24.dp), color = foreground)
+                "cbz" -> if (cbzArchive != null && cbzCount > 0) {
+                    val cbzFocusRequester = remember { FocusRequester() }
+                    LaunchedEffect(book.id, cbzCount) {
+                        runCatching { cbzFocusRequester.requestFocus() }
+                    }
+                    Box(
+                        Modifier.fillMaxSize()
+                            .focusRequester(cbzFocusRequester)
+                            .focusable()
+                            .onPreviewKeyEvent { keyEvent ->
+                                if (keyEvent.type == KeyEventType.KeyDown) {
+                                    when (keyEvent.key) {
+                                        Key.DirectionRight, Key.PageDown -> { turnCbz(1); true }
+                                        Key.DirectionLeft, Key.PageUp -> { turnCbz(-1); true }
+                                        else -> false
+                                    }
+                                } else false
+                            }
+                    ) {
+                        if (cbzColumns == 2) {
+                            val (left, right) = PdfSpread.pages(cbzPage, cbzCount, true)
+                            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                                    if (left != null) CbzCanvas(cbzArchive, book.id, left, background, 1350, 2200, tapZonePercent, ::turnCbz)
+                                }
+                                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                                    if (right != null) CbzCanvas(cbzArchive, book.id, right, background, 1350, 2200, tapZonePercent, ::turnCbz)
+                                }
+                            }
+                        } else {
+                            CbzCanvas(cbzArchive, book.id, cbzPage, background, 2000, 2600, tapZonePercent, ::turnCbz)
+                        }
+                    }
+                } else Text("Nie udało się otworzyć archiwum CBZ.", modifier = Modifier.padding(24.dp), color = foreground)
             }
         }
         HorizontalDivider(color = foreground.copy(alpha = .09f))
@@ -955,6 +1073,15 @@ fun ReaderScreen(
             ReadingTimeline(
                 progress = if (pdfCount <= 1) 0f else displayedPdfPage.toFloat() / (pdfCount - 1),
                 subtitle = "PDF  ·  Strona " + (displayedPdfPage + 1) + " z " + pdfCount,
+                foreground = foreground, accent = readerAccent,
+                onSeek = { seekWholeBook(it) }
+            )
+            HorizontalDivider(color = foreground.copy(alpha = .08f))
+        }
+        if (!focusMode && showTimeline && book.format == "cbz" && cbzCount > 0) {
+            ReadingTimeline(
+                progress = if (cbzCount <= 1) 0f else displayedCbzPage.toFloat() / (cbzCount - 1),
+                subtitle = "CBZ  ·  Strona " + (displayedCbzPage + 1) + " z " + cbzCount,
                 foreground = foreground, accent = readerAccent,
                 onSeek = { seekWholeBook(it) }
             )
@@ -984,25 +1111,26 @@ fun ReaderScreen(
             }
         }
         if (!focusMode && book.format == "pdf") {
-            val count = pdfCount
-            Row(
-                Modifier.fillMaxWidth().height(61.dp).padding(horizontal = 15.dp),
-                horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
-            ) {
-                TextButton(onClick = { pdfPage = PdfSpread.previous(pdfPage, pdfCount, pdfColumns == 2); db.updatePdfPage(book.id, pdfPage) }, enabled = displayedPdfPage > 0) {
-                    Icon(Icons.Rounded.ChevronLeft, null); Text("Poprzednia")
-                }
-                TextButton(onClick = { showPdfJump = true }) {
-                    Text(if (pdfColumns == 2 && displayedPdfPage == 0) "Okładka · 1 / $count"
-                        else if (pdfColumns == 2 && displayedPdfPage + 1 < count)
-                        "${displayedPdfPage + 1}–${displayedPdfPage + 2} / $count"
-                        else "${displayedPdfPage + 1} / $count",
-                        color = foreground, fontSize = 12.sp)
-                }
-                TextButton(onClick = { pdfPage = PdfSpread.next(pdfPage, pdfCount, pdfColumns == 2); db.updatePdfPage(book.id, pdfPage) }, enabled = PdfSpread.next(pdfPage, count, pdfColumns == 2) > displayedPdfPage) {
-                    Text("Następna"); Icon(Icons.Rounded.ChevronRight, null)
-                }
-            }
+            SpreadPageFooter(
+                displayedPage = displayedPdfPage,
+                totalCount = pdfCount,
+                twoUp = pdfColumns == 2,
+                foreground = foreground,
+                onPrevious = { turnPdf(-1) },
+                onNext = { turnPdf(1) },
+                onOpenJump = { showPdfJump = true }
+            )
+        }
+        if (!focusMode && book.format == "cbz" && cbzCount > 0) {
+            SpreadPageFooter(
+                displayedPage = displayedCbzPage,
+                totalCount = cbzCount,
+                twoUp = cbzColumns == 2,
+                foreground = foreground,
+                onPrevious = { turnCbz(-1) },
+                onNext = { turnCbz(1) },
+                onOpenJump = { showCbzJump = true }
+            )
         }
     }
 
@@ -1221,53 +1349,29 @@ fun ReaderScreen(
     )
 
     if (showPdfJump && pdfCount > 0) {
-        var pageInput by remember(showPdfJump) {
-            mutableStateOf((displayedPdfPage + 1).toString())
-        }
-        val validPage = PdfPageJump.pageIndex(pageInput, pdfCount)
-        AlertDialog(
-            onDismissRequest = { showPdfJump = false },
-            title = { Text("Przejdź do strony PDF") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Dokument ma " + pdfCount + " stron. Możesz wpisać dokładny numer.",
-                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedTextField(
-                        value = pageInput,
-                        onValueChange = { raw ->
-                            if (raw.length <= 9) pageInput = raw.filter { it in '0'..'9' }
-                        },
-                        label = { Text("Numer strony (1–" + pdfCount + ")") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        isError = validPage == null,
-                        supportingText = {
-                            if (validPage == null) Text("Wpisz numer od 1 do " + pdfCount)
-                            else Text("Przejdziesz na stronę " + (validPage + 1))
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (pdfCount > 1) {
-                        Slider(
-                            value = (validPage?.plus(1) ?: (displayedPdfPage + 1)).toFloat()
-                                .coerceIn(1f, pdfCount.toFloat()),
-                            onValueChange = { pageInput = it.roundToInt().toString() },
-                            valueRange = 1f..pdfCount.toFloat()
-                        )
-                    }
-                }
+        PageJumpDialog(
+            title = "Przejdź do strony PDF",
+            count = pdfCount,
+            currentPage = displayedPdfPage,
+            onSelect = { destination ->
+                pdfPage = PdfSpread.start(destination, pdfCount, pdfColumns == 2)
+                db.updatePdfPage(book.id, pdfPage)
+                showPdfJump = false
             },
-            confirmButton = {
-                TextButton(enabled = validPage != null, onClick = {
-                    val destination = validPage ?: return@TextButton
-                    pdfPage = PdfSpread.start(destination, pdfCount, pdfColumns == 2)
-                    db.updatePdfPage(book.id, pdfPage)
-                    showPdfJump = false
-                }) { Text("Przejdź") }
+            onDismiss = { showPdfJump = false }
+        )
+    }
+    if (showCbzJump && cbzCount > 0) {
+        PageJumpDialog(
+            title = "Przejdź do strony CBZ",
+            count = cbzCount,
+            currentPage = displayedCbzPage,
+            onSelect = { destination ->
+                cbzPage = PdfSpread.start(destination, cbzCount, cbzColumns == 2)
+                db.updatePdfPage(book.id, cbzPage)
+                showCbzJump = false
             },
-            dismissButton = {
-                TextButton(onClick = { showPdfJump = false }) { Text("Anuluj") }
-            }
+            onDismiss = { showCbzJump = false }
         )
     }
     if (showAppearance) AlertDialog(
@@ -1678,6 +1782,93 @@ private fun pdfPages(file: File): Int = runCatching {
 }.getOrDefault(0)
 
 @Composable
+private fun SpreadPageFooter(
+    displayedPage: Int,
+    totalCount: Int,
+    twoUp: Boolean,
+    foreground: Color,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onOpenJump: () -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().height(61.dp).padding(horizontal = 15.dp),
+        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
+    ) {
+        TextButton(onClick = onPrevious, enabled = displayedPage > 0) {
+            Icon(Icons.Rounded.ChevronLeft, null); Text("Poprzednia")
+        }
+        TextButton(onClick = onOpenJump) {
+            Text(
+                if (twoUp && displayedPage == 0) "Okładka · 1 / $totalCount"
+                else if (twoUp && displayedPage + 1 < totalCount)
+                    "${displayedPage + 1}–${displayedPage + 2} / $totalCount"
+                else "${displayedPage + 1} / $totalCount",
+                color = foreground, fontSize = 12.sp
+            )
+        }
+        TextButton(onClick = onNext, enabled = PdfSpread.next(displayedPage, totalCount, twoUp) > displayedPage) {
+            Text("Następna"); Icon(Icons.Rounded.ChevronRight, null)
+        }
+    }
+}
+
+@Composable
+private fun PageJumpDialog(
+    title: String,
+    count: Int,
+    currentPage: Int,
+    onSelect: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var pageInput by remember(title, currentPage) {
+        mutableStateOf((currentPage + 1).toString())
+    }
+    val validPage = PdfPageJump.pageIndex(pageInput, count)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Dokument ma $count stron. Możesz wpisać dokładny numer.",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(
+                    value = pageInput,
+                    onValueChange = { raw ->
+                        if (raw.length <= 9) pageInput = raw.filter { it in '0'..'9' }
+                    },
+                    label = { Text("Numer strony (1–$count)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    isError = validPage == null,
+                    supportingText = {
+                        if (validPage == null) Text("Wpisz numer od 1 do $count")
+                        else Text("Przejdziesz na stronę ${validPage + 1}")
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (count > 1) {
+                    Slider(
+                        value = (validPage?.plus(1) ?: (currentPage + 1)).toFloat()
+                            .coerceIn(1f, count.toFloat()),
+                        onValueChange = { pageInput = it.roundToInt().toString() },
+                        valueRange = 1f..count.toFloat()
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = validPage != null, onClick = {
+                validPage?.let(onSelect)
+            }) { Text("Przejdź") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Anuluj") }
+        }
+    )
+}
+
+@Composable
 private fun PdfCanvas(
     book: LocalBook,
     page: Int,
@@ -1712,19 +1903,48 @@ private fun PdfCanvas(
             }.getOrNull()
         }
     }
+    ZoomablePageCanvas(bitmap, page, background, tapZonePercent, onTurnPage)
+}
+
+@Composable
+private fun CbzCanvas(
+    archive: CbzArchive,
+    bookId: String,
+    page: Int,
+    background: Color,
+    maxWidth: Int,
+    maxHeight: Int,
+    tapZonePercent: Int = 13,
+    onTurnPage: (Int) -> Unit = {}
+) {
+    val bitmap by produceState<Bitmap?>(initialValue = null, bookId, page, maxWidth, maxHeight) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { archive.renderPage(page, maxWidth, maxHeight) }.getOrNull()
+        }
+    }
+    ZoomablePageCanvas(bitmap, page, background, tapZonePercent, onTurnPage)
+}
+
+@Composable
+private fun ZoomablePageCanvas(
+    bitmap: Bitmap?,
+    page: Int,
+    background: Color,
+    tapZonePercent: Int,
+    onTurnPage: (Int) -> Unit
+) {
     var scale by remember(page) { mutableFloatStateOf(1f) }
     var offset by remember(page) { mutableStateOf(Offset.Zero) }
     Box(Modifier.fillMaxSize().background(background), contentAlignment = Alignment.Center) {
-        val rendered = bitmap
-        if (rendered == null) CircularProgressIndicator()
+        if (bitmap == null) CircularProgressIndicator()
         else {
-            DisposableEffect(rendered) {
+            DisposableEffect(bitmap) {
                 onDispose {
-                    if (!rendered.isRecycled) rendered.recycle()
+                    if (!bitmap.isRecycled) bitmap.recycle()
                 }
             }
             Image(
-                bitmap = rendered.asImageBitmap(), contentDescription = "Strona ${page + 1}",
+                bitmap = bitmap.asImageBitmap(), contentDescription = "Strona ${page + 1}",
                 modifier = Modifier.fillMaxSize()
                     .pointerInput(page, tapZonePercent, onTurnPage) {
                         detectTapGestures(

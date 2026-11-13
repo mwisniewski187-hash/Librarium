@@ -1,5 +1,33 @@
 # Historia zmian Librarium
 
+## 0.43.0-pixel-rpg — Pixel-Art RPG, czytnik wieloformatowy i wyszukiwarka katalogów (13.11.2026)
+
+### Najważniejsze funkcje i ulepszenia
+- **Czytnik wieloformatowy (`MultiFormatConverter`, `CbzArchive`, `BookImporter`, `ReaderScreen`, `BookDownloadWorker`):**
+  - Natywny import i otwieranie formatów **EPUB, PDF, FB2, FB2.ZIP, MOBI, AZW, AZW3, TXT, MD, HTML/HTM oraz CBZ** (komiksy/archiwa obrazkowe w `CbzArchive` z obsługą stron jak w czytniku graficznym).
+  - Filtry biblioteki (`LibraryShelf`, `LibraryScreen`) rozszerzone o `CBZ`, `FB2`, `MOBI/AZW` i `TXT/HTML`; selektor plików (`IMPORT_MIME_TYPES`) akceptujący wszystkie obsługiwane typy MIME.
+- **Wyszukiwarka Anna’s Archive & Z-Library w aplikacji (`AnnaArchiveClient`, `CatalogCredentialsStore`, `InAppCatalogSheet`, `UnifiedBookSearch`, `ShadowCatalogClient`):**
+  - Bezpośrednie wyszukiwanie w **Anna’s Archive** zarówno w zakładce dedykowanej, jak i w zbiorczym `UnifiedBookSearch` (`Wszystkie`), z wyborem luster (`CatalogCredentialsStore.DEFAULT_ANNA_MIRRORS`), trwałym kluczem członkowskim oraz automatycznym rozwiązywaniem pobrań (`DirectUrl` lub płynne otwarcie `InAppCatalogSheet` przy weryfikacji/liczniku w przeglądarce).
+  - Trwałe przechowywanie domeny i sesji **Z-Library** (`remix_userid` / `remix_userkey` / `cookieHeader`) w `CatalogCredentialsStore`, szybkie wykrywanie działającego lustra (`findWorkingZLibraryHost`) oraz wbudowana przeglądarka `InAppCatalogSheet` z automatycznym przechwytywaniem ciasteczek sesji i auto-importem pobranych plików do `LibraryDb`.
+- **Retro-RPG, pikselowi towarzysze 32×32 i 5-zakładkowa nawigacja (`PremiumMascotArt`, `ReadingClubPanel`, `ReadingRewards`, `ReadingGame`, `EditorialChrome`, `MainActivity`, `SettingsStudio`):**
+  - 8 unikalnych, przytulnych pikselowych towarzyszy w siatce 32×32 (`PremiumMascotArt`) oraz wielowarstwowy pikselowy pokoik-biblioteczka z dekoracjami, karmieniem, głaskaniem, zadaniami i osiągnięciami w dedykowanej zakładce **Klub RPG** (`Tab.COMPANION` -> `ReadingClubScreen`).
+  - Pełne naliczanie XP i Iskier (`Sparks`): sesje czytania (`ReadingRewards.totalEffectiveSeconds`), ukończenie rozdziału (`onChapterCompleted` -> `ReadingGame.recordChapterCompleted`), ukończenie książki, bonus serii dni (`claimStreakXp`), baner postępu na żywo w czytniku (`liveRpgBanner`) oraz celebracja awansu (`ReadingLevelCelebration`).
+  - Odblokowywanie motywów UI `0..11` oraz towarzyszy również za **Iskry (Sparks)** w `Klub RPG` i `Ustawienia -> Wygląd` (`ReadingRewards.isThemeUnlocked(context, id, level)`).
+  - Czysta, spójna polska nawigacja 5-zakładkowa (`Biblioteka`, `Klub RPG`, `Katalogi`, `Pobrania`, `Ustawienia`) z kompaktowym paskiem `CompanionMiniBar` w bibliotece zamiast zdublowanych kart.
+
+### Zweryfikowano automatycznie (build lokalny Windows: JDK 17, Gradle 8.11.1, Android SDK 35)
+- `gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:recordRoborazziDebug`: `BUILD SUCCESSFUL`.
+- Testy jednostkowe JVM/Robolectric: **45 zestawów XML, 138 testów — 138 PASS, 0 błędów, 0 niepowodzeń, 0 pominiętych**.
+- Android Lint: `No issues found.` (**0 błędów, 0 ostrzeżeń**) oraz **0 ostrzeżeń kompilatora Kotlin**.
+- Roborazzi (`scripts/verify_visual.py` + `edition43.sha256`): **15/15 PASS** (20 wygenerowanych plików PNG, w tym przegląd wzrokowy zrzutów tablet/telefon; tolerancja delta ≤ 10/255 przeciwko `snapshots/edition43/` na wypadek drobnych różnic rasteryzacji FreeType na CI).
+- APK (`app-debug.apk`): **64 478 149 B**, SHA-256 `4de0b3833486b59dcb6f08aaca0a40e05282a7bceb8fbdd50259f8113b302d03`, podpis `Android Debug` APK Signature Scheme v2 (`Verifies`, cert SHA-256 `891b599e78b4bb53ef0bdada4d459432081021f237d7064d69510faab463b170`).
+- Parser katalogów i formatów w testach offline (`AnnaArchiveClientTest`, `ShadowCatalogClientTest`, `MultiFormatConverterTest`, `LibraryBackupTest`): `PASS`.
+
+### Nadal nieprzetestowane (`NOT TESTED`)
+- Fizyczny tablet ~13″ i telefon (długie sesje czytania wszystkich formatów, płynność pikselowych animacji na sprzęcie, gesty na ekranie dotykowym).
+- Rzeczywiste logowanie do konta Z-Library, pobieranie z kluczem członkowskim Anna’s Archive oraz omijanie wyzwań anty-botowych w sieci na żywo.
+- Rzeczywista synchronizacja WebDAV z serwerem oraz aktualizacja istniejącej instalacji produkcyjnej/CI przy użyciu produkcyjnego keystore.
+
 ## 0.42.0-companion-motion — stabilizacja, backup nagród, motywy 8–11 i czytnik (13.11.2026)
 
 ### Najważniejsze poprawki i funkcje

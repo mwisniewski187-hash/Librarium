@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import pl.librarium.data.ReadingInsights
+import pl.librarium.network.CatalogCredentialsStore
 import pl.librarium.reader.ReadingPalettes
 import kotlin.math.roundToInt
 
@@ -126,7 +127,13 @@ internal fun SettingsStudio(
     onWebDavRestore: (String, String, String, String) -> Unit = { _, _, _, _ -> },
     autoSyncEnabled: Boolean = false,
     onAutoSyncEnable: (String, String, String, String) -> Unit = { _, _, _, _ -> },
-    onAutoSyncDisable: () -> Unit = {}
+    onAutoSyncDisable: () -> Unit = {},
+    annaMemberKey: String = "",
+    onAnnaMemberKey: (String) -> Unit = {},
+    zConnected: Boolean = false,
+    onOpenZLibraryBrowser: () -> Unit = {},
+    onDisconnectZLibrary: () -> Unit = {},
+    onThemeUnlocked: () -> Unit = {}
 ) {
     val ctx = LocalContext.current
     val prefs = remember(ctx) { ctx.getSharedPreferences("reader_settings", Context.MODE_PRIVATE) }
@@ -162,13 +169,15 @@ internal fun SettingsStudio(
     var davUser by remember { mutableStateOf("") }
     var davPassword by remember { mutableStateOf("") }
     var davArchivePassword by remember { mutableStateOf("") }
+    var unlockedRevision by remember { mutableIntStateOf(0) }
+    val sparks = remember(unlockedRevision, uiPalette, rewardLevel.level) { ReadingGame.sparks(ctx) }
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier.fillMaxSize().widthIn(max = 1310.dp).verticalScroll(rememberScrollState())
                 .padding(horizontal = if (wide) 35.dp else 18.dp, vertical = 22.dp)
         ) {
-            Text("TWOJE USTAWIENIA", fontSize = 10.sp, letterSpacing = 1.sp,
+            Text("KONFIGURACJA", fontSize = 10.sp, letterSpacing = 1.sp,
                 fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
             Spacer(Modifier.height(6.dp))
             Text("Dopasuj Librarium", style = MaterialTheme.typography.headlineLarge,
@@ -244,19 +253,47 @@ internal fun SettingsStudio(
                                     Switch(checked = darkMode, onCheckedChange = onDarkMode)
                                 }
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                 Text("Palety kolekcjonerskie", fontSize = 13.sp,
-                                     fontWeight = FontWeight.SemiBold)
-                                 Text("Poziom " + rewardLevel.level + " · czytaj, aby odblokować nowe kolory.",
-                                     fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                 Row(verticalAlignment = Alignment.CenterVertically) {
+                                     Column(Modifier.weight(1f)) {
+                                         Text("Palety kolekcjonerskie", fontSize = 13.sp,
+                                             fontWeight = FontWeight.SemiBold)
+                                         Text("Poziom ${rewardLevel.level} · odblokuj poziomem lub Iskrami w Klubie RPG.",
+                                             fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                     }
+                                     Surface(
+                                         color = MaterialTheme.colorScheme.primaryContainer,
+                                         shape = RoundedCornerShape(10.dp)
+                                     ) {
+                                         Text(
+                                             "✦ $sparks",
+                                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                             fontSize = 11.sp,
+                                             fontWeight = FontWeight.Bold,
+                                             color = MaterialTheme.colorScheme.onPrimaryContainer
+                                         )
+                                     }
+                                 }
                                  val paletteColumns = if (wide) 4 else 2
                                  ReadingRewards.themes.chunked(paletteColumns).forEach { rowThemes ->
                                      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                          rowThemes.forEach { option ->
                                              val unlocked = ReadingRewards.isThemeUnlocked(
-                                                 option.id, rewardLevel.level)
+                                                 ctx, option.id, rewardLevel.level)
+                                             val sparkCost = ReadingRewards.themeSparkCost(option.id)
+                                             val canUnlockWithSparks = !unlocked && sparkCost > 0 && sparks >= sparkCost
                                              Surface(
-                                                 onClick = { if (unlocked) onUiPalette(option.id) },
-                                                 enabled = unlocked,
+                                                 onClick = {
+                                                     if (unlocked) {
+                                                         onUiPalette(option.id)
+                                                     } else if (canUnlockWithSparks &&
+                                                         ReadingRewards.unlockThemeWithSparks(ctx, option.id, rewardLevel.level)
+                                                     ) {
+                                                         unlockedRevision++
+                                                         onUiPalette(option.id)
+                                                         onThemeUnlocked()
+                                                     }
+                                                 },
+                                                 enabled = unlocked || canUnlockWithSparks,
                                                  modifier = Modifier.weight(1f),
                                                  shape = RoundedCornerShape(14.dp),
                                                  color = if (uiPalette == option.id)
@@ -275,9 +312,30 @@ internal fun SettingsStudio(
                                                              Color(option.swatchEnd.toInt())
                                                          )), RoundedCornerShape(8.dp)),
                                                          contentAlignment = Alignment.Center) {
-                                                         if (!unlocked) Icon(Icons.Rounded.Lock,
-                                                             "Zablokowany motyw", Modifier.size(19.dp),
-                                                             tint = Color.White)
+                                                         if (!unlocked) {
+                                                             Row(
+                                                                 verticalAlignment = Alignment.CenterVertically,
+                                                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                             ) {
+                                                                 Icon(Icons.Rounded.Lock,
+                                                                     "Zablokowany motyw", Modifier.size(16.dp),
+                                                                     tint = Color.White)
+                                                                 if (sparkCost > 0) {
+                                                                     Surface(
+                                                                         color = Color.Black.copy(alpha = .55f),
+                                                                         shape = RoundedCornerShape(6.dp)
+                                                                     ) {
+                                                                         Text(
+                                                                             "✦ $sparkCost",
+                                                                             modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                                                             fontSize = 9.sp,
+                                                                             fontWeight = FontWeight.Bold,
+                                                                             color = Color(0xFFFFE594)
+                                                                         )
+                                                                     }
+                                                                 }
+                                                             }
+                                                         }
                                                      }
                                                      Spacer(Modifier.height(8.dp))
                                                      Text(option.name, fontSize = 11.sp,
@@ -286,9 +344,14 @@ internal fun SettingsStudio(
                                                              else FontWeight.Normal)
                                                      Text(if (unlocked) {
                                                          if (uiPalette == option.id) "Aktywny" else "Dostępny"
-                                                     } else "Poziom " + option.requiredLevel,
+                                                     } else if (canUnlockWithSparks) {
+                                                         "Odblokuj za $sparkCost ✦"
+                                                     } else {
+                                                         "Poz. ${option.requiredLevel} · $sparkCost ✦"
+                                                     },
                                                          fontSize = 10.sp,
-                                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                         color = if (canUnlockWithSparks) MaterialTheme.colorScheme.primary
+                                                             else MaterialTheme.colorScheme.onSurfaceVariant)
                                                  }
                                              }
                                          }
@@ -297,8 +360,8 @@ internal fun SettingsStudio(
                                          }
                                      }
                                  }
-                                 Text("Pierwsze trzy motywy pozostają dostępne od początku. Nowe kolory " +
-                                     "są nagrodą za czytanie, nie za samo otwarcie książki.",
+                                 Text("Pierwsze trzy motywy są dostępne od początku. Kolejne odblokujesz " +
+                                     "poziomem czytelnika albo Iskrami zdobytymi w Klubie RPG.",
                                      fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             StudioPanel("Papier i atrament",
@@ -446,7 +509,7 @@ internal fun SettingsStudio(
                         }
                         StudioTab.LIBRARY -> {
                             StudioPanel("Lokalna biblioteka",
-                                "Import książek EPUB i PDF bez połączenia z siecią.") {
+                                "Dodaj książkę: EPUB, PDF, FB2, MOBI, AZW3, TXT, MD, HTML, CBZ — bez połączenia z siecią.") {
                                 Button(onClick = onImport) {
                                     Icon(Icons.Rounded.FileOpen, null)
                                     Spacer(Modifier.width(8.dp))
@@ -454,7 +517,7 @@ internal fun SettingsStudio(
                                 }
                             }
                             StudioPanel("Źródła książek",
-                                "Project Gutenberg, Wolne Lektury i Open Library są dostępne bez logowania.") {
+                                "Project Gutenberg, Wolne Lektury i Open Library działają bez logowania. Domena oraz sesje zapisują się lokalnie.") {
                                 Text("Własny katalog OPDS 1.2",
                                     fontWeight = FontWeight.Medium, fontSize = 13.sp)
                                 OutlinedTextField(
@@ -466,22 +529,79 @@ internal fun SettingsStudio(
                                     "Obsługiwane są publiczne katalogi HTTPS.",
                                     fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 HorizontalDivider()
+                                Text("Z-Library — domena i sesja",
+                                    fontWeight = FontWeight.Medium, fontSize = 13.sp)
                                 OutlinedTextField(
                                     value = zDomain, onValueChange = onZDomain,
-                                    label = { Text("Domena Z-Library — eksperymentalnie") },
+                                    label = { Text("Aktywna domena Z-Library") },
                                     singleLine = true, modifier = Modifier.fillMaxWidth()
                                 )
-                                Text("Z-Library korzysta z nieoficjalnego API; bez poprawnej sesji " +
-                                    "linki do pobrania mogą być niedostępne. Nie wpisuj tutaj haseł.",
+                                Row(
+                                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    CatalogCredentialsStore.KNOWN_ZLIBRARY_HOSTS.forEach { host ->
+                                        FilterChip(
+                                            selected = zDomain.equals(host, ignoreCase = true),
+                                            onClick = { onZDomain(host) },
+                                            label = { Text(host, fontSize = 11.sp) }
+                                        )
+                                    }
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(onClick = onOpenZLibraryBrowser) {
+                                        Icon(Icons.Rounded.OpenInBrowser, null, Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            if (zConnected) "Otwórz w przeglądarce (połączono)"
+                                            else "Loguj w przeglądarce",
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                    if (zConnected) {
+                                        TextButton(onClick = onDisconnectZLibrary) {
+                                            Text("Rozłącz sesję", fontSize = 11.sp)
+                                        }
+                                    }
+                                }
+                                Text("Sesja Z-Library (ciasteczka i tokeny) jest bezpiecznie zapamiętywana między uruchomieniami aplikacji.",
                                     fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 HorizontalDivider()
+                                Text("Anna’s Archive — lustra i klucz członkowski",
+                                    fontWeight = FontWeight.Medium, fontSize = 13.sp)
                                 OutlinedTextField(
                                     value = annaDomain, onValueChange = onAnnaDomain,
-                                    label = { Text("Domena Anna’s Archive — otwierana w przeglądarce") },
+                                    label = { Text("Domena Anna’s Archive") },
                                     singleLine = true, modifier = Modifier.fillMaxWidth()
                                 )
-                                Text("Zweryfikuj domenę niezależnie. Librarium nie loguje się ani " +
-                                    "nie pobiera automatycznie z Anna’s Archive.",
+                                Row(
+                                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    CatalogCredentialsStore.DEFAULT_ANNA_MIRRORS.forEach { mirror ->
+                                        FilterChip(
+                                            selected = annaDomain.equals(mirror, ignoreCase = true),
+                                            onClick = { onAnnaDomain(mirror) },
+                                            label = { Text(mirror, fontSize = 11.sp) }
+                                        )
+                                    }
+                                }
+                                OutlinedTextField(
+                                    value = annaMemberKey,
+                                    onValueChange = onAnnaMemberKey,
+                                    label = { Text("Klucz członkowski Anna’s Archive (opcjonalny)") },
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    trailingIcon = if (annaMemberKey.isNotBlank()) {{
+                                        IconButton(onClick = { onAnnaMemberKey("") }) {
+                                            Icon(Icons.Rounded.Close, "Wyczyść klucz")
+                                        }
+                                    }} else null,
+                                    singleLine = true, modifier = Modifier.fillMaxWidth()
+                                )
+                                Text("Klucz członkowski pozwala na bezpośrednie szybkie pobieranie z poziomu wyszukiwarki w zakładce Katalogi.",
                                     fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
 
@@ -502,7 +622,7 @@ internal fun SettingsStudio(
                                     Spacer(Modifier.width(8.dp))
                                     Text("Zapisz kopię bezpieczeństwa")
                                 }
-                                Text("Eksport obejmuje pliki EPUB/PDF i dane z bazy, bez haseł i adresów źródeł online.",
+                                Text("Eksport obejmuje pliki książek i dane z bazy, bez haseł i adresów źródeł online.",
                                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             StudioPanel("Odzyskaj dane",
@@ -672,7 +792,7 @@ internal fun SettingsStudio(
                             }
                         }
                     }
-                    Text("Librarium 0.35 · Reading Companions", fontSize = 11.sp,
+                    Text("Librarium 0.43 · Pixel RPG", fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

@@ -1,210 +1,195 @@
 <!DOCTYPE html><html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no"><style>
 html,body{margin:0;padding:0;background:transparent;width:100%;height:100%;overflow:hidden}
 #mascot{width:100%;height:100%;display:flex;align-items:center;justify-content:center}
-#mascot .premium-pet{width:min(100%,100vh);height:min(100%,100vh);animation:none!important}
-#mascot .premium-pet svg{display:block;width:100%;height:100%;filter:drop-shadow(0 7px 9px #34294344)}
-body.reduce-motion *,body.reduce-motion .premium-pet *{animation:none!important}
-</style><style>/* Premium mascot motion: independently animated layers, not a one-piece bounce. */
-.premium-pet{display:inline-block;position:relative;max-width:100%;transform-origin:50% 82%;isolation:isolate}
-.premium-pet svg{overflow:visible;filter:drop-shadow(0 10px 10px #27203e3c)}
+#mascot .premium-pet{width:min(100%,100vh);height:min(100%,100vh);image-rendering:pixelated;image-rendering:crisp-edges}
+#mascot .premium-pet svg{display:block;width:100%;height:100%;shape-rendering:crispEdges;image-rendering:pixelated;image-rendering:crisp-edges;filter:drop-shadow(0 6px 8px #261c3840)}
+body.reduce-motion *,body.reduce-motion .premium-pet *{animation:none!important;transition:none!important}
+</style><style>/* Retro-RPG 32x32 pixel-art stepped motion: independent layers with crisp pixel steps. */
+.premium-pet{display:inline-block;position:relative;max-width:100%;transform-origin:50% 88%;isolation:isolate}
+.premium-pet svg{overflow:visible}
 .premium-pet .mascot-head,.premium-pet .mascot-body,.premium-pet .mascot-tail,
 .premium-pet .mascot-wing,.premium-pet .mascot-ear,.premium-pet .mascot-eyes,
-.premium-pet .mascot-sparkles,.premium-pet .mascot-ornament,.premium-pet .mascot-main{
+.premium-pet .mascot-accessory,.premium-pet .mascot-sparkles,.premium-pet .mascot-ornament,
+.premium-pet .mascot-main,.premium-pet .mascot-sleep-zzz,.premium-pet .mascot-react-hearts{
   transform-box:fill-box;transform-origin:50% 50%;will-change:transform;
 }
-.premium-pet .mascot-body{animation:mascotBreath 3.25s cubic-bezier(.45,0,.55,1) infinite}
-.premium-pet .mascot-head{animation:mascotHead 7.3s ease-in-out infinite}
-.premium-pet .mascot-tail{transform-origin:13% 76%;animation:mascotTail 2.8s ease-in-out infinite}
-.premium-pet .mascot-wing{animation:mascotWing 4.4s cubic-bezier(.45,0,.55,1) infinite}
-.premium-pet .mascot-ear{animation:mascotEar 5.5s ease-in-out infinite}
-.premium-pet .mascot-eyes{animation:mascotBlink 6.5s linear infinite}
-.premium-pet .mascot-sparkles{animation:mascotSpark 4.3s ease-in-out infinite}
-.premium-pet .mascot-ornament{animation:mascotCharm 4.7s ease-in-out infinite}
-.premium-pet .mascot-atmosphere{animation:mascotAura 6s ease-in-out infinite;transform-origin:center}
-.premium-pet .mascot-react-hearts{opacity:0;pointer-events:none;transform-origin:50% 60%}
-.premium-pet.reacted .mascot-main{animation:mascotGreet .85s cubic-bezier(.2,.8,.25,1) 1}
-.premium-pet.reacted .mascot-react-hearts{animation:mascotHearts .95s ease-out 1 both}
-.premium-pet.is-sleeping .mascot-eyes{animation:none;transform:scaleY(.13)}
-.premium-pet.is-sleeping .mascot-body{animation-duration:4.7s}
-.premium-pet.is-sleeping .mascot-head{animation:mascotSleep 5s ease-in-out infinite}
-.premium-pet.is-sleeping .mascot-tail{animation-duration:7s}
-.premium-pet[data-species="1"] .mascot-tail{animation-duration:1.45s}
-.premium-pet[data-species="2"] .mascot-wing{animation-duration:2.8s}
-.premium-pet[data-species="3"] .mascot-ear{animation-duration:3.5s}
-.premium-pet[data-species="5"] .mascot-wing{animation-duration:1.55s}
-.premium-pet[data-species="7"] .mascot-ear{animation-duration:2.3s}
-.premium-pet.gallery-art,.premium-pet.gallery-art .mascot-body,.premium-pet.gallery-art .mascot-head,
-.premium-pet.gallery-art .mascot-tail,.premium-pet.gallery-art .mascot-wing,.premium-pet.gallery-art .mascot-ear,
-.premium-pet.gallery-art .mascot-eyes,.premium-pet.gallery-art .mascot-sparkles,
-.premium-pet.gallery-art .mascot-ornament,.premium-pet.gallery-art .mascot-atmosphere{animation:none!important}
-.pet-tile:hover .premium-pet.gallery-art .mascot-head{animation:mascotHead .8s ease-in-out 1!important}
-.pet-tile:hover .premium-pet.gallery-art .mascot-sparkles{animation:mascotSpark 1.4s ease-in-out 1!important}
-@keyframes mascotBreath{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-2px) scale(1.045)}}
-@keyframes mascotHead{0%,14%,26%,43%,60%,100%{transform:rotate(0) translateX(0)}19%{transform:rotate(-5deg) translateX(-1px)}33%{transform:rotate(3deg)}52%{transform:rotate(2deg) translateX(1px)}}
-@keyframes mascotTail{0%,100%{transform:rotate(-12deg)}50%{transform:rotate(14deg)}}
-@keyframes mascotWing{0%,100%{transform:rotate(-2deg) scaleX(1)}50%{transform:rotate(7deg) scaleX(1.03)}}
-@keyframes mascotEar{0%,10%,22%,100%{transform:rotate(0)}15%{transform:rotate(-7deg)}19%{transform:rotate(3deg)}}
-@keyframes mascotBlink{0%,39%,41.8%,61%,62.5%,100%{transform:scaleY(1)}40%,62%{transform:scaleY(.11)}}
-@keyframes mascotSpark{0%,100%{transform:translateY(0) rotate(0);opacity:.7}50%{transform:translateY(-8px) rotate(10deg);opacity:1}}
-@keyframes mascotCharm{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px) rotate(5deg)}}
-@keyframes mascotAura{0%,100%{opacity:.65;transform:scale(1)}50%{opacity:1;transform:scale(1.06)}}
-@keyframes mascotGreet{0%,100%{transform:translateY(0) rotate(0)}26%{transform:translateY(-16px) rotate(-5deg)}48%{transform:translateY(-21px) rotate(5deg)}73%{transform:translateY(-4px) rotate(-2deg)}}
-@keyframes mascotHearts{0%{opacity:0;transform:translateY(18px) scale(.25)}22%{opacity:1;transform:translateY(0) scale(1.1)}78%{opacity:.88;transform:translateY(-22px) scale(1.22)}100%{opacity:0;transform:translateY(-38px) scale(.8)}}
-@keyframes mascotSleep{0%,100%{transform:translateY(4px) rotate(-4deg)}50%{transform:translateY(7px) rotate(-6deg)}}
-.pets-showcase{display:grid;grid-template-columns:minmax(245px,1.05fr) minmax(225px,.95fr);gap:16px;margin:16px 0}
-.pets-showcase-info{display:flex;flex-direction:column;gap:8px;justify-content:center}
-.pets-showcase .reward-panel{min-width:0}
-.pets-stage{position:relative;min-height:350px;overflow:hidden;border-radius:22px;background:radial-gradient(ellipse at 60% 29%,#c0a4ff36 0,transparent 54%),linear-gradient(153deg,#252038,#46375c 58%,#241e36);border:1px solid #c5a4ef57;box-shadow:inset 0 0 52px #b2a2ea0c;display:flex;justify-content:center;align-items:center}
-.pets-stage .premium-pet{position:relative;width:min(270px,84%);height:auto;z-index:3;animation:none!important}
-.pets-stage .premium-pet svg{width:100%;height:auto}
-.pets-stage:before{content:"";position:absolute;top:13px;right:17%;width:102px;height:136px;border-radius:52px 52px 15px 15px;border:9px solid #604767;box-shadow:inset 0 0 0 4px #ddc6e6b3,0 0 35px #8da3ff22;background:radial-gradient(circle at 62% 25%,#f4e9b3 0 10%,transparent 12%),linear-gradient(165deg,#1b2f58,#584c80 62%,#947c9e)}
-.pets-stage:after{content:"";position:absolute;bottom:0;left:0;right:0;height:24%;border-top:3px solid #b7958066;background:repeating-linear-gradient(90deg,#3e2c3d 0,#503a47 25px,#46333f 29px,#3e2c3d 56px)}
-.pets-books{position:absolute;z-index:2;bottom:24%;left:18px;display:grid;grid-template-columns:repeat(4,18px);gap:3px;align-items:end}
-.pets-books i{display:block;width:17px;height:var(--book-height,58px);background:linear-gradient(90deg,#a07d88,#5e5067);border-radius:2px;box-shadow:inset 3px 0 #e1c19f33;border:1px solid #ddbdaf5c}
-.pets-books i:nth-child(2){--book-height:77px;background:linear-gradient(90deg,#9a6c5f,#6e4555)}
-.pets-books i:nth-child(3){--book-height:65px;background:linear-gradient(90deg,#746b8d,#3e355f)}
-.pets-books i:nth-child(4){--book-height:90px;background:linear-gradient(90deg,#8a714a,#56482f)}
-.pets-stage .stage-label{position:absolute;z-index:4;left:16px;top:16px;color:#f4e9fa;font:600 10px system-ui;letter-spacing:1.6px}
-.pets-stage .stage-glow{position:absolute;inset:0;background:radial-gradient(circle at 50% 56%,#e5c9ff12,transparent 40%);pointer-events:none;z-index:2}
-.pets-stage .stage-dots{position:absolute;inset:0;background-image:radial-gradient(circle,#f8f0b788 1px,transparent 1.5px);background-size:62px 54px;opacity:.35;animation:mascotSpark 7s linear infinite}
-.pets-actions{display:flex;gap:8px;flex-wrap:wrap;padding-top:6px}
-.pets-actions button{border:1px solid var(--line);background:var(--panel2);color:var(--ink);padding:10px 15px;border-radius:11px;font-size:12px;cursor:pointer;font-weight:650}
-.pets-actions button:hover{border-color:var(--reward-accent);box-shadow:0 0 0 2px #af90c328}
-.pet-tile{background:linear-gradient(165deg,var(--panel),var(--panel2))}
-.pet-tile:focus-visible{outline:3px solid var(--reward-accent);outline-offset:4px}
-@media(max-width:850px){.pets-showcase{grid-template-columns:1fr}.pets-stage{min-height:300px}.pets-stage .premium-pet{width:min(225px,78%)}}
-@media(prefers-reduced-motion:reduce){.premium-pet *,.premium-pet,.pets-stage .stage-dots{animation:none!important;transition:none!important}}
-</style></head><body><div id="mascot" aria-label="Animowany pupil"></div><script>
+.premium-pet .mascot-main{animation:mascotBreath 1.6s steps(2,end) infinite}
+.premium-pet .mascot-head{animation:mascotHead 3.2s steps(2,end) infinite}
+.premium-pet .mascot-tail{transform-origin:15% 80%;animation:mascotTail 1.4s steps(3,end) infinite}
+.premium-pet .mascot-wing{animation:mascotWing 1.2s steps(2,end) infinite}
+.premium-pet .mascot-ear{animation:mascotEar 2.6s steps(2,end) infinite}
+.premium-pet .mascot-eyes{animation:mascotBlink 4.8s step-end infinite}
+.premium-pet .mascot-sparkles{animation:mascotSpark 1.8s steps(2,end) infinite}
+.premium-pet .mascot-ornament{animation:mascotCharm 2.0s steps(2,end) infinite}
+.premium-pet .mascot-accessory{animation:mascotBreath 1.6s steps(2,end) infinite}
+.premium-pet .mascot-atmosphere{animation:mascotAura 3.0s steps(2,end) infinite;transform-origin:center}
+.premium-pet .mascot-react-hearts{opacity:0;pointer-events:none}
+.premium-pet .mascot-sleep-zzz{opacity:0;pointer-events:none}
+.premium-pet.reacted .mascot-main{animation:mascotGreet .72s steps(4,end) 1}
+.premium-pet.reacted .mascot-react-hearts{animation:mascotHearts .9s steps(5,end) 1 both}
+.premium-pet.is-sleeping .mascot-eyes{animation:none;transform:scaleY(.16)}
+.premium-pet.is-sleeping .mascot-main{animation:mascotSleep 2.4s steps(2,end) infinite}
+.premium-pet.is-sleeping .mascot-head{animation:none}
+.premium-pet.is-sleeping .mascot-tail{animation-duration:3.6s}
+.premium-pet.is-sleeping .mascot-sleep-zzz{animation:mascotZzz 2.2s steps(4,end) infinite}
+.premium-pet[data-species="1"] .mascot-tail{animation-duration:.95s}
+.premium-pet[data-species="2"] .mascot-wing{animation-duration:1.05s}
+.premium-pet[data-species="3"] .mascot-ear{animation-duration:1.7s}
+.premium-pet[data-species="5"] .mascot-wing{animation-duration:.85s}
+.premium-pet[data-species="7"] .mascot-ear{animation-duration:1.25s}
+@keyframes mascotBreath{0%,100%{transform:translateY(0)}50%{transform:translateY(-1px)}}
+@keyframes mascotHead{0%,100%{transform:translateY(0)}50%{transform:translateY(-.5px)}}
+@keyframes mascotTail{0%,100%{transform:rotate(-8deg)}50%{transform:rotate(10deg)}}
+@keyframes mascotWing{0%,100%{transform:translateY(0) scaleX(1)}50%{transform:translateY(-1px) scaleX(1.04)}}
+@keyframes mascotEar{0%,75%,100%{transform:translateY(0)}85%{transform:translateY(-1px)}}
+@keyframes mascotBlink{0%,86%,92%,100%{transform:scaleY(1)}88%,90%{transform:scaleY(.14)}}
+@keyframes mascotSpark{0%,100%{opacity:.55;transform:translateY(0)}50%{opacity:1;transform:translateY(-1px)}}
+@keyframes mascotCharm{0%,100%{transform:translateY(0)}50%{transform:translateY(-1px)}}
+@keyframes mascotAura{0%,100%{opacity:.65}50%{opacity:1}}
+@keyframes mascotGreet{0%,100%{transform:translateY(0)}25%{transform:translateY(-3px)}55%{transform:translateY(-4px)}80%{transform:translateY(-1px)}}
+@keyframes mascotHearts{0%{opacity:0;transform:translateY(2px)}20%{opacity:1;transform:translateY(0)}80%{opacity:1;transform:translateY(-3px)}100%{opacity:0;transform:translateY(-5px)}}
+@keyframes mascotSleep{0%,100%{transform:translateY(1px)}50%{transform:translateY(2px)}}
+@keyframes mascotZzz{0%{opacity:0;transform:translateY(2px)}25%{opacity:1;transform:translateY(0)}75%{opacity:.9;transform:translateY(-3px)}100%{opacity:0;transform:translateY(-5px)}}
+@media(prefers-reduced-motion:reduce){.premium-pet *,.premium-pet{animation:none!important;transition:none!important}}
+</style></head><body><div id="mascot" aria-label="Animowany pupil RPG"></div><script>
 const speciesNames=['Kot Koko','Lis Figa','Sowa Luna','Królik Puszek','Miś Bruno','Smok Iskra','Panda Momo','Aksolotl Bąbel'];
 const evolutions=['Złoty','Nocny','Gwiezdny','Leśny','Kryształowy','Polarny','Tęczowy'];
 function petInfo(level){const species=(Math.max(1,level)-1)%8,evolution=Math.floor((Math.max(1,level)-1)/8);return {species,evolution,name:(evolution?evolutions[(evolution-1)%7]+' ':'')+speciesNames[species]}}
 function html(x){return String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 const s={petReaction:0,petPose:'idle'};
-/* Premium layered vector mascots for browser preview. Each body part animates independently. */
-let portraitCounter = 0;
-const mascotPalettes = [
-  ['#b7a4b2','#6c687e','#f7e9df','#eeb7c9','#b891e6'], // Koko: smoky-violet cat
-  ['#f5a55b','#c95535','#fff0d9','#ffc0a1','#e5a348'], // Figa: russet fox
-  ['#bb9bb4','#675879','#ffdfae','#bda9dd','#ddb76c'], // Luna: moon owl
-  ['#d5c2eb','#a58abb','#fff6f9','#f4b1c9','#bc9ecf'], // Puszek: lilac rabbit
-  ['#c8a67f','#82654f','#f4ddbd','#e5ad96','#e4bf7f'], // Bruno: cocoa bear
-  ['#8b9eca','#626596','#d5daf6','#a5c5e3','#a99af4'], // Iskra: amethyst dragon
-  ['#fcf3eb','#434358','#ffffff','#ebb1b4','#8dc8b0'], // Momo: panda
-  ['#f6adca','#ce7aa1','#ffe4ec','#f29bc0','#92b7e4']  // Bąbel: rose axolotl
+
+const palettes=[
+  {k:'#2b203b',d:'#5a4872',m:'#8a76a2',l:'#b6a4cc',c:'#f6eadc',p:'#f09cb8',e:'#241b32',w:'#ffffff',n:'#a85c78',g:'#ecc260',h:'#3f3254',s:'#67478c',b:'#8c4fa6',u:'#f2e6ce'},
+  {k:'#461e14',d:'#b84826',m:'#ea8238',l:'#f8b468',c:'#fff2dc',p:'#e87a72',e:'#2a1b24',w:'#ffffff',t:'#78442e',g:'#ecc05c',s:'#864664'},
+  {k:'#281e3b',d:'#5c4a76',m:'#8e78aa',l:'#b8a4d2',c:'#faecd0',a:'#e89c32',g:'#f4cf66',e:'#221a30',w:'#ffffff',s:'#564a8c',q:'#f6f0e4'},
+  {k:'#3a2a52',d:'#967eb8',m:'#c8b4e4',l:'#e8dcf8',c:'#fff6fa',p:'#f29ec0',e:'#2c223c',w:'#ffffff',s:'#684c8e',o:'#f08434',v:'#58b46e',g:'#ffe87a'},
+  {k:'#382216',d:'#84583c',m:'#b88862',l:'#dab088',c:'#f4dec0',p:'#e4988a',e:'#281c18',w:'#ffffff',f:'#366850',v:'#529070',g:'#ecc25e',b:'#8ed8e6'},
+  {k:'#1e284c',d:'#3c5892',m:'#5e86cc',l:'#8eb4f0',c:'#dce8fc',r:'#e6d298',x:'#96e6f8',u:'#6a5ea6',v:'#a694e0',e:'#22203c',w:'#ffffff',g:'#fce28c',p:'#8ec0e8'},
+  {k:'#242234',d:'#3e3c54',m:'#f6eee8',l:'#ffffff',s:'#c8bec0',p:'#ec9ea8',e:'#1c1a2a',w:'#ffffff',v:'#46946c',b:'#86c89c',u:'#e8dcb8',t:'#7c5038'},
+  {k:'#58203c',d:'#cc648c',m:'#f49cba',l:'#ffc6da',c:'#ffe4ee',r:'#dc3464',q:'#ff6e96',e:'#2c1c30',w:'#ffffff',b:'#9ce4fa',u:'#6482e4',g:'#ffe478'}
 ];
-const SV = (d, fill, extras='') => `<path d="${d}" fill="${fill}" ${extras}/>`;
-const EL = (cx,cy,rx,ry,fill,extras='')=>`<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="${fill}" ${extras}/>`;
-const C = (cx,cy,r,fill,extras='')=>`<circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}" ${extras}/>`;
-function mascotOrnament(species,el,accent,u){
-  if(el===0) return `<g class="mascot-ornament">${C(172,36,2.5,'#fff8d4')}${SV('M180 23l3.5 9 9 3-9 3-3.5 10-3.5-10-9-3 9-3Z',accent)}${C(32,40,2,'#fffaf1')}</g>`;
-  let mark=el%7;
-  if(mark===1) return `<g class="mascot-ornament" filter="url(#glow${u})">${SV('M78 40L90 12l15 16 14-22 12 34-13 12-29-5Z','#dfb968','stroke="#fff0bc" stroke-width="2"')}${C(106,30,5,'#fff6c2')}</g>`;
-  if(mark===2) return `<g class="mascot-ornament">${C(164,38,18,'#fff2c2')}${C(171,30,19,'#666285')}${C(164,38,18,'none','stroke="#f1deac" stroke-width="1.5" stroke-dasharray="2 5"')}</g>`;
-  if(mark===3) return `<g class="mascot-ornament" filter="url(#glow${u})">${SV('M38 39l5-16 5 16 16 5-16 5-5 16-5-16-16-5Z','#ffeda7')}${SV('M178 51l3-10 3 10 10 3-10 3-3 10-3-10-10-3Z','#d2c2ff')}</g>`;
-  if(mark===4) return `<g class="mascot-ornament">${SV('M40 56L29 12l24 21 11-19-5 40Z','#a7d1c4','stroke="#eefcf5" stroke-width="2"')}${SV('M154 44L174 15l-3 35-16 17Z','#a7d1c4','stroke="#eefcf5" stroke-width="2"')}</g>`;
-  if(mark===5) return `<g class="mascot-ornament">${SV('M90 28l17-24 17 24-17 21Z','#d2f0ff','stroke="#ffffff" stroke-width="2"')}${C(41,51,8,'#a9dfff')}${C(175,54,7,'#a9dfff')}</g>`;
-  if(mark===6) return `<g class="mascot-ornament">${C(45,38,9,'#f0b5db')}${C(174,38,7,'#8bdef2')}${SV('M104 30l6-22 6 22Z','#f7d98e')}</g>`;
-  return `<g class="mascot-ornament">${SV('M83 32Q110 7 137 32L127 48H93Z','#dec2e8','stroke="#f8eaff" stroke-width="2"')}${C(110,27,7,'#ffffff')}</g>`;
+const auraColors=['#b891e6','#e5a348','#ddb76c','#bc9ecf','#e4bf7f','#a99af4','#8dc8b0','#92b7e4'];
+const ornPal={g:'#e5bc54',y:'#fff0a8',o:'#c48a28',m:'#fcf0c4',c:'#8c84a8',s:'#d6c4ff',e:'#5eb886',l:'#a6ebc4',d:'#347858',b:'#8ee0ff',w:'#ffffff',p:'#f29cd0',v:'#c692ec'};
+
+// Sparse row map: {y: 'offset:pixels'} -> renders exact 32x32 crisp pixel layers
+const sprites=[
+  // 0: Kot Koko
+  [
+    ['mascot-tail',{19:'26:kkk',20:'25:kccck',21:'25:kccmk',22:'24:kmmmk',23:'23:kmmmk',24:'22:kddmk',25:'21:kddmk',26:'20:kdddk'}],
+    ['mascot-body',{20:'10:kkkkkkkkkkkk',21:'9:kdmmccccccmmdk',22:'9:kdmmccccccmmdk',23:'8:kddmmccccccmmddk',24:'8:kddmmccccccmmddk',25:'8:kdddmmccccmmdddk',26:'9:kdddmmmmmmdddk',27:'9:kddk.kkkk.kddk',28:'9:kcck......kcck',29:'10:kk........kk'}],
+    ['mascot-head',{8:'10:kkkkkkkkkkkk',9:'8:kkllllllllllllkk',10:'7:kllmmmmmmmmmmmmllk',11:'6:klmmmmmmmmmmmmmmmmlk',12:'6:kmmmmmmmmmmmmmmmmmmk',13:'6:kmmmmmmmmmmmmmmmmmmk',14:'6:kdmmpmmmmmmmmmmpmmdk',15:'6:kddmmccccccccccmmdk',16:'7:kddmccccnnccccmdk',17:'7:kdddccccccccccdk',18:'8:kkddccccccccdkk',19:'10:kkkkkkkkkkkk'}],
+    ['mascot-ear',{5:'7:kk..............kk',6:'6:kmpk............kpmk',7:'6:kmppk..........kppmk',8:'6:kmppmk........kmppmk',9:'7:kmmk..........kmmk'}],
+    ['mascot-eyes',{12:'10:kw........kw',13:'10:ee........ee',14:'10:ee........ee'}],
+    ['mascot-accessory',{6:'11:gggggggggg',7:'9:ghhhhhhhhhhhhg',8:'8:gh............hg',9:'7:gh..............hg',10:'6:gh................hg',11:'5:kgh................hgk',12:'5:kgh................hgk',13:'5:kgg................ggk',14:'5:khh................hhk',15:'6:kk................kk',19:'10:ssssssssssss',20:'9:ksssssggsssssk',21:'10:sssssggsssss',22:'4:kkkkk..ssss..ssss',23:'3:kbuuubk..ss',24:'3:kbuuubk',25:'3:kbuuubk',26:'3:kbbgbbk',27:'4:kkkkk'}]
+  ],
+  // 1: Lis Figa
+  [
+    ['mascot-tail',{16:'26:kkk',17:'25:kccck',18:'24:kccccck',19:'23:kmmcccck',20:'22:kmmmmccck',21:'21:kmmmmmmck',22:'20:kddmmmmmk',23:'19:kdddmmmmk',24:'18:kdddmmmdk',25:'18:kddddddk',26:'19:kkkkkk'}],
+    ['mascot-body',{20:'10:kkkkkkkkkkkk',21:'9:kdmmccccccmmdk',22:'9:kdmmccccccmmdk',23:'8:kddmmccccccmmddk',24:'8:kddmmccccccmmddk',25:'8:kdddmmccccmmdddk',26:'9:kdddmmmmmmdddk',27:'9:kddk.kkkk.kddk',28:'9:kcck......kcck',29:'10:kk........kk'}],
+    ['mascot-head',{8:'10:kkkkkkkkkkkk',9:'8:kkllllllllllllkk',10:'7:kllmmmmmmmmmmmmllk',11:'6:klmmmmmmmmmmmmmmmmlk',12:'6:kmmmmmmmmmmmmmmmmmmk',13:'5:kpmmmmmmmmmmmmmmmmmmpk',14:'5:kccmmmmmmmmmmmmmmmmcck',15:'6:kccccmmmmmmmmmmcccck',16:'7:kcccccckeekcccccck',17:'7:kddccccccccccccddk',18:'8:kkddccccccccddkk',19:'10:kkkkkkkkkkkk'}],
+    ['mascot-ear',{4:'6:kk................kk',5:'5:kdk................kdk',6:'5:kmpk..............kpmk',7:'5:kmppk............kppmk',8:'5:kmppmk..........kmppmk',9:'6:kmmk............kmmk'}],
+    ['mascot-eyes',{12:'10:kw........kw',13:'10:ee........ee',14:'10:ee........ee'}],
+    ['mascot-accessory',{19:'10:ssssssssssss',20:'9:kssssssssssssk',21:'11:tt......ss',22:'12:tt',23:'13:tt',24:'13:kttttk',25:'13:ktggtk',26:'13:kttttk',27:'14:kkkk'}]
+  ],
+  // 2: Sowa Luna
+  [
+    ['mascot-wing',{17:'6:kkk..............kkk',18:'5:kddmk............kmddk',19:'4:kdddmmk..........kmmdddk',20:'3:kddddmmk..........kmmddddk',21:'3:kdddccmk..........kmccdddk',22:'3:kddccddk..........kddccddk',23:'4:kkdddk............kdddkk',24:'6:kkk..............kkk'}],
+    ['mascot-body',{19:'10:kkkkkkkkkkkk',20:'9:kdmmccccccmmdk',21:'9:kdmccdccdccmdk',22:'8:kddmccccccccmddk',23:'8:kddmccdccdccmddk',24:'8:kdddmccccccmdddk',25:'9:kdddmmmmmmdddk',26:'10:kddddddddddk',27:'10:kaak....kaak',28:'9:kaaak....kaaak'}],
+    ['mascot-head',{7:'9:kkkkkkkkkkkkkk',8:'8:kllmmmmmmmmmmllk',9:'7:kllmmmmmmmmmmmmllk',10:'7:kmccccccccccccccmk',11:'6:kmccccccccccccccccmk',12:'6:kmccccccccccccccccmk',13:'6:kmcccccccaacccccccmk',14:'6:kdcccccccaaccccccmdk',15:'7:kdccccccaaaccccmdk',16:'7:kddccccccccccccddk',17:'8:kkddccccccccddkk',18:'10:kkkkkkkkkkkk'}],
+    ['mascot-ear',{5:'6:kkk..............kkk',6:'6:klmk............kmlk',7:'7:kllk..........kllk'}],
+    ['mascot-eyes',{10:'9:aaa........aaa',11:'8:aawea......aawea',12:'8:aaeea......aaeea',13:'9:aaa........aaa'}],
+    ['mascot-accessory',{9:'19:ggggg',10:'18:g.....g',11:'18:g.....g',12:'18:g.....g',13:'18:g.....g',14:'19:ggggg',15:'23:g',16:'23:g',17:'23:g',18:'10:ssssssssssss',19:'9:ksssssggsssssk',20:'10:sssssggsssss......q',21:'11:sss....sss......qq',22:'26:qq',23:'25:qg',24:'24:qg'}]
+  ],
+  // 3: Królik Puszek
+  [
+    ['mascot-body',{20:'10:kkkkkkkkkkkk',21:'9:kdmmccccccmmdk',22:'9:kdmmccccccmmdk',23:'8:kddmmccccccmmddk',24:'8:kddmmccccccmmddk',25:'8:kdddmmccccmmdddk',26:'9:kdddmmmmmmdddk',27:'9:kddk.kkkk.kddk',28:'9:kcck......kcck',29:'10:kk........kk'}],
+    ['mascot-head',{8:'10:kkkkkkkkkkkk',9:'8:kkllllllllllllkk',10:'7:kllmmmmmmmmmmmmllk',11:'6:klmmmmmmmmmmmmmmmmlk',12:'6:kmmmmmmmmmmmmmmmmmmk',13:'6:kmmmmmmmmmmmmmmmmmmk',14:'6:kdmmpmmmmmmmmmmpmmdk',15:'6:kddmmccccccccccmmdk',16:'7:kddmccccppccccmdk',17:'7:kdddccccccccccdk',18:'8:kkddccccccccdkk',19:'10:kkkkkkkkkkkk'}],
+    ['mascot-ear',{2:'10:kkk',3:'9:klmpk',4:'9:klmpk......kkkk',5:'9:klmpk.....kllllk',6:'9:klmpk.....kmppplk',7:'9:klmpk.....kmmppplk',8:'10:klmk......kmmmmmk',9:'20:kdddmk',10:'21:kkkk'}],
+    ['mascot-eyes',{12:'10:kw........kw',13:'10:ee........ee',14:'10:ee........ee'}],
+    ['mascot-accessory',{13:'27:g',14:'26:ggg',15:'27:g',16:'25:vvv',17:'24:kvvk',18:'23:koook',19:'10:ssssssssssss.kook',20:'9:ksssssggssssskoook',21:'10:ssss....ssskook',22:'20:kook',23:'19:kook',24:'20:kk'}]
+  ],
+  // 4: Miś Bruno
+  [
+    ['mascot-body',{20:'9:kkkkkkkkkkkkkk',21:'8:kddmmccccccmmddk',22:'8:kddmmccccccmmddk',23:'7:kdddmmccccccmmdddk',24:'7:kdddmmccccccmmdddk',25:'7:kddddmmccccmmddddk',26:'8:kddddmmmmmmddddk',27:'8:kdddk.kkkk.kdddk',28:'8:kccck......kccck',29:'9:kkk........kkk'}],
+    ['mascot-head',{8:'9:kkkkkkkkkkkkkk',9:'7:kkllllllllllllllkk',10:'6:kllmmmmmmmmmmmmmmllk',11:'6:klmmmmmmmmmmmmmmmmlk',12:'5:kmmmmmmmmmmmmmmmmmmmmk',13:'5:kmmmmmmmccccccmmmmmmmk',14:'5:kdmmpcccceeeccccpmmmdk',15:'5:kddmccccceeecccccmddk',16:'6:kddcccccckccccccddk',17:'6:kdddcccckkkccccdddk',18:'7:kkkddccccccccddkkk',19:'10:kkkkkkkkkkkk'}],
+    ['mascot-ear',{5:'7:kkkk..........kkkk',6:'6:kmmmpk........kpmmmk',7:'6:kmppmk........kmppmk',8:'6:kmmmmk........kmmmmk',9:'7:kkkk..........kkkk'}],
+    ['mascot-eyes',{12:'10:kw........kw',13:'10:ee........ee'}],
+    ['mascot-accessory',{19:'9:vvvvvvvvvvvvvv',20:'8:kvvvvvvggvvvvvvk',21:'7:kffvvvvv..vvvvvffk',22:'7:kffvv........vvffk',23:'7:kff............ffk..ggg',24:'7:kf..............fk.kgbbk',25:'7:kf..............fk.kbbgk',26:'26:kgggk',27:'27:kkk'}]
+  ],
+  // 5: Smok Iskra
+  [
+    ['mascot-tail',{19:'26:rr',20:'25:krxk',21:'25:krrk',22:'24:kmmmk',23:'23:kmmmk',24:'22:kddmk',25:'21:kdddk',26:'20:kdddk'}],
+    ['mascot-wing',{12:'3:kkk....................kkk',13:'2:kvvuk..................kuvvk',14:'2:kuuuuk................kuuuuk',15:'3:kvuuvk..............kvuuvk',16:'3:kduuuuk............kuuuudk',17:'4:kduuuk............kuuudk',18:'5:kduuk............kuudk',19:'6:kkk..............kkk'}],
+    ['mascot-body',{20:'10:kkkkkkkkkkkk',21:'9:kdmmccccccmmdk',22:'9:kdmccccccccmdk',23:'8:kddmccccccccmddk',24:'8:kddmccccccccmddk',25:'8:kdddmccccccmdddk',26:'9:kdddmmmmmmdddk',27:'9:kddk.kkkk.kddk',28:'9:krrk......krrk',29:'10:kk........kk'}],
+    ['mascot-head',{8:'10:kkkkkkkkkkkk',9:'8:kkllllllllllllkk',10:'7:kllmmmmmmmmmmmmllk',11:'6:klmmmmmmmmmmmmmmmmlk',12:'6:kmmmmmmmmmmmmmmmmmmk',13:'6:kmmmmmmmmmmmmmmmmmmk',14:'6:kdmmpcccccccccmppmdk',15:'6:kddmmccccccccccmmdk',16:'7:kddmcccckkccccmdk',17:'7:kdddccccccccccdk',18:'8:kkddccccccccdkk',19:'10:kkkkkkkkkkkk'}],
+    ['mascot-ear',{4:'7:kk......xx......kk',5:'6:krxk....kxxk....kxrk',6:'6:krrk....kxxk....krrk',7:'7:krk.....kk.....krk'}],
+    ['mascot-eyes',{12:'10:kw........kw',13:'10:ee........ee',14:'10:ee........ee'}],
+    ['mascot-accessory',{20:'13:uuuuuu',21:'14:uggu',22:'15:gg'}]
+  ],
+  // 6: Panda Momo
+  [
+    ['mascot-body',{20:'9:kkkkkkkkkkkkkk',21:'8:kddddmmmmmmddddk',22:'8:kddddmmmmmmddddk',23:'7:kddddllllllllldddk',24:'7:kddddllllllllldddk',25:'7:kddddmmmmmmmmddddk',26:'8:ksssmmmmmmmmsssk',27:'8:kdddk.kkkk.kdddk',28:'8:kdddk......kdddk',29:'9:kkk........kkk'}],
+    ['mascot-head',{8:'9:kkkkkkkkkkkkkk',9:'7:kkllllllllllllllkk',10:'6:kllmmmmmmmmmmmmmmllk',11:'6:klmdddmmmmmmmmdddmlk',12:'5:kmmddddmmmmmmmmddddmmk',13:'5:kmmddddmmmmmmmmddddmmk',14:'5:kmmpdddmmmeeemmdddpmmk',15:'5:ksmmmmmmmmeeemmmmmmsmk',16:'6:kssmmmmmmmkmmmmmmssk',17:'6:ksssmmmmmkkkmmmmsssk',18:'7:kkksssmmmmmmssskkk',19:'10:kkkkkkkkkkkk'}],
+    ['mascot-ear',{5:'7:kkkk..........kkkk',6:'6:kddddk........kddddk',7:'6:kddddk........kddddk',8:'6:kddddk........kddddk',9:'7:kkkk..........kkkk'}],
+    ['mascot-eyes',{12:'10:we........we',13:'10:ee........ee'}],
+    ['mascot-accessory',{13:'27:bb',14:'26:bvvk',15:'27:vv',16:'27:vv',17:'26:vv',18:'26:vv',19:'3:kkkk..................vv',20:'2:kvuuuk.................t',21:'2:kvuuuk................tt',22:'2:kvuuuk...............kk',23:'2:kvbbvk',24:'3:kkkk'}]
+  ],
+  // 7: Aksolotl Bąbel
+  [
+    ['mascot-tail',{19:'26:kkk',20:'25:kccck',21:'24:kllccck',22:'23:kmmllck',23:'22:kmmmmck',24:'21:kddmmk',25:'20:kdddk',26:'21:kkk'}],
+    ['mascot-body',{20:'10:kkkkkkkkkkkk',21:'9:kdmmccccccmmdk',22:'9:kdmmccccccmmdk',23:'8:kddmmccccccmmddk',24:'8:kddmmccccccmmddk',25:'8:kdddmmccccmmdddk',26:'9:kdddmmmmmmdddk',27:'9:kddk.kkkk.kddk',28:'9:kcck......kcck',29:'10:kk........kk'}],
+    ['mascot-head',{8:'9:kkkkkkkkkkkkkk',9:'7:kkllllllllllllllkk',10:'6:kllmmmmmmmmmmmmmmllk',11:'6:klmmmmmmmmmmmmmmmmlk',12:'5:kmmmmmmmmmmmmmmmmmmmmk',13:'5:kmmmmmmmmmmmmmmmmmmmmk',14:'5:kdmmdmmmmmmmmmmmdmdk',15:'5:kddmmccccccccccmmdk',16:'6:kddmckcccccckcmdk',17:'6:kdddcceeeeeeccddk',18:'7:kkddccccccccddkk',19:'10:kkkkkkkkkkkk'}],
+    ['mascot-ear',{8:'3:qq..................qq',9:'2:qrrk................krrq',10:'4:rk................kr',11:'2:qqrk................krqq',12:'1:qrrrk................krrrq',13:'4:rk................kr',14:'2:qqrk................krqq',15:'3:qrk................krq'}],
+    ['mascot-eyes',{12:'9:kw..........kw',13:'9:ee..........ee'}],
+    ['mascot-accessory',{4:'5:bbb',5:'4:bww.b.................bb',6:'4:b...b................bw.b',7:'5:bbb..................bb',11:'28:bb',12:'28:bb',19:'10:uuuuuuuuuuuu',20:'9:kuuuuugguuuuuk',21:'10:uuuuugguuuuu',22:'11:uu......uu'}]
+  ]
+];
+
+const ornaments={
+  1:{1:'11:g...gg...g',2:'10:gyg..gyg..gyg',3:'10:gyggggggggyg',4:'10:goooooooooog',5:'11:gggggggggg'},
+  2:{1:'14:mmmm',2:'12:mmmmm',3:'11:mmmm',4:'11:mmmm',5:'12:mmmmm',6:'14:mmmm'},
+  3:{1:'5:y....................s',2:'4:ygy..................svs',3:'3:ygggy................svvvs',4:'4:ygy..................svs',5:'5:y....................s'},
+  4:{1:'6:dl..................ld',2:'5:ded..................ded',3:'5:dedl................lded',4:'6:ded................ded',5:'7:de................ed'},
+  5:{1:'15:ww',2:'14:wbbw',3:'13:wbbbbw',4:'14:wbbw',5:'15:ww'},
+  6:{1:'15:yy',2:'6:pp......yggy......bb',3:'5:pwwp......yy......bwwb',4:'6:pp................bb'},
+  0:{1:'15:ww',2:'13:vvwwvv',3:'11:vvgwwwwgvv',4:'10:vyyyyyyyyyyv',5:'11:vvvvvvvvvv'}
+};
+
+function compileRows(cls,rowMap,pal){
+  let out=`<g class="${cls}">`;
+  for(const [yStr,spec] of Object.entries(rowMap)){
+    const y=Number(yStr), colon=spec.indexOf(':');
+    const ox=Number(spec.slice(0,colon)), pixels=spec.slice(colon+1);
+    let i=0;
+    while(i<pixels.length){
+      const ch=pixels[i], color=pal[ch];
+      if(!color){i++;continue;}
+      let j=i+1;
+      while(j<pixels.length&&pixels[j]===ch)j++;
+      out+=`<rect x="${ox+i}" y="${y}" width="${j-i}" height="1" fill="${color}"/>`;
+      i=j;
+    }
+  }
+  return out+'</g>';
 }
-function mascotParts(species,coat,shade,cream,accent,g){
-  const fur=`url(#fur${g})`,face=`url(#face${g})`,belly=`url(#belly${g})`;
-  const dark='#3b344c',white='#fffefa';
-  const eyeliner=`<g class="mascot-eyes">${EL(89,102,5.7,7.3,dark)}${EL(132,102,5.7,7.3,dark)}${C(91,98,2.5,'#ffffff')}${C(134,98,2.5,'#ffffff')}${C(92,106,1.1,'#c7b1f3')}${C(135,106,1.1,'#c7b1f3')}</g>`;
-  const cheek=`${EL(75,123,12,6,accent,'opacity=".42"')}${EL(145,123,12,6,accent,'opacity=".42"')}`;
-  const whiskers=`<path d="M77 124l-26-7m26 14l-24 3m90-10l26-7m-26 14l24 3" stroke="#453e55" stroke-width="1.4" opacity=".55" fill="none"/>`;
-  const bodyBase=`<g class="mascot-body">${EL(110,160,63,48,fur)}${EL(110,166,37,33,belly)}${SV('M64 180q-26 1-27 19 15 12 40 0Z',fur)}${SV('M154 180q26 1 27 19-15 12-40 0Z',fur)}${EL(67,197,16,7,coat)}${EL(153,197,16,7,coat)}${C(64,199,2.7,cream)}${C(153,199,2.7,cream)}</g>`;
-  const headBase=(shape)=>`<g class="mascot-head">${shape}${EL(72,80,18,15,cream,'opacity=".12"')}`;
-  switch(species){
-  case 0: {
-    const tail=`<g class="mascot-tail">${SV('M157 151q55-48 42-8-5 20-29 30-8-15-21-22Z',fur,'stroke="'+shade+'" stroke-width="3"')}${SV('M186 120q21-8 16 10l-15-2Z',cream)}</g>`;
-    const ears=`<g class="mascot-ear">${SV('M63 76L57 22Q54 17 67 28L90 55Z',fur,'stroke="'+shade+'" stroke-width="3"')}${SV('M153 76L164 25Q167 17 155 29L132 53Z',fur,'stroke="'+shade+'" stroke-width="3"')}${SV('M67 57l-2-25 19 22Z','#f0b4c9')}${SV('M151 56l6-24-19 23Z','#f0b4c9')}</g>`;
-    const faceShape=SV('M61 91Q59 52 108 52q54 0 52 42 8 46-51 65-62-18-48-68Z',face,'stroke="'+shade+'" stroke-width="2.4"');
-    const muzzle=`${EL(99,128,21,13,cream)}${EL(123,128,20,13,cream)}${SV('M104 126l12-1-6 8Z','#9e6c7c')}${SV('M110 133q-7 7-12 3m12-3q8 7 13 3','none','stroke="'+dark+'" stroke-width="1.5"')}`;
-    const earTuft=`${SV('M74 66q-11-10-7-22l19 16Z',cream,'opacity=".8"')}${SV('M139 61q19-11 17-21l-24 14Z',cream,'opacity=".75"')}`;
-    const fluff=`${SV('M65 136Q44 126 43 141l17 10-4 12 23-12Z',fur)}${SV('M157 135q20-10 20 7l-13 8 5 13-24-13Z',fur)}`;
-    const extras=`<g class="mascot-accessory">${SV('M67 152q44 22 87 0l-10 17q-34 10-67 0Z','#685083','stroke="#d7b7eb" stroke-width="2"')}${C(109,165,6,'#dcba70')}${SV('M103 165h12m-6-6v12','none','stroke="#fff7d8" stroke-width="1.5"')}</g>`;
-    const headset=`<g class="mascot-accessory">${SV('M57 103Q36 31 105 25q73-4 61 78','none','stroke="#40374e" stroke-width="13" stroke-linecap="round"')}${SV('M57 103Q36 31 105 25q73-4 61 78','none','stroke="#d7b574" stroke-width="2" stroke-linecap="round"')}${EL(59,100,13,25,'#473650','stroke="#d8b270" stroke-width="3"')}${EL(163,100,13,25,'#473650','stroke="#d8b270" stroke-width="3"')}${C(59,99,5,'#e0b978')}${C(163,99,5,'#e0b978')}</g>`;
-    return `${tail}${bodyBase}${fluff}${headBase(ears+faceShape+earTuft)}${muzzle}${cheek}${eyeliner}${whiskers}</g>${headset}${extras}`;
-  }
-  case 1: {
-    const tail=`<g class="mascot-tail">${SV('M157 154Q187 113 202 118q24 27-9 52-25 16-49 9Z',fur,'stroke="'+shade+'" stroke-width="3"')}${SV('M195 129q17 24-11 38l-10-11q23 1 21-27Z',cream)}</g>`;
-    const ears=`<g class="mascot-ear">${SV('M56 85L39 10Q43 8 56 18L91 58Z',fur,'stroke="'+shade+'" stroke-width="2"')}${SV('M164 85L184 10Q181 8 169 18L129 59Z',fur,'stroke="'+shade+'" stroke-width="2"')}${SV('M57 58L49 27l32 32Z','#cb6c68')}${SV('M161 59l10-32-33 32Z','#cb6c68')}</g>`;
-    const head=SV('M61 85Q61 48 109 49Q166 51 164 90l-12 39-43 34-47-34Z',face,'stroke="'+shade+'" stroke-width="2"');
-    const blaze=SV('M71 96q14 2 39 31 23-29 39-31-1 28-39 58-40-28-39-58Z',cream);
-    const eyes=`<g class="mascot-eyes">${SV('M79 100q10-9 20-1','none','stroke="'+dark+'" stroke-width="5" stroke-linecap="round"')}${SV('M123 99q10-9 20 0','none','stroke="'+dark+'" stroke-width="5" stroke-linecap="round"')}${C(92,99,1.4,white)}${C(133,99,1.4,white)}</g>`;
-    const muzzle=`${SV('M99 128l21 0-10 14Z',dark)}${SV('M109 143q-7 8-15 3m15-3q7 8 16 3','none','stroke="'+dark+'" stroke-width="1.5"')}`;
-    return `${tail}${bodyBase}${headBase(ears+head+blaze)}${cheek}${eyes}${muzzle}</g><g class="mascot-accessory">${SV('M73 151q39 20 77 0l-11 22-23-7-23 8Z','#8f5572','stroke="#edbdd7" stroke-width="2"')}${SV('M117 165q20 6 30 27l-20-5-15-16Z','#8f5572')}</g>`;
-  }
-  case 2: {
-    const wings=`<g class="mascot-wing">${SV('M60 127Q18 133 30 186q12 10 41-8l8-24Z',fur,'stroke="'+shade+'" stroke-width="2.5"')}${SV('M160 128q42 4 30 57-19 20-45-8l-6-25Z',fur,'stroke="'+shade+'" stroke-width="2.5"')}${SV('M36 162l27-11-7 22Z',cream)}${SV('M182 162l-28-10 8 23Z',cream)}</g>`;
-    const head=SV('M59 87q-4-34 27-46l18 11 8-16 11 15 18-10q39 16 22 53 0 53-52 63-61-6-52-70Z',face,'stroke="'+shade+'" stroke-width="3"');
-    const ears=`${SV('M60 69l-9-26 31 12Z',fur)}${SV('M160 69l9-26-31 12Z',fur)}`;
-    const eyes=`<g class="mascot-eyes">${C(88,99,26,'#faf4da','stroke="'+shade+'" stroke-width="2"')}${C(131,99,26,'#faf4da','stroke="'+shade+'" stroke-width="2"')}${C(88,99,15,'#cf9a58')}${C(131,99,15,'#cf9a58')}${C(88,99,10,'#38334a')}${C(131,99,10,'#38334a')}${C(84,94,4,white)}${C(127,94,4,white)}</g>`;
-    const beak=SV('M103 117q8 1 16 0l-8 16Z','#e9b65d','stroke="#bc8b55" stroke-width="1"');
-    const feathers=SV('M94 149l16 15 16-15-16 5Z',cream);
-    return `${bodyBase}${wings}${headBase(ears+head)}${eyes}${beak}${feathers}${SV('M65 80q13-12 26 1m41 0q13-13 26-1','none','stroke="'+shade+'" stroke-width="3" stroke-linecap="round"')}</g><g class="mascot-accessory">${SV('M73 156q38 12 75 0l-14 9-24 26-23-26Z','#7667aa')}${C(111,172,7,'#d8b874')}${SV('M108 169h7v7h-7Z','#f6edcf')}</g>`;
-  }
-  case 3: {
-    const ears=`<g class="mascot-ear">${SV('M73 78q-17-67 4-73 21-3 19 64Z',fur,'stroke="'+shade+'" stroke-width="2"')}${SV('M123 71Q108-4 131 3q20 2 15 75Z',fur,'stroke="'+shade+'" stroke-width="2"')}${SV('M78 60q-8-47 2-48 11 5 12 50Z','#ecb2ce')}${SV('M131 62q-7-45 2-50 12 5 9 52Z','#ecb2ce')}</g>`;
-    const head=SV('M60 96q-7-35 49-43 59 9 55 47 12 56-54 63-68-3-54-67Z',face,'stroke="'+shade+'" stroke-width="2"');
-    const muzzle=`${EL(99,127,22,15,cream)}${EL(122,127,22,15,cream)}${SV('M105 124l11 0-6 6Z','#d878a5')}${SV('M110 133q-5 5-8 2m8-2q6 5 9 2','none','stroke="'+dark+'" stroke-width="1.5"')}${SV('M104 137v8m10-8v8','none','stroke="#fff" stroke-width="3"')}`;
-    return `${bodyBase}${headBase(ears+head)}${cheek}${eyeliner}${muzzle}</g><g class="mascot-accessory">${SV('M138 168l18-19 12 5-23 26Z','#e7a44f')}${SV('M145 166l8-8m-3 14l8-11','none','stroke="#fff6ba" stroke-width="1.8"')}</g>`;
-  }
-  case 4: {
-    const ears=`<g class="mascot-ear">${C(68,65,24,fur,'stroke="'+shade+'" stroke-width="3"')}${C(152,65,24,fur,'stroke="'+shade+'" stroke-width="3"')}${C(68,65,13,'#e6aa9a')}${C(152,65,13,'#e6aa9a')}</g>`;
-    const head=SV('M55 99q-2-47 55-49 57 3 55 51 5 53-55 66-62-10-55-68Z',face,'stroke="'+shade+'" stroke-width="3"');
-    const muzzle=`${EL(110,130,34,24,cream)}${EL(110,122,13,9,dark)}${SV('M110 130v10m-12-3q12 10 24 0','none','stroke="'+dark+'" stroke-width="2.2" stroke-linecap="round"')}`;
-    return `${bodyBase}${headBase(ears+head)}${eyeliner}${muzzle}${cheek}</g><g class="mascot-accessory">${SV('M81 158q32 13 63 0l-5 20q-31 7-54 0Z','#617c73','stroke="#e3d5a3" stroke-width="2"')}${C(111,175,8,'#e7c282')}${C(111,175,4,'#fff3d0')}</g>`;
-  }
-  case 5: {
-    const tail=`<g class="mascot-tail">${SV('M155 154q62-33 48 14-3 13-27 11-6-16-21-15Z',fur,'stroke="'+shade+'" stroke-width="3"')}${SV('M196 154l12-15-5 21Z','#e6ca8a')}</g>`;
-    const wings=`<g class="mascot-wing">${SV('M54 118L15 72l5 85 44 15Z','#6f76ae','stroke="#b6c6f1" stroke-width="3"')}${SV('M166 118l39-46-5 85-44 15Z','#6f76ae','stroke="#b6c6f1" stroke-width="3"')}${SV('M27 101l30 38-26-10Zm166 0l-30 38 26-10Z','#d5bbf1')}</g>`;
-    const horns=`<g class="mascot-ear">${SV('M78 72L67 25l38 28Z','#dcc9a5','stroke="#fff6d8" stroke-width="2"')}${SV('M142 72l12-47-39 28Z','#dcc9a5','stroke="#fff6d8" stroke-width="2"')}${SV('M101 55L110 21l10 34Z','#e0c5e0')}</g>`;
-    const head=SV('M59 91q3-34 51-38 51 5 51 40 5 44-36 65l-16 3q-53-12-50-70Z',face,'stroke="'+shade+'" stroke-width="2.7"');
-    const snout=`${SV('M102 123q28-5 51 9-12 22-36 14Z',cream,'stroke="'+shade+'" stroke-width="1"')}${C(141,135,4,'#4c536f')}${C(122,134,2,'#7582ae')}${SV('M119 143l10 4 14-4','none','stroke="#495372" stroke-width="1.5"')}`;
-    const scales=`${SV('M80 67l9-10 10 11-8 8Z','#b6cced')}${SV('M109 57l8-11 10 15-10 8Z','#b6cced')}`;
-    return `${tail}${bodyBase}${wings}${headBase(horns+head+scales)}${eyeliner}${snout}${cheek}</g><g class="mascot-accessory">${SV('M93 161l17-12 17 12-17 31Z','#b7a1e0','stroke="#f1e2fa" stroke-width="2"')}${C(110,163,6,'#fce8bb')}</g>`;
-  }
-  case 6: {
-    const ears=`<g class="mascot-ear">${C(67,63,27,'#434354')}${C(153,63,27,'#434354')}${C(67,63,15,'#797788')}${C(153,63,15,'#797788')}</g>`;
-    const head=SV('M54 97q-4-46 56-49 60 3 56 50 6 53-56 65-66-9-56-66Z',face,'stroke="#727081" stroke-width="2"');
-    const patches=`${EL(87,103,23,27,'#424256','transform="rotate(-13 87 103)"')}${EL(133,103,23,27,'#424256','transform="rotate(13 133 103)"')}`;
-    const pandaEyes=`<g class="mascot-eyes">${EL(87,105,6,8,'#fff')}${EL(133,105,6,8,'#fff')}${C(87,107,3,'#272437')}${C(133,107,3,'#272437')}${C(85,103,2,'#fff')}${C(131,103,2,'#fff')}</g>`;
-    const muzzle=`${EL(110,128,25,16,cream)}${EL(110,122,9,5,'#494659')}${SV('M110 127v7m-11-3q11 9 22 0','none','stroke="#494659" stroke-width="1.5"')}`;
-    const bamboo=`<g class="mascot-accessory">${SV('M156 186l22-80','none','stroke="#398e6e" stroke-width="5" stroke-linecap="round"')}${SV('M174 126q-37-27-27-46 29 13 27 46Z','#72b69a')}${SV('M166 149q30-39 47-18-12 24-47 18Z','#72b69a')}${SV('M170 130l-13-40m11 56l32-11','none','stroke="#bfe0a6" stroke-width="1.5"')}</g>`;
-    return `${bodyBase}${headBase(ears+head+patches)}${pandaEyes}${muzzle}${cheek}</g>${bamboo}`;
-  }
-  default: {
-    const gills=`<g class="mascot-ear">${SV('M64 83q-42-39-40-24m43 38q-50-3-52 14m50 0q-46 33-56 18','none','stroke="#d978a5" stroke-width="11" stroke-linecap="round"')}${SV('M157 83q42-39 40-24m-43 38q50-3 52 14m-50 0q46 33 56 18','none','stroke="#d978a5" stroke-width="11" stroke-linecap="round"')}${C(29,58,8,'#f5c4d9')}${C(21,109,7,'#f5c4d9')}${C(199,58,8,'#f5c4d9')}${C(201,112,7,'#f5c4d9')}</g>`;
-    const tail=`<g class="mascot-tail">${SV('M153 156q55-24 51 21-17 23-49-1Z',fur,'stroke="'+shade+'" stroke-width="2"')}${SV('M188 169l-6-22 24 24Z',cream)}</g>`;
-    const head=SV('M50 91q8-48 61-47 59 1 60 53 9 54-62 68-69-15-59-74Z',face,'stroke="'+shade+'" stroke-width="2.4"');
-    const fin=`${SV('M96 51l15-22 15 22Z',cream)}${SV('M73 54l-9-24 22 20Z',cream)}`;
-    const bubbles=`<g class="mascot-accessory">${C(36,37,11,'none','stroke="#b2e8f6" stroke-width="2.4"')}${C(183,32,8,'none','stroke="#b2e8f6" stroke-width="2.2"')}${C(196,73,6,'none','stroke="#b2e8f6" stroke-width="2"')}${C(38,34,2,'#fff')}</g>`;
-    return `${tail}${bodyBase}${headBase(gills+head+fin)}${eyeliner}${cheek}${EL(110,126,22,13,cream)}${SV('M104 124l12 0-6 8Z','#b25e89')}${SV('M110 134q-10 8-15 0m15 0q10 8 15 0','none','stroke="'+dark+'" stroke-width="1.5"')}</g>${bubbles}`;
-  }
-  }
+
+function mascotOrnament(evolution,aura){
+  if(evolution<=0)return `<g class="mascot-ornament"><rect x="4" y="5" width="1" height="1" fill="#fff8d4"/><rect x="27" y="4" width="1" height="1" fill="${aura}"/></g>`;
+  return compileRows('mascot-ornament',ornaments[evolution%7],ornPal);
 }
-function portrait(level,style='') {
-  const {species,evolution}=petInfo(level);
-  const [coat,shade,cream,accent,magical]=mascotPalettes[species];
-  const u=String(++portraitCounter);
-  const evolved=evolution?['','#eec573','#8dabe5','#b8e3d2','#d8b4dd'][evolution%5]:magical;
-  const defs=`<defs>
-    <radialGradient id="fur${u}" cx="32%" cy="22%" r="79%"><stop offset="0" stop-color="${cream}"/><stop offset=".20" stop-color="${coat}"/><stop offset=".76" stop-color="${coat}"/><stop offset="1" stop-color="${shade}"/></radialGradient>
-    <radialGradient id="face${u}" cx="34%" cy="18%" r="83%"><stop offset="0" stop-color="${cream}"/><stop offset=".22" stop-color="${coat}"/><stop offset=".81" stop-color="${coat}"/><stop offset="1" stop-color="${shade}"/></radialGradient>
-    <linearGradient id="belly${u}" x1=".2" y1="0" x2=".8" y2="1"><stop offset="0" stop-color="${cream}"/><stop offset="1" stop-color="${coat}"/></linearGradient>
-    <radialGradient id="aura${u}" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="${evolved}" stop-opacity=".31"/><stop offset="1" stop-color="${evolved}" stop-opacity="0"/></radialGradient>
-    <filter id="glow${u}" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="3" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-    <filter id="shadow${u}" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="4"/></filter>
-  </defs>`;
-  const aura=`<g class="mascot-atmosphere">${C(110,108,101,`url(#aura${u})`)}${C(110,108,89,'none',`stroke="${evolved}" stroke-opacity=".12" stroke-width="1" stroke-dasharray="3 8"`)}${EL(108,208,72,7,'#3b35444f',`filter="url(#shadow${u})"`)}</g>`;
-  const sparkle=`<g class="mascot-sparkles" opacity=".83"><path d="M31 51l3 7 7 3-7 3-3 7-3-7-7-3 7-3Z" fill="${evolved}"/><path d="M185 94l4 8 8 4-8 4-4 8-4-8-8-4 8-4Z" fill="#e8d6aa"/><circle cx="180" cy="52" r="2.1" fill="#fff7d9"/><circle cx="42" cy="159" r="2.8" fill="#d8c0f2"/></g>`;
-  const art=mascotParts(species,coat,shade,cream,accent,u);
-  const ornament=mascotOrnament(species,evolution,evolved,u);
-  const isPreview=String(style).includes('gallery-art');
-  const actionClass=(!isPreview&&s.petReaction>0&&s.petPose!=='sleep')?' reacted':'';
-  const sleep=s.petPose==='sleep'&&!isPreview?' is-sleeping':'';
-  return `<span class="pet-art premium-pet ${style}${actionClass}${sleep}" data-species="${species}" aria-label="${html(petInfo(level).name)}" role="img"><svg viewBox="0 0 220 220" xmlns="http://www.w3.org/2000/svg">${defs}${aura}<g class="mascot-main">${art}${ornament}</g>${sparkle}<g class="mascot-react-hearts"><path d="M179 52c-11-18-24 0 0 19 24-19 11-37 0-19Z" fill="#ef88b7"/><path d="M48 28c-8-13-17 0 0 12 17-12 8-25 0-12Z" fill="#e5b1df"/></g></svg></span>`;
+
+function portrait(level,style=''){
+  const {species,evolution,name}=petInfo(level);
+  const pal=palettes[species], aura=auraColors[species];
+  const atm=`<g class="mascot-atmosphere"><rect x="6" y="4" width="20" height="24" fill="${aura}" fill-opacity=".14"/><rect x="8" y="30" width="16" height="1" fill="#2a2038" fill-opacity=".30"/></g>`;
+  const body=sprites[species].map(([cls,rows])=>compileRows(cls,rows,pal)).join('');
+  const orn=mascotOrnament(evolution,aura);
+  const spark=`<g class="mascot-sparkles"><rect x="3" y="8" width="1" height="1" fill="${aura}"/><rect x="28" y="10" width="1" height="1" fill="#fff6cc"/><rect x="2" y="21" width="1" height="1" fill="#d8c0f2"/></g>`;
+  const hearts=`<g class="mascot-react-hearts"><rect x="24" y="4" width="2" height="1" fill="#ef88b7"/><rect x="27" y="4" width="2" height="1" fill="#ef88b7"/><rect x="24" y="5" width="5" height="2" fill="#ef88b7"/><rect x="25" y="7" width="3" height="1" fill="#ef88b7"/><rect x="26" y="8" width="1" height="1" fill="#ef88b7"/></g>`;
+  const zzz=`<g class="mascot-sleep-zzz"><rect x="24" y="4" width="3" height="1" fill="#dbe6ff"/><rect x="25" y="5" width="1" height="1" fill="#dbe6ff"/><rect x="24" y="6" width="3" height="1" fill="#dbe6ff"/><rect x="27" y="2" width="2" height="1" fill="#f7e8a8"/><rect x="27" y="3" width="2" height="1" fill="#f7e8a8"/></g>`;
+  const actionClass=(s.petReaction>0&&s.petPose!=='sleep')?' reacted':'';
+  const sleep=s.petPose==='sleep'?' is-sleeping':'';
+  return `<span class="pet-art premium-pet ${style}${actionClass}${sleep}" data-species="${species}" aria-label="${html(name)}" role="img"><svg viewBox="0 0 32 32" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg">${atm}<g class="mascot-main">${body}${orn}</g>${spark}${hearts}${zzz}</svg></span>`;
 }
 
 const params=new URLSearchParams(location.hash.slice(1));

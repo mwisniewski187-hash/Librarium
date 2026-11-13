@@ -34,8 +34,9 @@ internal val LibraryWarmAccent = Color(0xFFEACFAD)
 private data class Destination(val short: String, val subtitle: String, val icon: ImageVector)
 private val destinations = listOf(
     Destination("Biblioteka", "Moje książki", Icons.Rounded.AutoStories),
-    Destination("Odkrywaj", "Katalogi i źródła", Icons.Rounded.Explore),
-    Destination("Pobieranie", "Twoje transfery", Icons.Rounded.Download),
+    Destination("Klub RPG", "Pupil i zadania", Icons.Rounded.Pets),
+    Destination("Katalogi", "Szukaj online", Icons.Rounded.Explore),
+    Destination("Pobrania", "Twoje transfery", Icons.Rounded.Download),
     Destination("Ustawienia", "Dopasuj czytnik", Icons.Rounded.Tune)
 )
 
@@ -102,7 +103,7 @@ internal fun EditorialNavigationFrame(
             ) {
                 EditorialBrand(inverse = true)
                 Spacer(Modifier.height(48.dp))
-                Text("TWOJA PRZESTRZEŃ", color = Color.White.copy(alpha = .52f),
+                Text("CZYTELNIA", color = Color.White.copy(alpha = .52f),
                     fontSize = 10.sp, letterSpacing = 1.15.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(start = 12.dp))
                 Spacer(Modifier.height(14.dp))
@@ -149,7 +150,7 @@ internal fun EditorialNavigationFrame(
                         fontSize = 17.sp, lineHeight = 21.sp,
                         fontFamily = FontFamily.Serif, color = Color.White)
                     Spacer(Modifier.height(7.dp))
-                    Text("LIBRARIUM • EDYCJA 32",
+                    Text("LIBRARIUM • v0.43",
                         color = Color.White.copy(alpha = .57f),
                         letterSpacing = .7.sp, fontSize = 9.sp)
                 }
@@ -164,7 +165,7 @@ internal fun EditorialNavigationFrame(
                 tonalElevation = 2.dp
             ) {
                 Row(
-                    Modifier.fillMaxWidth().height(76.dp).padding(horizontal = 9.dp),
+                    Modifier.fillMaxWidth().height(74.dp).padding(horizontal = 4.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -174,22 +175,23 @@ internal fun EditorialNavigationFrame(
                             Modifier.weight(1f).fillMaxHeight()
                                 .clip(RoundedCornerShape(13.dp))
                                 .clickable { onSelect(index) }
-                                .padding(vertical = 8.dp),
+                                .padding(vertical = 8.dp, horizontal = 2.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
                             Box(
-                                Modifier.width(51.dp).height(32.dp)
-                                    .clip(RoundedCornerShape(16.dp))
+                                Modifier.width(46.dp).height(30.dp)
+                                    .clip(RoundedCornerShape(15.dp))
                                     .background(if (active) scheme.primaryContainer else Color.Transparent),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(destination.icon, contentDescription = destination.short,
-                                    modifier = Modifier.size(21.dp),
+                                    modifier = Modifier.size(20.dp),
                                     tint = if (active) scheme.primary else scheme.onSurfaceVariant)
                             }
                             Spacer(Modifier.height(4.dp))
                             Text(destination.short, fontSize = 10.sp,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 color = if (active) scheme.primary else scheme.onSurfaceVariant,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
                         }
@@ -230,7 +232,7 @@ internal fun EditorialBrand(inverse: Boolean = false) {
         Column {
             Text("Librarium", fontSize = 19.sp, letterSpacing = -.25.sp,
                 fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, color = labelColor)
-            Text("TWÓJ CZYTNIK", fontSize = 9.sp, letterSpacing = 1.3.sp,
+            Text("CYFROWA BIBLIOTEKA", fontSize = 9.sp, letterSpacing = 1.1.sp,
                 color = labelColor.copy(alpha = .62f))
         }
     }

@@ -23,19 +23,98 @@ data class CatalogBook(
     val downloadUrl: String?,
     val provider: String,
     val detailsUrl: String? = null,
-    val description: String = ""
+    val description: String = "",
+    val fileSize: String = ""
 )
 
 class RemoteCatalog(private val context: Context) {
-    private fun connection(url: String): HttpURLConnection {
+    companion object {
+        val SUPPORTED_DOWNLOAD_FORMATS = setOf(
+            "epub", "pdf", "fb2", "fb2.zip", "mobi", "azw", "azw3", "txt", "md", "html", "cbz"
+        )
+        private const val MAX_DOWNLOAD_BYTES = 150L * 1024L * 1024L
+
+        fun normalizeFormat(raw: String?): String? {
+            val clean = raw.orEmpty().trim().lowercase(java.util.Locale.ROOT).removePrefix(".")
+            return when (clean) {
+                "htm" -> "html"
+                in SUPPORTED_DOWNLOAD_FORMATS -> clean
+                else -> null
+            }
+        }
+
+        fun resolveExtension(
+            url: String,
+            contentDisposition: String?,
+            contentType: String?,
+            fallbackExt: String
+        ): String {
+            val fromDisposition = extractFilenameExtension(parseFilenameFromDisposition(contentDisposition))
+            if (fromDisposition != null) return fromDisposition
+
+            val path = runCatching { java.net.URI(url).path }.getOrNull().orEmpty()
+            val fromUrl = extractFilenameExtension(path)
+            if (fromUrl != null) return fromUrl
+
+            val mime = contentType.orEmpty().substringBefore(';').trim().lowercase(java.util.Locale.ROOT)
+            val fromMime = when (mime) {
+                "application/epub+zip" -> "epub"
+                "application/pdf" -> "pdf"
+                "application/x-mobipocket-ebook" -> "mobi"
+                "application/vnd.amazon.ebook" -> "azw"
+                "application/x-fictionbook+xml", "application/fictionbook+xml" -> "fb2"
+                "application/vnd.comicbook+zip", "application/x-cbz" -> "cbz"
+                "text/plain" -> "txt"
+                "text/markdown", "text/x-markdown" -> "md"
+                "text/html" -> "html"
+                else -> null
+            }
+            if (fromMime != null) return fromMime
+
+            return normalizeFormat(fallbackExt) ?: "epub"
+        }
+
+        internal fun parseFilenameFromDisposition(disposition: String?): String? {
+            if (disposition.isNullOrBlank()) return null
+            val utf8Match = Regex("filename\\*=\\s*(?:UTF-8|utf-8)''([^;\\r\\n]+)").find(disposition)
+            if (utf8Match != null) {
+                return runCatching { java.net.URLDecoder.decode(utf8Match.groupValues[1], "UTF-8") }
+                    .getOrNull()?.trim('"', ' ')
+            }
+            val plainMatch = Regex("filename\\s*=\\s*\"?([^\";\\r\\n]+)\"?").find(disposition)
+            return plainMatch?.groupValues?.get(1)?.trim('"', ' ')
+        }
+
+        private fun extractFilenameExtension(nameOrPath: String?): String? {
+            val lower = nameOrPath.orEmpty().trim().lowercase(java.util.Locale.ROOT)
+            if (lower.isBlank()) return null
+            if (lower.endsWith(".fb2.zip")) return "fb2.zip"
+            val dot = lower.lastIndexOf('.')
+            if (dot < 0 || dot == lower.lastIndex) return null
+            return normalizeFormat(lower.substring(dot + 1))
+        }
+    }
+
+    private fun connection(
+        url: String,
+        extraHeaders: Map<String, String> = emptyMap(),
+        accept: String = "application/json"
+    ): HttpURLConnection {
         SafeSourceUrl.https(url)
         val parsed = URL(url)
         return (parsed.openConnection() as HttpURLConnection).apply {
             connectTimeout = 12_000
             readTimeout = 22_000
             instanceFollowRedirects = false
-            setRequestProperty("User-Agent", "Librarium/0.6 Android")
-            setRequestProperty("Accept", "application/json")
+            setRequestProperty("User-Agent", "Librarium/0.43 Android")
+            setRequestProperty("Accept", accept)
+            extraHeaders.forEach { (key, value) ->
+                if (!key.contains('\r') && !key.contains('\n') &&
+                    !value.contains('\r') && !value.contains('\n') && value.isNotBlank()
+                ) {
+                    setRequestProperty(key, value)
+                }
+            }
         }
     }
 
@@ -197,12 +276,32 @@ class RemoteCatalog(private val context: Context) {
         } finally { conn.disconnect() }
     }
 
-    suspend fun download(book: CatalogBook, onProgress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
+    suspend fun download(book: CatalogBook, onProgress: (Float) -> Unit): File =
+        download(book, emptyMap(), onProgress)
+
+    suspend fun download(
+        book: CatalogBook,
+        extraHeaders: Map<String, String>,
+        onProgress: (Float) -> Unit
+    ): File {
         val link = book.downloadUrl ?: throw IOException("Dostawca nie udostępnia bezpośredniego linku")
-        if (book.format !in listOf("epub", "pdf")) throw IOException("Format ${book.format} nie jest obsługiwany")
-        var currentUrl = link
-        var active = connection(currentUrl)
-        val temporary = File(context.cacheDir, "download-${UUID.randomUUID()}.${book.format}")
+        val normalizedFormat = normalizeFormat(book.format)
+            ?: throw IOException("Format ${book.format} nie jest obsługiwany")
+        return downloadToTemp(link, normalizedFormat, extraHeaders, onProgress)
+    }
+
+    suspend fun downloadToTemp(
+        url: String,
+        fallbackExt: String = "epub",
+        headers: Map<String, String> = emptyMap(),
+        onProgress: (Float) -> Unit = {}
+    ): File = withContext(Dispatchers.IO) {
+        val normalizedFallback = normalizeFormat(fallbackExt)
+            ?: throw IOException("Format $fallbackExt nie jest obsługiwany")
+        val initialHost = SafeSourceUrl.https(url).host.lowercase(java.util.Locale.ROOT)
+        var currentUrl = url
+        var active = connection(currentUrl, headers, "*/*")
+        var temporary: File? = null
         try {
             for (step in 0..4) {
                 val code = active.responseCode
@@ -210,30 +309,51 @@ class RemoteCatalog(private val context: Context) {
                 if (step == 4) throw IOException("Zbyt wiele przekierowań")
                 val location = active.getHeaderField("Location") ?: throw IOException("Przekierowanie bez adresu")
                 currentUrl = URL(URL(currentUrl), location).toString()
+                val nextHost = SafeSourceUrl.https(currentUrl).host.lowercase(java.util.Locale.ROOT)
+                val sameDomain = nextHost == initialHost || nextHost.endsWith(".$initialHost")
+                val forwardHeaders = if (sameDomain) headers else headers.filterKeys {
+                    !it.equals("Cookie", ignoreCase = true) && !it.equals("Authorization", ignoreCase = true)
+                }
                 active.disconnect()
-                active = connection(currentUrl)
+                active = connection(currentUrl, forwardHeaders, "*/*")
             }
             if (active.responseCode !in 200..299) throw IOException("Pobieranie: HTTP ${active.responseCode}")
+            val contentType = active.contentType
+            val mime = contentType.orEmpty().substringBefore(';').trim().lowercase(java.util.Locale.ROOT)
+            if ((mime == "text/html" || mime == "application/xhtml+xml") && normalizedFallback != "html") {
+                throw IOException("Serwer zwrócił stronę HTML zamiast pliku książki")
+            }
+            val resolvedExt = resolveExtension(
+                url = currentUrl,
+                contentDisposition = active.getHeaderField("Content-Disposition"),
+                contentType = contentType,
+                fallbackExt = normalizedFallback
+            )
+            if (resolvedExt !in SUPPORTED_DOWNLOAD_FORMATS) {
+                throw IOException("Format $resolvedExt nie jest obsługiwany")
+            }
             val length = active.contentLengthLong
-            if (length > 150L * 1024L * 1024L) throw IOException("Plik przekracza 150 MB")
+            if (length > MAX_DOWNLOAD_BYTES) throw IOException("Plik przekracza 150 MB")
+            val targetFile = File(context.cacheDir, "download-${UUID.randomUUID()}.$resolvedExt")
+            temporary = targetFile
             active.inputStream.use { input ->
-                temporary.outputStream().use { out ->
+                targetFile.outputStream().use { out ->
                     val buffer = ByteArray(16 * 1024)
                     var copied = 0L
                     while (true) {
                         val bytes = input.read(buffer)
                         if (bytes == -1) break
                         copied += bytes
-                        if (copied > 150L * 1024L * 1024L) throw IOException("Plik przekracza 150 MB")
+                        if (copied > MAX_DOWNLOAD_BYTES) throw IOException("Plik przekracza 150 MB")
                         out.write(buffer, 0, bytes)
                         if (length > 0) onProgress((copied.toFloat() / length).coerceIn(0f, 1f))
                     }
                 }
             }
             onProgress(1f)
-            temporary
+            targetFile
         } catch (e: Exception) {
-            temporary.delete()
+            temporary?.delete()
             throw e
         } finally { active.disconnect() }
     }
