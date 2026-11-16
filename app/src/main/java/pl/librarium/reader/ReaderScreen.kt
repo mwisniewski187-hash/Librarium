@@ -42,6 +42,7 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.*
 import androidx.compose.material.icons.rounded.*
@@ -52,8 +53,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -77,9 +80,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.selection.SelectionContainer
 import kotlinx.coroutines.delay
+import pl.librarium.CompanionPortrait
 import pl.librarium.ReadingGame
 import pl.librarium.ReadingRewards
 import pl.librarium.data.Bookmark
+import pl.librarium.data.BuiltinOfflineLexicon
 import pl.librarium.data.LibraryDb
 import pl.librarium.data.LocalBook
 import pl.librarium.data.ReaderNote
@@ -334,6 +339,31 @@ fun ReaderScreen(
     var notes by remember(book.id) { mutableStateOf(db.readerNotes(book.id)) }
     var footnoteText by remember(book.id) { mutableStateOf("") }
     var showFootnote by remember { mutableStateOf(false) }
+    var activeFootnote by remember(book.id) { mutableStateOf<EpubFootnote?>(null) }
+    var showAllChapterFootnotes by remember(book.id) { mutableStateOf(false) }
+    var pageFrameMode by remember(book.id) {
+        mutableIntStateOf(prefs.getInt("pageFrameMode", 0).coerceIn(0, 2))
+    }
+    var bookmarkCompanion by remember(book.id) {
+        mutableStateOf(prefs.getBoolean("bookmarkCompanion", true))
+    }
+    var lastActivityElapsedMs by remember(book.id) {
+        mutableLongStateOf(android.os.SystemClock.elapsedRealtime())
+    }
+    var companionSleeping by remember(book.id) { mutableStateOf(false) }
+    var companionSparkleUntilMs by remember(book.id) { mutableLongStateOf(0L) }
+    var companionSparkling by remember(book.id) { mutableStateOf(false) }
+    var companionReactionKey by remember(book.id) { mutableIntStateOf(0) }
+    var companionLevelVersion by remember(book.id) { mutableIntStateOf(0) }
+    var ambientPreset by remember(book.id) {
+        mutableStateOf(AmbientSoundscapePlayer.currentPreset(context))
+    }
+    var ambientVolume by remember(book.id) {
+        mutableFloatStateOf(AmbientSoundscapePlayer.currentVolume(context))
+    }
+    var ambientActive by remember(book.id) {
+        mutableStateOf(AmbientSoundscapePlayer.isPlaying())
+    }
     var showDictionary by remember(book.id) { mutableStateOf(false) }
     var dictionaryWord by remember(book.id) { mutableStateOf("") }
     var dictionaryDefinition by remember(book.id) { mutableStateOf("") }
@@ -409,8 +439,52 @@ fun ReaderScreen(
         }
     }
     val completedChapters = remember(book.id) { mutableSetOf<Int>() }
+    fun noteReaderActivity() {
+        lastActivityElapsedMs = android.os.SystemClock.elapsedRealtime()
+        companionSleeping = false
+    }
     fun markChapterCompleted(doneChapter: Int) {
-        if (completedChapters.add(doneChapter)) onChapterCompleted()
+        if (completedChapters.add(doneChapter)) {
+            companionLevelVersion++
+            companionSparkleUntilMs = android.os.SystemClock.elapsedRealtime() + 4500L
+            companionSparkling = true
+            companionReactionKey++
+            companionSleeping = false
+            onChapterCompleted()
+        }
+    }
+    val currentRewardLevel = remember(book.id, chapter, companionLevelVersion) {
+        val effective = ReadingRewards.totalEffectiveSeconds(context) { db.readingTimeSeconds() }
+        ReadingRewards.progress(effective).level
+    }
+    val activePet = remember(currentRewardLevel) {
+        ReadingRewards.petForLevel(ReadingRewards.selectedPet(context, currentRewardLevel))
+    }
+    LaunchedEffect(book.id, bookmarkCompanion) {
+        if (!bookmarkCompanion) {
+            companionSleeping = false
+            return@LaunchedEffect
+        }
+        while (bookmarkCompanion) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            companionSleeping = (now - lastActivityElapsedMs) > 45_000L
+            companionSparkling = now < companionSparkleUntilMs
+            delay(1000L)
+        }
+    }
+    val chapterFootnotes by produceState<List<EpubFootnote>>(
+        initialValue = emptyList(),
+        archive,
+        chapter
+    ) {
+        value = if (archive == null) {
+            emptyList()
+        } else {
+            withContext(Dispatchers.IO) {
+                runCatching { EpubFootnoteExtractor.extractFootnotes(archive.rawChapter(chapter)) }
+                    .getOrDefault(emptyList())
+            }
+        }
     }
     val chapterWords = remember(archive) { archive?.chapterWordCounts.orEmpty() }
     LaunchedEffect(archive, chapter) {
@@ -483,10 +557,14 @@ fun ReaderScreen(
                 Lifecycle.Event.ON_START -> {
                     foregroundReading.start(android.os.SystemClock.elapsedRealtime())
                     webView?.onResume()
+                    if (ambientActive && ambientPreset != AmbientSoundPreset.OFF && ambientVolume > 0f) {
+                        AmbientSoundscapePlayer.start(context, ambientPreset, ambientVolume)
+                    }
                 }
                 Lifecycle.Event.ON_STOP -> {
                     recordForegroundInterval()
                     webView?.onPause()
+                    AmbientSoundscapePlayer.stop()
                 }
                 else -> Unit
             }
@@ -497,6 +575,7 @@ fun ReaderScreen(
         }
         onDispose {
             recordForegroundInterval()
+            AmbientSoundscapePlayer.stop()
             lifecycle.removeObserver(observer)
         }
     }
@@ -569,6 +648,7 @@ fun ReaderScreen(
     }
     fun changeChapter(newChapter: Int, position: Int = 0, lastPage: Boolean = false) {
         if (chapter == newChapter) return
+        noteReaderActivity()
         tts?.stop()
         speaking = false
         save()
@@ -617,6 +697,7 @@ fun ReaderScreen(
 
     fun turnPage(direction: Int) {
         val epub = archive ?: return
+        noteReaderActivity()
         if (pageMode) {
             val target = pageIndex + direction
             if (target in 0 until pageCount) {
@@ -651,6 +732,7 @@ fun ReaderScreen(
         }
     }
     fun seekWholeBook(destination: Float) {
+        noteReaderActivity()
         if (book.format == "pdf") {
             if (pdfCount <= 0) return
             val fraction = destination.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
@@ -712,6 +794,7 @@ fun ReaderScreen(
     }
 
     fun addCurrentBookmark() {
+        noteReaderActivity()
         val place = if (pageMode) -(pageIndex + 1) else (webView?.scrollY ?: scroll)
         val label = if (pageMode)
             "Rozdział " + (chapter + 1) + ", strona " + (pageIndex + 1)
@@ -747,6 +830,7 @@ fun ReaderScreen(
 
     fun turnPdf(direction: Int) {
         if (pdfCount <= 0) return
+        noteReaderActivity()
         val twoUp = pdfColumns == 2
         val target = if (direction > 0) {
             PdfSpread.next(pdfPage, pdfCount, twoUp)
@@ -767,6 +851,7 @@ fun ReaderScreen(
 
     fun turnCbz(direction: Int) {
         if (cbzCount <= 0) return
+        noteReaderActivity()
         val twoUp = cbzColumns == 2
         val target = if (direction > 0) {
             PdfSpread.next(cbzPage, cbzCount, twoUp)
@@ -780,6 +865,7 @@ fun ReaderScreen(
     }
 
     fun turnActiveBookPage(direction: Int) {
+        noteReaderActivity()
         when (book.format) {
             "epub" -> turnPage(direction)
             "pdf" -> turnPdf(direction)
@@ -788,6 +874,7 @@ fun ReaderScreen(
     }
 
     fun executeTapAction(action: TapAction, isMangaRtl: Boolean = false) {
+        noteReaderActivity()
         when (action) {
             TapAction.PREV_PAGE -> turnActiveBookPage(if (isMangaRtl) 1 else -1)
             TapAction.NEXT_PAGE -> turnActiveBookPage(if (isMangaRtl) -1 else 1)
@@ -798,11 +885,12 @@ fun ReaderScreen(
     }
 
     fun openInlineDictionary(rawWord: String) {
+        noteReaderActivity()
         val clean = rawWord.trim { !it.isLetter() && !it.isDigit() }.take(120)
         dictionaryWord = clean
         dictionaryDefinition = if (clean.isNotEmpty()) {
             ReadingGame.recordDictionaryLookup(context)
-            db.defineOffline(clean).orEmpty()
+            db.lookupDictionaryWithBuiltin(clean).orEmpty()
         } else {
             ""
         }
@@ -817,6 +905,32 @@ fun ReaderScreen(
         quizShowAnswer = false
         quizReviewedCount = 0
         showFlashcardQuiz = true
+    }
+
+    fun selectAmbientPreset(next: AmbientSoundPreset) {
+        noteReaderActivity()
+        ambientPreset = next
+        if (next == AmbientSoundPreset.OFF) {
+            AmbientSoundscapePlayer.start(context, AmbientSoundPreset.OFF, ambientVolume)
+            ambientActive = false
+        } else {
+            val vol = if (ambientVolume <= 0.02f) 0.45f else ambientVolume
+            ambientVolume = vol
+            AmbientSoundscapePlayer.start(context, next, vol)
+            ambientActive = true
+        }
+    }
+
+    fun updateAmbientVolume(nextVol: Float) {
+        val clamped = nextVol.coerceIn(0f, 1f)
+        ambientVolume = clamped
+        if (ambientPreset != AmbientSoundPreset.OFF && clamped > 0f && !AmbientSoundscapePlayer.isPlaying()) {
+            AmbientSoundscapePlayer.start(context, ambientPreset, clamped)
+            ambientActive = true
+        } else {
+            AmbientSoundscapePlayer.setVolume(context, clamped)
+            ambientActive = clamped > 0f && ambientPreset != AmbientSoundPreset.OFF
+        }
     }
 
     val effectiveBanner = buildString {
@@ -906,8 +1020,8 @@ fun ReaderScreen(
                 IconButton(onClick = { showFocusTimerDialog = true }) {
                     Icon(
                         Icons.Rounded.Timer,
-                        "Timer skupienia",
-                        tint = if (focusTimerRunning) readerAccent else foreground
+                        "Timer skupienia i dźwięki tła",
+                        tint = if (focusTimerRunning || (ambientActive && ambientPreset != AmbientSoundPreset.OFF)) readerAccent else foreground
                     )
                 }
                 IconButton(onClick = { showAppearance = true }) {
@@ -934,8 +1048,8 @@ fun ReaderScreen(
                 IconButton(onClick = { showFocusTimerDialog = true }) {
                     Icon(
                         Icons.Rounded.Timer,
-                        "Timer skupienia",
-                        tint = if (focusTimerRunning) readerAccent else foreground
+                        "Timer skupienia i dźwięki tła",
+                        tint = if (focusTimerRunning || (ambientActive && ambientPreset != AmbientSoundPreset.OFF)) readerAccent else foreground
                     )
                 }
             } else if (book.format == "cbz") {
@@ -970,8 +1084,28 @@ fun ReaderScreen(
                 IconButton(onClick = { showFocusTimerDialog = true }) {
                     Icon(
                         Icons.Rounded.Timer,
-                        "Timer skupienia",
-                        tint = if (focusTimerRunning) readerAccent else foreground
+                        "Timer skupienia i dźwięki tła",
+                        tint = if (focusTimerRunning || (ambientActive && ambientPreset != AmbientSoundPreset.OFF)) readerAccent else foreground
+                    )
+                }
+            }
+            if (availableWidthDp >= 720) {
+                if (ambientActive && ambientPreset != AmbientSoundPreset.OFF) {
+                    TextButton(onClick = { showFocusTimerDialog = true }) {
+                        Icon(Icons.Rounded.MusicNote, "Dźwięki tła", tint = readerAccent, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(ambientPreset.label, fontSize = 11.sp, color = readerAccent, maxLines = 1)
+                    }
+                }
+                TextButton(onClick = {
+                    bookmarkCompanion = !bookmarkCompanion
+                    prefs.edit { putBoolean("bookmarkCompanion", bookmarkCompanion) }
+                }) {
+                    Text(
+                        if (bookmarkCompanion) "Tryb 100% Skupienia" else "Pokaż mini-pupila",
+                        fontSize = 11.sp,
+                        color = if (bookmarkCompanion) foreground.copy(alpha = 0.85f) else readerAccent,
+                        maxLines = 1
                     )
                 }
             }
@@ -1031,6 +1165,21 @@ fun ReaderScreen(
                             DropdownMenuItem(text = { Text("Jedna / dwie strony") },
                                 onClick = { showReaderMenu = false; togglePdfSpread() })
                         }
+                        DropdownMenuItem(
+                            text = { Text(if (bookmarkCompanion) "Tryb 100% Skupienia" else "Pokaż mini-pupila") },
+                            onClick = {
+                                showReaderMenu = false
+                                bookmarkCompanion = !bookmarkCompanion
+                                prefs.edit { putBoolean("bookmarkCompanion", bookmarkCompanion) }
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Dźwięki tła (${if (ambientActive) ambientPreset.label else "Cisza"})") },
+                            onClick = {
+                                showReaderMenu = false
+                                showFocusTimerDialog = true
+                            }
+                        )
                         DropdownMenuItem(text = { Text(if (showTimeline) "Ukryj postęp" else "Pokaż postęp") },
                             onClick = {
                                 showReaderMenu = false
@@ -1073,6 +1222,15 @@ fun ReaderScreen(
                     val latestTapZonePercent by rememberUpdatedState(tapZonePercent)
                     val latestPageMode by rememberUpdatedState(pageMode)
                     val latestCustomFontFile by rememberUpdatedState(activeCustomFontFile)
+                    val latestChapterPath by rememberUpdatedState(chapterPath)
+                    val latestChapterFootnotes by rememberUpdatedState(chapterFootnotes)
+                    LaunchedEffect(webView, chapterFootnotes) {
+                        val idsJson = org.json.JSONArray(chapterFootnotes.map { it.id }).toString()
+                        webView?.evaluateJavascript(
+                            "window.__librariumKnownFootnoteIds = $idsJson;",
+                            null
+                        )
+                    }
                     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
                     val setupEpubView = { view: WebView ->
                         view.setBackgroundColor(AndroidColor.TRANSPARENT)
@@ -1113,17 +1271,40 @@ fun ReaderScreen(
                                 setOnTouchListener { view, event ->
                                     when (event.actionMasked) {
                                         MotionEvent.ACTION_DOWN -> {
+                                            noteReaderActivity()
                                             downX = event.x; downY = event.y; downTime = android.os.SystemClock.uptimeMillis()
                                         }
                                         MotionEvent.ACTION_UP -> {
+                                            noteReaderActivity()
                                             // Book-owned XHTML stays script-free. Host JS may inspect same-chapter
                                             // EPUB note anchors without a JavascriptInterface or external requests.
                                             postDelayed({
-                                                evaluateJavascript("(function(){var v=window.__librariumFootnoteText||'';window.__librariumFootnoteText='';return v;})()") { raw ->
-                                                    val note = runCatching { org.json.JSONArray("[$raw]").optString(0) }.getOrDefault("").trim()
-                                                    if (note.isNotEmpty()) {
-                                                        footnoteText = note
-                                                        showFootnote = true
+                                                evaluateJavascript(
+                                                    "(function(){var h=window.__librariumFootnoteHref||'';var t=window.__librariumFootnoteText||'';window.__librariumFootnoteHref='';window.__librariumFootnoteText='';return [h,t];})()"
+                                                ) { raw ->
+                                                    val arr = runCatching { org.json.JSONArray(raw) }.getOrNull()
+                                                    val href = arr?.optString(0).orEmpty().trim()
+                                                    val domNote = arr?.optString(1).orEmpty().trim()
+                                                    if (href.isNotEmpty() || domNote.isNotEmpty()) {
+                                                        val extracted = if (href.isNotEmpty()) {
+                                                            runCatching {
+                                                                EpubFootnoteExtractor.findFootnoteByHref(
+                                                                    archive.rawChapter(chapter),
+                                                                    href
+                                                                )
+                                                            }.getOrNull()
+                                                        } else null
+                                                        val resolvedText = extracted?.text?.takeIf { it.isNotBlank() } ?: domNote
+                                                        if (resolvedText.isNotEmpty()) {
+                                                            activeFootnote = extracted ?: EpubFootnote(
+                                                                id = href.removePrefix("#").ifBlank { "fn" },
+                                                                label = href.removePrefix("#").removePrefix("fn").removePrefix("-").ifBlank { "•" },
+                                                                text = resolvedText
+                                                            )
+                                                            footnoteText = resolvedText
+                                                            showAllChapterFootnotes = false
+                                                            showFootnote = true
+                                                        }
                                                     }
                                                 }
                                                 evaluateJavascript("(function(){return (window.getSelection()||'').toString().trim().slice(0,120);})()") { raw ->
@@ -1210,8 +1391,22 @@ fun ReaderScreen(
                                             val id = runCatching {
                                                 URLDecoder.decode(target.encodedFragment, "UTF-8")
                                             }.getOrNull() ?: return true
-                                            archive.footnoteEntryText(path, id)?.let { text ->
-                                                footnoteText = text
+                                            val fromExtractor = runCatching {
+                                                if (path == latestChapterPath) {
+                                                    EpubFootnoteExtractor.findFootnoteByHref(archive.rawChapter(chapter), "#$id")
+                                                } else {
+                                                    null
+                                                }
+                                            }.getOrNull()
+                                            val resolved = fromExtractor ?: archive.footnoteEntryText(path, id)?.let { text ->
+                                                EpubFootnote(id = id, label = id.removePrefix("fn").removePrefix("-").ifBlank { "•" }, text = text)
+                                            } ?: runCatching {
+                                                EpubFootnoteExtractor.findFootnoteByHref(String(archive.readEntry(path)), "#$id")
+                                            }.getOrNull()
+                                            if (resolved != null) {
+                                                activeFootnote = resolved
+                                                footnoteText = resolved.text
+                                                showAllChapterFootnotes = false
                                                 showFootnote = true
                                             }
                                         }
@@ -1252,8 +1447,10 @@ fun ReaderScreen(
                                         }, 650L)
                                         // Intercept only same-document note references with an existing local ID.
                                         // Cross-chapter footnotes stay ordinary links until a full EPUB locator is implemented.
+                                        val knownIdsJson = org.json.JSONArray(latestChapterFootnotes.map { it.id }).toString()
                                         view?.evaluateJavascript(
                                             """(function(){
+                                                window.__librariumKnownFootnoteIds = $knownIdsJson;
                                                 if(window.__librariumFootnoteHook)return;
                                                 window.__librariumFootnoteHook=true;
                                                 document.addEventListener('click',function(e){
@@ -1263,11 +1460,16 @@ fun ReaderScreen(
                                                     if(href.charAt(0)!=='#')return;
                                                     var id;try{id=decodeURIComponent(href.slice(1))}catch(err){return}
                                                     var target=document.getElementById(id);
-                                                    if(!target)return;
-                                                    var marker=(a.getAttribute('epub:type')||'')+' '+(a.getAttribute('role')||'')+' '+(a.className||'')+' '+id;
-                                                    if(!/noteref|footnote|endnote|doc-noteref|przypis|fn[0-9]/i.test(marker))return;
-                                                    var value=(target.innerText||target.textContent||'').trim();
-                                                    if(!value)return;
+                                                    var known=window.__librariumKnownFootnoteIds||[];
+                                                    var isKnown=known.indexOf(id)!==-1;
+                                                    var targetTag=target&&target.tagName?target.tagName.toLowerCase():'';
+                                                    var targetRole=target?(target.getAttribute('epub:type')||'')+' '+(target.getAttribute('role')||'')+' '+(target.className||''):'';
+                                                    var marker=(a.getAttribute('epub:type')||'')+' '+(a.getAttribute('role')||'')+' '+(a.className||'')+' '+id+' '+targetRole;
+                                                    var looksLikeNote=isKnown||targetTag==='aside'||/noteref|footnote|endnote|doc-noteref|doc-footnote|przypis|fn[-_]?[0-9]|note[-_]?[0-9]/i.test(marker);
+                                                    if(!looksLikeNote)return;
+                                                    var value=target?(target.innerText||target.textContent||'').trim():'';
+                                                    if(!value && !isKnown)return;
+                                                    window.__librariumFootnoteHref=href;
                                                     window.__librariumFootnoteText=value.slice(0,4000);
                                                     e.preventDefault();e.stopPropagation();
                                                 },true);
@@ -1461,6 +1663,57 @@ fun ReaderScreen(
                         }
                     }
                 } else Text("Nie udało się otworzyć archiwum CBZ.", modifier = Modifier.padding(24.dp), color = foreground)
+            }
+            ReaderPageFrameOverlay(
+                mode = pageFrameMode,
+                accent = readerAccent,
+                foreground = foreground,
+                modifier = Modifier.fillMaxSize()
+            )
+            if (bookmarkCompanion) {
+                BookmarkMiniPetRibbon(
+                    pet = activePet,
+                    sleeping = companionSleeping,
+                    sparkling = companionSparkling,
+                    reducedMotion = reducedMotion,
+                    reactionKey = companionReactionKey,
+                    accent = readerAccent,
+                    background = background,
+                    onTap = {
+                        noteReaderActivity()
+                        companionReactionKey++
+                    },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 10.dp, end = 12.dp)
+                )
+            }
+            if (!focusMode && book.format == "epub" && chapterFootnotes.isNotEmpty() && selectionSnippet.isBlank()) {
+                Surface(
+                    onClick = {
+                        noteReaderActivity()
+                        activeFootnote = chapterFootnotes.firstOrNull()
+                        footnoteText = activeFootnote?.text.orEmpty()
+                        showAllChapterFootnotes = chapterFootnotes.size > 1
+                        showFootnote = true
+                    },
+                    shape = RoundedCornerShape(0.dp),
+                    color = background.copy(alpha = 0.94f),
+                    border = BorderStroke(1.5.dp, readerAccent.copy(alpha = 0.78f)),
+                    shadowElevation = 2.dp,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 12.dp, bottom = 10.dp)
+                ) {
+                    Text(
+                        text = "Przypisy (${chapterFootnotes.size})",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = readerAccent,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
             }
         }
         HorizontalDivider(color = foreground.copy(alpha = .09f))
@@ -1702,12 +1955,19 @@ fun ReaderScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(10.dp))
+                Text(
+                    "Leksykon wbudowany: ${BuiltinOfflineLexicon.size} haseł · Słownik własny: ${db.dictionarySize()}",
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Button(
                         enabled = dictionaryWord.isNotBlank(),
                         onClick = {
                             val def = dictionaryDefinition.ifBlank {
-                                db.defineOffline(dictionaryWord).orEmpty().ifBlank { "Pojęcie z „${book.title}”" }
+                                db.lookupDictionaryWithBuiltin(dictionaryWord).orEmpty()
+                                    .ifBlank { "Pojęcie z „${book.title}”" }
                             }
                             db.saveFlashcard(dictionaryWord, def, book.title)
                             flashcardCount = db.flashcardCount()
@@ -1789,9 +2049,9 @@ fun ReaderScreen(
     }
     if (showFocusTimerDialog) AlertDialog(
         onDismissRequest = { showFocusTimerDialog = false },
-        title = { Text("Minutnik skupienia (Pomodoro)") },
+        title = { Text("Minutnik skupienia i dźwięki tła") },
         text = {
-            Column {
+            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
                 Text(
                     if (focusTimerRunning) {
                         "Pozostało: %02d:%02d".format(focusSecondsRemaining / 60, focusSecondsRemaining % 60)
@@ -1810,6 +2070,16 @@ fun ReaderScreen(
                         )
                     }
                 }
+                Spacer(Modifier.height(14.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(12.dp))
+                AmbientSoundscapeControls(
+                    selectedPreset = ambientPreset,
+                    isPlaying = ambientActive,
+                    volume = ambientVolume,
+                    onSelectPreset = ::selectAmbientPreset,
+                    onVolumeChange = ::updateAmbientVolume
+                )
             }
         },
         confirmButton = {
@@ -1831,11 +2101,105 @@ fun ReaderScreen(
             TextButton(onClick = { showFocusTimerDialog = false }) { Text("Anuluj") }
         }
     )
-    if (showFootnote) ReaderSidePanel(
-        title = "Przypis", background = background, foreground = foreground,
-        onDismiss = { showFootnote = false }
-    ) {
-        Text(footnoteText, color = foreground, fontSize = 17.sp, lineHeight = 26.sp)
+    if (showFootnote) {
+        val currentNote = activeFootnote
+        AlertDialog(
+            onDismissRequest = { showFootnote = false },
+            shape = RoundedCornerShape(0.dp),
+            containerColor = background,
+            titleContentColor = foreground,
+            textContentColor = foreground,
+            title = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = if (showAllChapterFootnotes) "PRZYPISY ROZDZIAŁU (${chapterFootnotes.size})"
+                            else "PRZYPIS",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = readerAccent,
+                            letterSpacing = 1.1.sp
+                        )
+                        if (!showAllChapterFootnotes && currentNote != null && currentNote.label.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(0.dp),
+                                color = readerAccent.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, readerAccent)
+                            ) {
+                                Text(
+                                    text = "[${currentNote.label}]",
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = readerAccent,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = readerAccent.copy(alpha = 0.45f), thickness = 1.dp)
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 380.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (showAllChapterFootnotes && chapterFootnotes.isNotEmpty()) {
+                        chapterFootnotes.forEachIndexed { idx, item ->
+                            if (idx > 0) {
+                                HorizontalDivider(color = foreground.copy(alpha = 0.14f))
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = "[${item.label}]",
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = readerAccent
+                                )
+                                Text(
+                                    text = item.text,
+                                    color = foreground,
+                                    fontFamily = FontFamily.Serif,
+                                    fontSize = 15.sp,
+                                    lineHeight = 22.sp
+                                )
+                            }
+                        }
+                    } else {
+                        SelectionContainer {
+                            Text(
+                                text = footnoteText.ifBlank { currentNote?.text.orEmpty() },
+                                color = foreground,
+                                fontFamily = FontFamily.Serif,
+                                fontSize = 16.sp,
+                                lineHeight = 24.sp
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showFootnote = false }) {
+                    Text("Zamknij", color = readerAccent, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                if (!showAllChapterFootnotes && chapterFootnotes.size > 1) {
+                    TextButton(onClick = { showAllChapterFootnotes = true }) {
+                        Text("Wszystkie (${chapterFootnotes.size})", color = foreground.copy(alpha = 0.85f))
+                    }
+                }
+            }
+        )
     }
     if (showNotes && archive != null) ReaderSidePanel(
         title = "Notatki na marginesie", background = background, foreground = foreground,
@@ -2306,6 +2670,55 @@ fun ReaderScreen(
                             storeInt("turnDuration", it.roundToInt())
                         }, valueRange = 120f..850f)
                 }
+                Spacer(Modifier.height(12.dp))
+                Text("Obramowanie strony", fontWeight = FontWeight.SemiBold)
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf(
+                        0 to "Czysta Strona",
+                        1 to "Ornamenty Grimuaru",
+                        2 to "Retro E-Ink"
+                    ).forEach { (frameId, frameLabel) ->
+                        FilterChip(
+                            selected = pageFrameMode == frameId,
+                            onClick = {
+                                pageFrameMode = frameId
+                                prefs.edit { putInt("pageFrameMode", frameId) }
+                            },
+                            label = { Text(frameLabel, fontSize = 10.sp) }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Mini-pupil na zakładce", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            if (bookmarkCompanion) "Widoczny w rogu strony" else "Tryb 100% Skupienia aktywny",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = bookmarkCompanion,
+                        onCheckedChange = { enabled ->
+                            bookmarkCompanion = enabled
+                            prefs.edit { putBoolean("bookmarkCompanion", enabled) }
+                        }
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(10.dp))
+                AmbientSoundscapeControls(
+                    selectedPreset = ambientPreset,
+                    isPlaying = ambientActive,
+                    volume = ambientVolume,
+                    onSelectPreset = ::selectAmbientPreset,
+                    onVolumeChange = ::updateAmbientVolume
+                )
             }
         },
         confirmButton = { TextButton(onClick = { showAppearance = false }) { Text("Gotowe") } }
@@ -2735,6 +3148,204 @@ private fun ZoomablePageCanvas(
                     .graphicsLayer(scaleX = scale, scaleY = scale,
                         translationX = offset.x, translationY = offset.y),
                 contentScale = ContentScale.Fit
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReaderPageFrameOverlay(
+    mode: Int,
+    accent: Color,
+    foreground: Color,
+    modifier: Modifier = Modifier
+) {
+    if (mode !in 1..2) return
+    Canvas(modifier = modifier) {
+        if (mode == 1) {
+            val px = 3.dp.toPx().coerceAtLeast(2f)
+            val margin = 6.dp.toPx()
+            val primary = accent.copy(alpha = 0.72f)
+            val secondary = foreground.copy(alpha = 0.28f)
+
+            fun drawCorner(originX: Float, originY: Float, dirX: Float, dirY: Float) {
+                fun block(cx: Int, cy: Int, w: Int = 1, h: Int = 1, color: Color = primary) {
+                    val left = if (dirX > 0) originX + cx * px else originX - (cx + w) * px
+                    val top = if (dirY > 0) originY + cy * px else originY - (cy + h) * px
+                    drawRect(
+                        color = color,
+                        topLeft = Offset(left, top),
+                        size = Size(w * px, h * px)
+                    )
+                }
+                // Crisp 16-bit Grimoire corner filigree
+                block(0, 0, w = 8, h = 1)
+                block(0, 0, w = 1, h = 8)
+                block(2, 2, w = 4, h = 1, color = secondary)
+                block(2, 2, w = 1, h = 4, color = secondary)
+                block(1, 1, w = 1, h = 1)
+                block(8, 1, w = 1, h = 1)
+                block(1, 8, w = 1, h = 1)
+                block(4, 4, w = 1, h = 1)
+            }
+
+            drawCorner(margin, margin, 1f, 1f)
+            drawCorner(size.width - margin, margin, -1f, 1f)
+            drawCorner(margin, size.height - margin, 1f, -1f)
+            drawCorner(size.width - margin, size.height - margin, -1f, -1f)
+        } else if (mode == 2) {
+            val outerInset = 4.dp.toPx()
+            val innerInset = 8.dp.toPx()
+            val outerStroke = 2.dp.toPx()
+            val innerStroke = 1.dp.toPx()
+            if (size.width > innerInset * 2f && size.height > innerInset * 2f) {
+                drawRect(
+                    color = foreground.copy(alpha = 0.55f),
+                    topLeft = Offset(outerInset, outerInset),
+                    size = Size(size.width - outerInset * 2f, size.height - outerInset * 2f),
+                    style = Stroke(width = outerStroke)
+                )
+                drawRect(
+                    color = foreground.copy(alpha = 0.28f),
+                    topLeft = Offset(innerInset, innerInset),
+                    size = Size(size.width - innerInset * 2f, size.height - innerInset * 2f),
+                    style = Stroke(width = innerStroke)
+                )
+                val tick = 3.dp.toPx()
+                val tickColor = accent.copy(alpha = 0.65f)
+                drawRect(tickColor, Offset(outerInset, outerInset), Size(tick, tick))
+                drawRect(tickColor, Offset(size.width - outerInset - tick, outerInset), Size(tick, tick))
+                drawRect(tickColor, Offset(outerInset, size.height - outerInset - tick), Size(tick, tick))
+                drawRect(tickColor, Offset(size.width - outerInset - tick, size.height - outerInset - tick), Size(tick, tick))
+            }
+        }
+    }
+}
+
+@Composable
+private fun BookmarkMiniPetRibbon(
+    pet: pl.librarium.ReaderPet,
+    sleeping: Boolean,
+    sparkling: Boolean,
+    reducedMotion: Boolean,
+    reactionKey: Int,
+    accent: Color,
+    background: Color,
+    onTap: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onTap,
+        shape = RoundedCornerShape(0.dp),
+        color = background.copy(alpha = 0.92f),
+        border = BorderStroke(1.5.dp, if (sparkling) Color(0xFFE5BC54) else accent.copy(alpha = 0.78f)),
+        shadowElevation = 3.dp,
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            when {
+                sparkling -> Text(
+                    text = "✦ ✦",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFFE5BC54),
+                    lineHeight = 10.sp
+                )
+                sleeping -> Text(
+                    text = "Zzz",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = accent,
+                    lineHeight = 10.sp
+                )
+            }
+            CompanionPortrait(
+                pet = pet,
+                modifier = Modifier.size(34.dp),
+                animated = !sleeping && !reducedMotion,
+                reducedMotion = reducedMotion,
+                reactionKey = reactionKey
+            )
+            Spacer(Modifier.height(2.dp))
+            Box(
+                Modifier
+                    .width(24.dp)
+                    .height(2.dp)
+                    .background(if (sparkling) Color(0xFFE5BC54) else accent.copy(alpha = 0.7f))
+            )
+        }
+    }
+}
+
+@Composable
+private fun AmbientSoundscapeControls(
+    selectedPreset: AmbientSoundPreset,
+    isPlaying: Boolean,
+    volume: Float,
+    onSelectPreset: (AmbientSoundPreset) -> Unit,
+    onVolumeChange: (Float) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                Icons.Rounded.MusicNote,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = Gold
+            )
+            Text("Dźwięki tła", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            if (isPlaying && selectedPreset != AmbientSoundPreset.OFF) {
+                Text(
+                    "· ${selectedPreset.label}",
+                    fontSize = 11.sp,
+                    color = Gold
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            AmbientSoundPreset.entries.forEach { preset ->
+                val active = (preset == AmbientSoundPreset.OFF && !isPlaying) ||
+                    (isPlaying && selectedPreset == preset)
+                FilterChip(
+                    selected = active,
+                    onClick = { onSelectPreset(preset) },
+                    label = { Text(preset.label, fontSize = 10.sp) }
+                )
+            }
+        }
+        if (!isPlaying && selectedPreset != AmbientSoundPreset.OFF) {
+            OutlinedButton(
+                onClick = { onSelectPreset(selectedPreset) },
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text("Wznów: ${selectedPreset.label}", fontSize = 11.sp)
+            }
+        }
+        Text(
+            text = if (isPlaying) selectedPreset.description else AmbientSoundPreset.OFF.description,
+            fontSize = 11.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (selectedPreset != AmbientSoundPreset.OFF) {
+            Text(
+                text = "Głośność tła: ${(volume * 100).roundToInt()}%",
+                fontSize = 11.sp
+            )
+            Slider(
+                value = volume.coerceIn(0f, 1f),
+                onValueChange = onVolumeChange,
+                valueRange = 0f..1f
             )
         }
     }

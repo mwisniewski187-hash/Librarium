@@ -276,6 +276,11 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
         ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
     }
 
+    fun lookupDictionary(word: String): String? = defineOffline(word)
+
+    fun lookupDictionaryWithBuiltin(word: String): String? =
+        defineOffline(word) ?: BuiltinOfflineLexicon.lookup(word)
+
     fun dictionarySize(): Int = readableDatabase.rawQuery(
         "SELECT COUNT(*) FROM dictionary_entries", null
     ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }

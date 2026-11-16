@@ -108,6 +108,62 @@ internal data class RoomDecoration(
     val description: String
 )
 
+internal data class RoomRelic(
+    val id: String,
+    val name: String,
+    val cost: Int,
+    val description: String
+)
+
+internal enum class PetAura(
+    val id: String,
+    val label: String,
+    val cost: Int,
+    val description: String
+) {
+    NONE("none", "Brak aury", 0, "Czysta sylwetka pupila"),
+    STARDUST("stardust", "Gwiezdny pył", 15, "Lśniące gwiazdki wokół towarzysza"),
+    GOLDEN_SPARKS("golden_sparks", "Złote iskry", 25, "Unoszące się złote ogniki"),
+    RUNIC_CIRCLE("runic_circle", "Runiczny krąg", 35, "Lewitujące runy skryby"),
+    AUTUMN_LEAVES("autumn_leaves", "Jesienne liście", 20, "Ciepłe liście unoszące się na wietrze");
+
+    companion object {
+        fun fromId(raw: String?): PetAura {
+            val clean = raw?.trim().orEmpty()
+            return entries.firstOrNull {
+                it.id.equals(clean, ignoreCase = true) || it.name.equals(clean, ignoreCase = true)
+            } ?: NONE
+        }
+    }
+}
+
+internal data class BossQuest(
+    val id: String,
+    val name: String,
+    val title: String,
+    val targetMinutes: Int,
+    val rewardSparks: Int,
+    val rewardXpMinutes: Int,
+    val minLevel: Int
+)
+
+internal data class BossProgress(
+    val boss: BossQuest,
+    val damageMinutes: Int,
+    val remainingMinutes: Int,
+    val damageFraction: Float,
+    val hpFraction: Float,
+    val defeated: Boolean,
+    val readyToClaim: Boolean,
+    val unlocked: Boolean
+)
+
+internal data class GuildBossState(
+    val activeBoss: BossProgress?,
+    val bosses: List<BossProgress>,
+    val defeatedCount: Int
+)
+
 internal data class PetCareState(
     val mood: Int,
     val moodLabel: String,
@@ -151,6 +207,12 @@ internal object ReadingGame {
     private const val SECRET_UNLOCKED_SET = "secret_achievements_unlocked"
     private const val FOCUS_SESSIONS_TOTAL = "focus_sessions_total"
     private const val FOCUS_MINUTES_TOTAL = "focus_minutes_total"
+    private const val OWNED_RELICS = "owned_relics"
+    private const val EQUIPPED_RELICS = "equipped_relics"
+    private const val OWNED_AURAS = "owned_auras"
+    private const val EQUIPPED_AURA = "equipped_aura"
+    private const val BOSS_DAMAGE_MAP = "boss_damage_map"
+    private const val DEFEATED_BOSSES = "defeated_bosses"
     private const val MAX_SPARKS = 1_000_000
     const val PAID_TREAT_COST = 5
     private const val MAX_DAILY_PET_XP_ACTIONS = 3
@@ -238,6 +300,45 @@ internal object ReadingGame {
         RoomDecoration("crystals", "Kryształowa grota", 45, 8, "Świetliste kryształy magiczne"),
         RoomDecoration("alchemy_desk", "Stół alchemika", 55, 10, "Eliksiry, zwoje i magiczna świeca"),
         RoomDecoration("cosmos", "Kosmiczna biblioteka", 70, 12, "Gwiazdy i mgławice pomiędzy półkami")
+    )
+
+    val relics = listOf(
+        RoomRelic("alchemist_globe", "Globus Alchemika", 24, "Mosiężny globus krążących konstelacji"),
+        RoomRelic("astronomer_telescope", "Teleskop Astronoma", 30, "Luneta skierowana na gwiezdne niebo"),
+        RoomRelic("bonsai_tree", "Drzewko Bonsai", 22, "Spokojne miniaturowe drzewko w ceramicznej misie"),
+        RoomRelic("pendulum_clock", "Zegar Wahadłowy", 34, "Rytmiczny zegar mistrza czasu i lektury"),
+        RoomRelic("scroll_rack", "Stojak ze Zwojami", 26, "Dębowy regał pełen zapieczętowanych zwojów"),
+        RoomRelic("mystic_cauldron", "Kociołek Alchemika", 40, "Bulgoczący eliksir inspiracji i iskier")
+    )
+
+    val bosses = listOf(
+        BossQuest(
+            id = "distraction_golem",
+            name = "Golem Rozproszenia",
+            title = "Strażnik Powiadomień",
+            targetMinutes = 60,
+            rewardSparks = 25,
+            rewardXpMinutes = 20,
+            minLevel = 1
+        ),
+        BossQuest(
+            id = "procrastination_dragon",
+            name = "Smok Prokrastynacji",
+            title = "Władca Odkładania",
+            targetMinutes = 120,
+            rewardSparks = 40,
+            rewardXpMinutes = 35,
+            minLevel = 2
+        ),
+        BossQuest(
+            id = "oblivion_archmage",
+            name = "Arcymag Zapomnienia",
+            title = "Cień Nieczytanych Tomów",
+            targetMinutes = 240,
+            rewardSparks = 70,
+            rewardXpMinutes = 60,
+            minLevel = 4
+        )
     )
 
     private fun prefs(context: Context) =
@@ -592,7 +693,207 @@ internal object ReadingGame {
             putInt(FOCUS_MINUTES_TOTAL, focusMinutesTotal(context) + minutes)
         }
         ReadingRewards.addBonusXpMinutes(context, xpMinutes)
+        recordBossReadingProgress(context, minutes)
         return xpMinutes
+    }
+
+    fun ownedRelics(context: Context): Set<String> {
+        val valid = relics.map { it.id }.toSet()
+        return prefs(context).getStringSet(OWNED_RELICS, emptySet())
+            .orEmpty()
+            .filterTo(linkedSetOf()) { it in valid }
+    }
+
+    fun equippedRelics(context: Context): Set<String> {
+        val owned = ownedRelics(context)
+        return prefs(context).getStringSet(EQUIPPED_RELICS, emptySet())
+            .orEmpty()
+            .filterTo(linkedSetOf()) { it in owned }
+    }
+
+    @Synchronized
+    fun buyOrEquipRelic(context: Context, id: String): Boolean {
+        val clean = id.trim()
+        val item = relics.firstOrNull { it.id == clean } ?: return false
+        val p = prefs(context)
+        val owned = ownedRelics(context).toMutableSet()
+        val equipped = equippedRelics(context).toMutableSet()
+        if (clean in owned) {
+            equipped += clean
+            p.edit(commit = true) { putStringSet(EQUIPPED_RELICS, equipped) }
+            return true
+        }
+        val currentSparks = sparks(context)
+        if (currentSparks < item.cost) return false
+        owned += clean
+        equipped += clean
+        p.edit(commit = true) {
+            putInt(SPARKS, currentSparks - item.cost)
+            putStringSet(OWNED_RELICS, owned)
+            putStringSet(EQUIPPED_RELICS, equipped)
+        }
+        return true
+    }
+
+    @Synchronized
+    fun toggleRelicEquipped(context: Context, id: String): Boolean {
+        val clean = id.trim()
+        if (relics.none { it.id == clean }) return false
+        val owned = ownedRelics(context)
+        if (clean !in owned) return false
+        val equipped = equippedRelics(context).toMutableSet()
+        if (clean in equipped) equipped.remove(clean) else equipped.add(clean)
+        prefs(context).edit(commit = true) { putStringSet(EQUIPPED_RELICS, equipped) }
+        return true
+    }
+
+    fun ownedAuras(context: Context): Set<String> {
+        val valid = PetAura.entries.map { it.id }.toSet()
+        val out = prefs(context).getStringSet(OWNED_AURAS, emptySet())
+            .orEmpty()
+            .filterTo(linkedSetOf()) { it in valid }
+        out += PetAura.NONE.id
+        return out
+    }
+
+    fun equippedAura(context: Context): PetAura {
+        val raw = prefs(context).getString(EQUIPPED_AURA, PetAura.NONE.id)
+        val aura = PetAura.fromId(raw)
+        return if (aura.id in ownedAuras(context)) aura else PetAura.NONE
+    }
+
+    @Synchronized
+    fun buyOrSelectAura(context: Context, aura: PetAura): Boolean {
+        val p = prefs(context)
+        val owned = ownedAuras(context).toMutableSet()
+        if (aura == PetAura.NONE || aura.id in owned) {
+            p.edit(commit = true) { putString(EQUIPPED_AURA, aura.id) }
+            return true
+        }
+        val currentSparks = sparks(context)
+        if (currentSparks < aura.cost) return false
+        owned += aura.id
+        p.edit(commit = true) {
+            putInt(SPARKS, currentSparks - aura.cost)
+            putStringSet(OWNED_AURAS, owned)
+            putString(EQUIPPED_AURA, aura.id)
+        }
+        return true
+    }
+
+    fun bossDamageMinutes(context: Context): Map<String, Int> =
+        parseBossDamageJson(prefs(context).getString(BOSS_DAMAGE_MAP, "").orEmpty())
+
+    fun isBossDefeated(context: Context, bossId: String): Boolean {
+        val valid = bosses.map { it.id }.toSet()
+        if (bossId !in valid) return false
+        return bossId in prefs(context).getStringSet(DEFEATED_BOSSES, emptySet()).orEmpty()
+    }
+
+    @Synchronized
+    fun recordBossReadingProgress(context: Context, minutes: Int) {
+        if (minutes <= 0) return
+        val p = prefs(context)
+        val defeated = p.getStringSet(DEFEATED_BOSSES, emptySet()).orEmpty()
+        val updated = bossDamageMinutes(context).toMutableMap()
+        var changed = false
+        for (boss in bosses) {
+            if (boss.id !in defeated) {
+                val prev = updated[boss.id] ?: 0
+                val next = (prev.toLong() + minutes.toLong()).coerceAtMost(100_000L).toInt()
+                if (next != prev) {
+                    updated[boss.id] = next
+                    changed = true
+                }
+            }
+        }
+        if (changed) {
+            p.edit(commit = true) { putString(BOSS_DAMAGE_MAP, encodeBossDamageJson(updated)) }
+        }
+    }
+
+    @Synchronized
+    fun claimBossVictory(context: Context, bossId: String, currentLifetimeMinutes: Long = 0L): Boolean {
+        val boss = bosses.firstOrNull { it.id == bossId } ?: return false
+        if (isBossDefeated(context, boss.id)) return false
+        val damageMap = bossDamageMinutes(context).toMutableMap()
+        val recorded = damageMap[boss.id] ?: 0
+        val effectiveDamage = maxOf(recorded.toLong(), currentLifetimeMinutes.coerceAtLeast(0L))
+        if (effectiveDamage < boss.targetMinutes.toLong()) return false
+
+        val p = prefs(context)
+        val defeated = (p.getStringSet(DEFEATED_BOSSES, emptySet()).orEmpty() + boss.id).toSet()
+        damageMap[boss.id] = maxOf(recorded, boss.targetMinutes)
+        val nextSparks = (sparks(context).toLong() + boss.rewardSparks.toLong())
+            .coerceAtMost(MAX_SPARKS.toLong()).toInt()
+        p.edit(commit = true) {
+            putStringSet(DEFEATED_BOSSES, defeated)
+            putString(BOSS_DAMAGE_MAP, encodeBossDamageJson(damageMap))
+            putInt(SPARKS, nextSparks)
+        }
+        ReadingRewards.addBonusXpMinutes(context, boss.rewardXpMinutes)
+        return true
+    }
+
+    fun currentBossState(context: Context, stats: GameStats): GuildBossState {
+        val damageMap = bossDamageMinutes(context)
+        val defeatedSet = prefs(context).getStringSet(DEFEATED_BOSSES, emptySet()).orEmpty()
+        val lifeMins = stats.lifetimeMinutes.coerceIn(0L, 100_000L).toInt()
+        val items = bosses.map { boss ->
+            val defeated = boss.id in defeatedSet
+            val damage = maxOf(damageMap[boss.id] ?: 0, lifeMins)
+            val clamped = damage.coerceIn(0, boss.targetMinutes)
+            val remaining = (boss.targetMinutes - clamped).coerceAtLeast(0)
+            val damageFrac = (clamped.toFloat() / boss.targetMinutes.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+            val hpFrac = (1f - damageFrac).coerceIn(0f, 1f)
+            val unlocked = stats.level >= boss.minLevel || defeated || damage >= boss.targetMinutes
+            val ready = !defeated && unlocked && damage >= boss.targetMinutes
+            BossProgress(
+                boss = boss,
+                damageMinutes = damage,
+                remainingMinutes = remaining,
+                damageFraction = damageFrac,
+                hpFraction = hpFrac,
+                defeated = defeated,
+                readyToClaim = ready,
+                unlocked = unlocked
+            )
+        }
+        val active = items.firstOrNull { !it.defeated && it.unlocked }
+            ?: items.firstOrNull { !it.defeated }
+            ?: items.lastOrNull()
+        return GuildBossState(
+            activeBoss = active,
+            bosses = items,
+            defeatedCount = items.count { it.defeated }
+        )
+    }
+
+    private fun parseBossDamageJson(raw: String): Map<String, Int> {
+        if (raw.isBlank()) return emptyMap()
+        val valid = bosses.map { it.id }.toSet()
+        val out = linkedMapOf<String, Int>()
+        runCatching {
+            val obj = JSONObject(raw)
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val id = keys.next()
+                if (id in valid) {
+                    val v = obj.optInt(id, 0).coerceIn(0, 100_000)
+                    if (v > 0) out[id] = v
+                }
+            }
+        }
+        return out
+    }
+
+    private fun encodeBossDamageJson(map: Map<String, Int>): String {
+        val valid = bosses.map { it.id }.toSet()
+        val obj = JSONObject()
+        for ((k, v) in map) {
+            if (k in valid && v > 0) obj.put(k, v.coerceIn(0, 100_000))
+        }
+        return obj.toString()
     }
 
     fun owned(context: Context, decorationId: String): Boolean =
@@ -926,6 +1227,49 @@ internal object ReadingGame {
             readString(source, STREAK_XP_DATE)
         )
 
+        val validRelics = relics.map { it.id }.toSet()
+        val localOwnedRelics = p.getStringSet(OWNED_RELICS, emptySet()).orEmpty()
+            .filterTo(linkedSetOf()) { it in validRelics }
+        val backupOwnedRelics = readStringSet(source, OWNED_RELICS)
+            .filterTo(linkedSetOf()) { it in validRelics }
+        val mergedOwnedRelics = (localOwnedRelics + backupOwnedRelics).toSet()
+
+        val localEquippedRelics = p.getStringSet(EQUIPPED_RELICS, emptySet()).orEmpty()
+            .filterTo(linkedSetOf()) { it in mergedOwnedRelics }
+        val backupEquippedRelics = readStringSet(source, EQUIPPED_RELICS)
+            .filterTo(linkedSetOf()) { it in mergedOwnedRelics }
+        val mergedEquippedRelics = (localEquippedRelics + backupEquippedRelics).toSet()
+
+        val validAuras = PetAura.entries.map { it.id }.toSet()
+        val localOwnedAuras = p.getStringSet(OWNED_AURAS, emptySet()).orEmpty()
+            .filterTo(linkedSetOf()) { it in validAuras }
+        val backupOwnedAuras = readStringSet(source, OWNED_AURAS)
+            .filterTo(linkedSetOf()) { it in validAuras }
+        val mergedOwnedAuras = (localOwnedAuras + backupOwnedAuras + PetAura.NONE.id).toSet()
+
+        val localAura = PetAura.fromId(p.getString(EQUIPPED_AURA, PetAura.NONE.id))
+            .takeIf { it.id in mergedOwnedAuras } ?: PetAura.NONE
+        val backupAura = PetAura.fromId(readString(source, EQUIPPED_AURA))
+            .takeIf { it.id in mergedOwnedAuras } ?: PetAura.NONE
+        val mergedAura = if (localAura != PetAura.NONE) localAura.id else backupAura.id
+
+        val validBosses = bosses.map { it.id }.toSet()
+        val localDefeatedBosses = p.getStringSet(DEFEATED_BOSSES, emptySet()).orEmpty()
+            .filterTo(linkedSetOf()) { it in validBosses }
+        val backupDefeatedBosses = readStringSet(source, DEFEATED_BOSSES)
+            .filterTo(linkedSetOf()) { it in validBosses }
+        val mergedDefeatedBosses = (localDefeatedBosses + backupDefeatedBosses).toSet()
+
+        val localDamageMap = parseBossDamageJson(p.getString(BOSS_DAMAGE_MAP, "").orEmpty())
+        val backupDamageMap = parseBossDamageJson(readString(source, BOSS_DAMAGE_MAP))
+        val mergedDamageMap = linkedMapOf<String, Int>()
+        for (boss in bosses) {
+            val best = maxOf(localDamageMap[boss.id] ?: 0, backupDamageMap[boss.id] ?: 0)
+            val floored = if (boss.id in mergedDefeatedBosses) maxOf(best, boss.targetMinutes) else best
+            if (floored > 0) mergedDamageMap[boss.id] = floored
+        }
+        val mergedDamageJson = encodeBossDamageJson(mergedDamageMap)
+
         // Ensure lifetime_credited_seconds already covers postMergeTotalSeconds so re-reading cannot replay milestones.
         val currentCredited = p.getLong("lifetime_credited_seconds", 0L).coerceAtLeast(0L)
         val floorCredited = maxOf(currentCredited, postMergeTotalSeconds.coerceAtLeast(0L))
@@ -960,6 +1304,12 @@ internal object ReadingGame {
             if (mergedSecretSet.isNotEmpty()) putStringSet(SECRET_UNLOCKED_SET, mergedSecretSet)
             putInt(FOCUS_SESSIONS_TOTAL, mergedFocusSessions)
             putInt(FOCUS_MINUTES_TOTAL, mergedFocusMinutes)
+            if (mergedOwnedRelics.isNotEmpty()) putStringSet(OWNED_RELICS, mergedOwnedRelics)
+            if (mergedEquippedRelics.isNotEmpty()) putStringSet(EQUIPPED_RELICS, mergedEquippedRelics)
+            putStringSet(OWNED_AURAS, mergedOwnedAuras)
+            putString(EQUIPPED_AURA, mergedAura)
+            if (mergedDamageJson != "{}") putString(BOSS_DAMAGE_MAP, mergedDamageJson)
+            if (mergedDefeatedBosses.isNotEmpty()) putStringSet(DEFEATED_BOSSES, mergedDefeatedBosses)
             for ((k, v) in mergedAchievements) putBoolean(k, v)
             for ((k, v) in mergedSecrets) putBoolean(k, v)
             for ((k, v) in mergedQuests) putString(k, v)

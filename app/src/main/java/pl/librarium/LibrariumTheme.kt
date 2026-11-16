@@ -21,7 +21,10 @@ internal val LocalUiPalette = compositionLocalOf { 0 }
 /** 0–2 = existing themes; 3–7 = unlockable rewards. Reader page colors stay independent. */
 @Composable
 fun LibrariumTheme(
-    dark: Boolean, palette: Int = 0, content: @Composable () -> Unit
+    dark: Boolean,
+    palette: Int = 0,
+    skin: AppUiSkin = AppUiSkin.PIXEL_GRIMOIRE,
+    content: @Composable () -> Unit
 ) {
     // Edition 32: calm contemporary library; navy, mist-blue, soft surfaces.
     val baseScheme = if (dark) darkColorScheme(
@@ -47,7 +50,8 @@ fun LibrariumTheme(
         surfaceVariant = Color(0xFFEAF0F7), onSurfaceVariant = Color(0xFF65738B),
         outline = Color(0xFF8492A5), outlineVariant = Color(0xFFDCE3EE)
     )
-    val scheme = when (palette.coerceIn(0, 11)) {
+    val clampedPalette = palette.coerceIn(0, 11)
+    val paletteScheme = when (clampedPalette) {
         1 -> if (dark) baseScheme.copy(
             primary = Color(0xFFE1BFE5), onPrimary = Color(0xFF3A2844),
             primaryContainer = Color(0xFF593B61), onPrimaryContainer = Color(0xFFF9E4FA),
@@ -175,22 +179,131 @@ fun LibrariumTheme(
         )
         else -> baseScheme
     }
-    CompositionLocalProvider(LocalUiPalette provides palette.coerceIn(0, 11)) {
-    MaterialTheme(
-        colorScheme = scheme,
-        shapes = Shapes(
+    val scheme = if (clampedPalette != 0) {
+        paletteScheme
+    } else {
+        when (skin) {
+            AppUiSkin.COZY_PIXEL_WOOD -> if (dark) paletteScheme.copy(
+                primary = Color(0xFFE6BE7A),
+                onPrimary = Color(0xFF3A230D),
+                primaryContainer = Color(0xFF5A3D22),
+                onPrimaryContainer = Color(0xFFFCE6C2),
+                secondary = Color(0xFFC99E67),
+                onSecondary = Color(0xFF34210E),
+                secondaryContainer = Color(0xFF493221),
+                onSecondaryContainer = Color(0xFFF5DFC3),
+                tertiary = Color(0xFFA7C9A2),
+                onTertiary = Color(0xFF1B3319),
+                tertiaryContainer = Color(0xFF2B4729),
+                onTertiaryContainer = Color(0xFFDDF3DA),
+                background = Color(0xFF1D140E),
+                onBackground = Color(0xFFF6EAD7),
+                surface = Color(0xFF2A1D14),
+                onSurface = Color(0xFFF6EAD7),
+                surfaceVariant = Color(0xFF3B2A1E),
+                onSurfaceVariant = Color(0xFFD1BEA4),
+                outline = Color(0xFF9C764D),
+                outlineVariant = Color(0xFF533C2B)
+            ) else paletteScheme.copy(
+                primary = Color(0xFF7A4B26),
+                onPrimary = Color.White,
+                primaryContainer = Color(0xFFF2DFC4),
+                onPrimaryContainer = Color(0xFF472810),
+                secondary = Color(0xFFB58238),
+                onSecondary = Color.White,
+                secondaryContainer = Color(0xFFF5E7CE),
+                onSecondaryContainer = Color(0xFF4E3512),
+                tertiary = Color(0xFF4D6B4A),
+                onTertiary = Color.White,
+                tertiaryContainer = Color(0xFFDCE8D6),
+                onTertiaryContainer = Color(0xFF233B21),
+                background = Color(0xFFF6EFE2),
+                onBackground = Color(0xFF2B1D12),
+                surface = Color(0xFFFDF8EE),
+                onSurface = Color(0xFF2B1D12),
+                surfaceVariant = Color(0xFFEDE0CB),
+                onSurfaceVariant = Color(0xFF6B533E),
+                outline = Color(0xFF7A5A3A),
+                outlineVariant = Color(0xFFD9C5A8)
+            )
+
+            AppUiSkin.RETRO_EINK_DITHER -> if (dark) paletteScheme.copy(
+                primary = Color(0xFFF1F1EC),
+                onPrimary = Color(0xFF121316),
+                primaryContainer = Color(0xFF2D3036),
+                onPrimaryContainer = Color(0xFFF5F5F0),
+                secondary = Color(0xFFC6C7C2),
+                onSecondary = Color(0xFF18191D),
+                secondaryContainer = Color(0xFF26282E),
+                onSecondaryContainer = Color(0xFFE5E6E1),
+                tertiary = Color(0xFFA4A7AE),
+                onTertiary = Color(0xFF15161A),
+                tertiaryContainer = Color(0xFF2B2E34),
+                onTertiaryContainer = Color(0xFFE5E6E1),
+                background = Color(0xFF111214),
+                onBackground = Color(0xFFF2F2EC),
+                surface = Color(0xFF1B1D20),
+                onSurface = Color(0xFFF2F2EC),
+                surfaceVariant = Color(0xFF292C31),
+                onSurfaceVariant = Color(0xFFC5C7CC),
+                outline = Color(0xFFDADAD2),
+                outlineVariant = Color(0xFF45484F)
+            ) else paletteScheme.copy(
+                primary = Color(0xFF181A1F),
+                onPrimary = Color(0xFFFAFAFA),
+                primaryContainer = Color(0xFFE3E4E6),
+                onPrimaryContainer = Color(0xFF101215),
+                secondary = Color(0xFF44484F),
+                onSecondary = Color(0xFFFAFAFA),
+                secondaryContainer = Color(0xFFEAEBED),
+                onSecondaryContainer = Color(0xFF1D1F23),
+                tertiary = Color(0xFF5A5E66),
+                onTertiary = Color.White,
+                tertiaryContainer = Color(0xFFE4E5E8),
+                onTertiaryContainer = Color(0xFF1D1F23),
+                background = Color(0xFFF4F3EE),
+                onBackground = Color(0xFF121316),
+                surface = Color(0xFFFAF9F5),
+                onSurface = Color(0xFF121316),
+                surfaceVariant = Color(0xFFE6E5DF),
+                onSurfaceVariant = Color(0xFF3E4147),
+                outline = Color(0xFF25282E),
+                outlineVariant = Color(0xFFC8C7C0)
+            )
+
+            AppUiSkin.PIXEL_GRIMOIRE, AppUiSkin.CLASSIC_EDITORIAL -> paletteScheme
+        }
+    }
+    val shapes = if (skin.isPixelStyled) {
+        Shapes(
+            extraSmall = RoundedCornerShape(0.dp),
+            small = RoundedCornerShape(0.dp),
+            medium = RoundedCornerShape(0.dp),
+            large = RoundedCornerShape(0.dp),
+            extraLarge = RoundedCornerShape(0.dp)
+        )
+    } else {
+        Shapes(
             small = RoundedCornerShape(10.dp),
             medium = RoundedCornerShape(16.dp),
             large = RoundedCornerShape(24.dp)
-        ),
-        typography = Typography(
-            headlineLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 36.sp, lineHeight = 42.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
-            headlineMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 29.sp, lineHeight = 35.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
-            titleLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
-            labelLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 13.sp,
-                letterSpacing = .5.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-        ),
-        content = content
-    )
+        )
+    }
+    CompositionLocalProvider(
+        LocalUiPalette provides clampedPalette,
+        LocalUiSkin provides skin
+    ) {
+        MaterialTheme(
+            colorScheme = scheme,
+            shapes = shapes,
+            typography = Typography(
+                headlineLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 36.sp, lineHeight = 42.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+                headlineMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 29.sp, lineHeight = 35.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+                titleLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+                labelLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 13.sp,
+                    letterSpacing = .5.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+            ),
+            content = content
+        )
     }
 }

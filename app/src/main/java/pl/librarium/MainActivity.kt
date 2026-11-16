@@ -1,5 +1,7 @@
 package pl.librarium
 
+import android.content.Intent
+import android.content.SharedPreferences
 import android.os.Bundle
 import androidx.core.content.edit
 import androidx.core.net.toUri
@@ -30,17 +32,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
@@ -58,7 +67,6 @@ import pl.librarium.data.BookCollection
 import pl.librarium.data.BookShelfEntry
 import pl.librarium.data.ReadingNoteExport
 import pl.librarium.data.ReadingInsights
-import android.content.Intent
 import kotlinx.coroutines.delay
 import pl.librarium.network.AnnaArchiveClient
 import pl.librarium.network.AnnaDownloadResolution
@@ -109,7 +117,8 @@ class MainActivity : ComponentActivity() {
             val settings = remember { getSharedPreferences("settings", MODE_PRIVATE) }
             val dark = remember { mutableStateOf(settings.getBoolean("darkUi", false)) }
             var uiPalette by remember { mutableIntStateOf(settings.getInt("uiPalette", 0).coerceIn(0, 11)) }
-            LibrariumTheme(dark.value, uiPalette) {
+            var uiSkin by remember { mutableStateOf(UiSkinStore.load(this)) }
+            LibrariumTheme(dark.value, uiPalette, uiSkin) {
                 LibrariumApp(
                     db = db, darkMode = dark.value,
                     onDarkMode = {
@@ -126,9 +135,15 @@ class MainActivity : ComponentActivity() {
                             settings.edit { putInt("uiPalette", uiPalette) }
                         }
                     },
+                    uiSkin = uiSkin,
+                    onUiSkin = { next ->
+                        uiSkin = next
+                        UiSkinStore.save(this, next)
+                    },
                     onReloadTheme = {
                         dark.value = settings.getBoolean("darkUi", false)
                         uiPalette = settings.getInt("uiPalette", 0).coerceIn(0, 11)
+                        uiSkin = UiSkinStore.load(this)
                     }
                 )
             }
@@ -148,6 +163,7 @@ private data class BrowserSheetRequest(
 private fun LibrariumApp(
     db: LibraryDb, darkMode: Boolean, onDarkMode: (Boolean) -> Unit,
     uiPalette: Int, onUiPalette: (Int) -> Unit,
+    uiSkin: AppUiSkin, onUiSkin: (AppUiSkin) -> Unit,
     onReloadTheme: () -> Unit = {}
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -160,6 +176,9 @@ private fun LibrariumApp(
     var selectedPetLevel by remember {
         mutableIntStateOf(ReadingRewards.selectedPet(context, rewardLevel.level))
     }
+    var equippedRelics by remember { mutableStateOf(ReadingGame.equippedRelics(context)) }
+    var equippedAura by remember { mutableStateOf(ReadingGame.equippedAura(context)) }
+    var clubRefreshKey by remember { mutableIntStateOf(0) }
     var levelToCelebrate by remember { mutableIntStateOf(0) }
     var liveRpgBanner by remember { mutableStateOf("") }
     val importer = remember { BookImporter(context, db) }
@@ -211,6 +230,8 @@ private fun LibrariumApp(
         val level = ReadingRewards.progress(rewardedSeconds).level
         if (level > prevLevel) levelToCelebrate = level
         selectedPetLevel = ReadingRewards.selectedPet(context, level)
+        equippedRelics = ReadingGame.equippedRelics(context)
+        equippedAura = ReadingGame.equippedAura(context)
         dictionaryCount = db.dictionarySize()
         onReloadTheme()
     }
@@ -330,6 +351,10 @@ private fun LibrariumApp(
             onReadingLogged = { elapsedSeconds ->
                 val oldLevel = ReadingRewards.progress(rewardedSeconds).level
                 ReadingRewards.credit(context, elapsedSeconds)
+                val sessionMinutes = elapsedSeconds / 60
+                if (sessionMinutes > 0) {
+                    ReadingGame.recordBossReadingProgress(context, sessionMinutes)
+                }
                 val dailyGoal = context.getSharedPreferences("reading_goals", android.content.Context.MODE_PRIVATE)
                     .getInt("daily_minutes", 30).coerceAtLeast(1)
                 val streak = ReadingInsights.from(db.dailyReadingSeconds(30), dailyGoal).currentStreakDays
@@ -464,9 +489,11 @@ private fun LibrariumApp(
                             }
                             Spacer(Modifier.weight(1f))
                             if (tab == Tab.LIBRARY) {
+                                val pixelStyled = LocalUiSkin.current.isPixelStyled
                                 FilledTonalButton(
                                     onClick = { picker.launch(IMPORT_MIME_TYPES) },
-                                    shape = RoundedCornerShape(13.dp),
+                                    shape = RoundedCornerShape(if (pixelStyled) 0.dp else 13.dp),
+                                    border = if (pixelStyled) BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline) else null,
                                     contentPadding = PaddingValues(horizontal = 15.dp, vertical = 8.dp)
                                 ) {
                                     Icon(Icons.Rounded.Add, null, Modifier.size(17.dp))
@@ -499,6 +526,8 @@ private fun LibrariumApp(
                         },
                         showCompanion = true,
                         reducedMotion = reducedMotion,
+                        equippedRelicsCount = equippedRelics.size,
+                        equippedAura = equippedAura,
                         onOpen = { reading = it },
                         onImport = { picker.launch(IMPORT_MIME_TYPES) },
                         remove = { db.deleteBook(it); refresh() },
@@ -513,36 +542,38 @@ private fun LibrariumApp(
                             ReadingGame.formatsReadCount(context),
                             books.map { it.format.lowercase() }.distinct().size.coerceAtLeast(1)
                         )
-                        ReadingClubScreen(
-                            stats = GameStats(
-                                lifetimeMinutes = rewardLevel.totalMinutes,
-                                dailySeconds = dailySeries,
-                                totalBooks = books.size,
-                                finishedBooks = statuses.values.count { it == ReadingStatus.FINISHED },
-                                notes = allNotesCount,
-                                level = rewardLevel.level,
-                                chaptersCompleted = ReadingGame.chaptersCompletedTotal(context),
-                                todayChapters = ReadingGame.todayChaptersCount(context),
-                                dictionaryLookups = ReadingGame.dictionaryLookupsTotal(context),
-                                formatsCount = formatsUsed
-                            ),
-                            rewardLevel = rewardLevel,
-                            selectedPetLevel = selectedPetLevel,
-                            onChoosePet = { level ->
-                                if (ReadingRewards.choosePet(context, level, rewardLevel.level)) {
-                                    selectedPetLevel = level
-                                }
-                            },
-                            reducedMotion = reducedMotion,
-                            onStateChanged = { refresh() },
-                            onUnlockOrSelectTheme = { themeId ->
-                                onUiPalette(themeId)
-                                refresh()
-                            },
-                            activeThemeId = uiPalette,
-                            latestBookTitle = books.filter { it.lastReadAt > 0L }.maxByOrNull { it.lastReadAt }?.title
-                                ?: books.firstOrNull()?.title.orEmpty()
-                        )
+                        key(clubRefreshKey) {
+                            ReadingClubScreen(
+                                stats = GameStats(
+                                    lifetimeMinutes = rewardLevel.totalMinutes,
+                                    dailySeconds = dailySeries,
+                                    totalBooks = books.size,
+                                    finishedBooks = statuses.values.count { it == ReadingStatus.FINISHED },
+                                    notes = allNotesCount,
+                                    level = rewardLevel.level,
+                                    chaptersCompleted = ReadingGame.chaptersCompletedTotal(context),
+                                    todayChapters = ReadingGame.todayChaptersCount(context),
+                                    dictionaryLookups = ReadingGame.dictionaryLookupsTotal(context),
+                                    formatsCount = formatsUsed
+                                ),
+                                rewardLevel = rewardLevel,
+                                selectedPetLevel = selectedPetLevel,
+                                onChoosePet = { level ->
+                                    if (ReadingRewards.choosePet(context, level, rewardLevel.level)) {
+                                        selectedPetLevel = level
+                                    }
+                                },
+                                reducedMotion = reducedMotion,
+                                onStateChanged = { refresh() },
+                                onUnlockOrSelectTheme = { themeId ->
+                                    onUiPalette(themeId)
+                                    refresh()
+                                },
+                                activeThemeId = uiPalette,
+                                latestBookTitle = books.filter { it.lastReadAt > 0L }.maxByOrNull { it.lastReadAt }?.title
+                                    ?: books.firstOrNull()?.title.orEmpty()
+                            )
+                        }
                     }
                     Tab.DISCOVER -> DiscoverScreen(
                         remote = remote,
@@ -587,6 +618,7 @@ private fun LibrariumApp(
                         annaDomain = annaDomain, onAnnaDomain = { updateAnnaDomain(it) },
                         darkMode = darkMode, onDarkMode = onDarkMode,
                         uiPalette = uiPalette, onUiPalette = onUiPalette,
+                        uiSkin = uiSkin, onUiSkin = onUiSkin,
                         rewardLevel = rewardLevel,
                         readingSeconds = db.readingTimeSeconds(),
                         dailySeconds = db.dailyReadingSeconds(30),
@@ -614,6 +646,7 @@ private fun LibrariumApp(
                                 backupBusy = true
                                 try {
                                     val status = webDavManager.restore(url, username, password, archivePassword)
+                                    clubRefreshKey++
                                     refresh()
                                     message = "WebDAV: dodano " + status.booksAdded +
                                         " książek, przywrócono " + status.notesAdded + " notatek."
@@ -691,6 +724,7 @@ private fun LibrariumApp(
                                     backupBusy = true
                                     try {
                                         val result = backupManager.restore(toRestore)
+                                        clubRefreshKey++
                                         refresh()
                                         message = "Przywrócono: dodano " + result.booksAdded +
                                             " książek, wykorzystano " + result.booksReused +
@@ -731,10 +765,17 @@ private fun LibrariumApp(
 
 @Composable
 private fun PageHeading(eyebrow: String, title: String, detail: String) {
+    val isPixelStyled = LocalUiSkin.current.isPixelStyled
     Column(Modifier.fillMaxWidth().padding(top = 15.dp, bottom = 22.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(24.dp).height(3.dp).clip(RoundedCornerShape(2.dp))
-                .background(MaterialTheme.colorScheme.primary))
+            if (isPixelStyled) {
+                Box(Modifier.size(7.dp).background(MaterialTheme.colorScheme.primary))
+                Spacer(Modifier.width(4.dp))
+                Box(Modifier.width(18.dp).height(3.dp).background(MaterialTheme.colorScheme.tertiary))
+            } else {
+                Box(Modifier.width(24.dp).height(3.dp).clip(RoundedCornerShape(2.dp))
+                    .background(MaterialTheme.colorScheme.primary))
+            }
             Spacer(Modifier.width(9.dp))
             Text(eyebrow.uppercase(), color = MaterialTheme.colorScheme.primary,
                 fontSize = 10.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold)
@@ -758,17 +799,13 @@ private fun CompanionMiniBar(
     goalMinutes: Int,
     bookCount: Int,
     reducedMotion: Boolean,
+    equippedRelicsCount: Int = 0,
+    equippedAura: PetAura = PetAura.NONE,
     onOpenCompanion: () -> Unit
 ) {
     val pet = ReadingRewards.petForLevel(selectedPetLevel)
-    Surface(
-        onClick = onOpenCompanion,
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .75f)),
-        shadowElevation = 2.dp
-    ) {
+    val isPixelStyled = LocalUiSkin.current.isPixelStyled
+    val rowContent: @Composable ColumnScope.() -> Unit = {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -776,9 +813,13 @@ private fun CompanionMiniBar(
         ) {
             Box(
                 Modifier.size(48.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(if (isPixelStyled) 0.dp else 12.dp))
                     .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = .65f))
-                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = .28f), RoundedCornerShape(12.dp)),
+                    .border(
+                        if (isPixelStyled) 2.dp else 1.dp,
+                        MaterialTheme.colorScheme.primary.copy(alpha = if (isPixelStyled) .55f else .28f),
+                        RoundedCornerShape(if (isPixelStyled) 0.dp else 12.dp)
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 CompanionPortrait(
@@ -800,7 +841,7 @@ private fun CompanionMiniBar(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Surface(
-                        shape = RoundedCornerShape(6.dp),
+                        shape = RoundedCornerShape(if (isPixelStyled) 0.dp else 6.dp),
                         color = MaterialTheme.colorScheme.primaryContainer
                     ) {
                         val rankTitle = ReadingRewards.unlockedMilestones(level.level)
@@ -814,7 +855,7 @@ private fun CompanionMiniBar(
                         )
                     }
                     Surface(
-                        shape = RoundedCornerShape(6.dp),
+                        shape = RoundedCornerShape(if (isPixelStyled) 0.dp else 6.dp),
                         color = MaterialTheme.colorScheme.tertiaryContainer
                     ) {
                         Text(
@@ -827,31 +868,116 @@ private fun CompanionMiniBar(
                     }
                 }
                 Spacer(Modifier.height(5.dp))
-                LinearProgressIndicator(
-                    progress = { level.fraction },
-                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant
-                )
+                if (isPixelStyled) {
+                    PixelSegmentedProgress(
+                        fraction = level.fraction,
+                        modifier = Modifier.fillMaxWidth().height(12.dp),
+                        segments = 14
+                    )
+                } else {
+                    LinearProgressIndicator(
+                        progress = { level.fraction },
+                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant
+                    )
+                }
                 Spacer(Modifier.height(4.dp))
+                val extras = buildString {
+                    append("Dzisiaj $todayMinutes/$goalMinutes min · Książki: $bookCount")
+                    if (equippedRelicsCount > 0) append(" · Relikty: $equippedRelicsCount")
+                    if (equippedAura != PetAura.NONE) append(" · ${equippedAura.label}")
+                }
                 Text(
-                    "Dzisiaj $todayMinutes/$goalMinutes min · Książki: $bookCount",
+                    extras,
                     fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             FilledTonalButton(
                 onClick = onOpenCompanion,
+                shape = RoundedCornerShape(if (isPixelStyled) 0.dp else 10.dp),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
             ) {
                 Text("Klub RPG", fontSize = 11.sp)
             }
         }
     }
+    if (isPixelStyled) {
+        PixelPanelSurface(
+            modifier = Modifier.fillMaxWidth(),
+            containerColor = MaterialTheme.colorScheme.surface,
+            borderColor = MaterialTheme.colorScheme.outline,
+            onClick = onOpenCompanion,
+            content = rowContent
+        )
+    } else {
+        Surface(
+            onClick = onOpenCompanion,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .75f)),
+            shadowElevation = 2.dp
+        ) {
+            Column(content = rowContent)
+        }
+    }
 }
 
 @Composable
-internal fun ContinueReadingCard(book: LocalBook, onClick: () -> Unit, wide: Boolean) {
+private fun PixelOakShelfLedge(
+    modifier: Modifier = Modifier,
+    showBrassPlate: Boolean = true
+) {
+    Canvas(modifier.fillMaxWidth().height(14.dp)) {
+        val u = 2.dp.toPx().roundToInt().toFloat().coerceAtLeast(2f)
+        // Top rim highlight
+        drawRect(Color(0xFFC88D56), Offset.Zero, Size(size.width, u))
+        // Main oak plank body
+        drawRect(Color(0xFF7D4E2D), Offset(0f, u), Size(size.width, (size.height - 2f * u).coerceAtLeast(u)))
+        // Bottom shadow bevel
+        drawRect(Color(0xFF472814), Offset(0f, size.height - u), Size(size.width, u))
+        // Pixel wood-grain notches
+        var gx = u * 4f
+        var stepIdx = 0
+        while (gx < size.width - u * 8f) {
+            val grainW = (u * (3 + stepIdx % 3)).coerceAtMost(size.width - gx - u)
+            val grainY = if (stepIdx % 2 == 0) u * 2f else size.height - u * 3f
+            if (grainW > 0f) {
+                drawRect(Color(0xFF5D371D), Offset(gx, grainY.coerceAtLeast(u)), Size(grainW, u))
+            }
+            gx += grainW + u * 6f
+            stepIdx++
+        }
+        // Brass corner brackets & plate
+        if (showBrassPlate && size.width >= u * 16f) {
+            val plateW = (u * 8f).coerceAtMost(size.width * 0.22f)
+            val plateX = (size.width - plateW) / 2f
+            val plateY = (size.height - u * 3f).coerceAtLeast(u) / 2f
+            drawRect(Color(0xFF4A2E14), Offset(plateX - u * 0.5f, plateY - u * 0.5f), Size(plateW + u, u * 3f + u))
+            drawRect(Color(0xFFD6A449), Offset(plateX, plateY), Size(plateW, u * 3f))
+            drawRect(Color(0xFFF6D98D), Offset(plateX, plateY), Size(plateW, u))
+            // Left/right brass corner studs
+            drawRect(Color(0xFFD6A449), Offset(u * 2f, u * 2f), Size(u * 1.5f, u * 1.5f))
+            drawRect(Color(0xFFD6A449), Offset(size.width - u * 3.5f, u * 2f), Size(u * 1.5f, u * 1.5f))
+        }
+    }
+}
+
+@Composable
+internal fun ContinueReadingCard(
+    book: LocalBook,
+    onClick: () -> Unit,
+    wide: Boolean,
+    readToday: Boolean = false,
+    selectedPetLevel: Int = 1,
+    reducedMotion: Boolean = false,
+    readingProgress: Float? = null
+) {
+    val skin = LocalUiSkin.current
     val featureGradient = when (LocalUiPalette.current) {
         1 -> listOf(Color(0xFF3E304E), Color(0xFF69547B), Color(0xFF9378A0))
         2 -> listOf(Color(0xFF4C4037), Color(0xFF756150), Color(0xFF9D876F))
@@ -865,6 +991,182 @@ internal fun ContinueReadingCard(book: LocalBook, onClick: () -> Unit, wide: Boo
         10 -> listOf(Color(0xFF692F46), Color(0xFF9E506E), Color(0xFFD18AA5))
         11 -> listOf(Color(0xFF284333), Color(0xFF426750), Color(0xFF769D81))
         else -> listOf(Color(0xFF1C3252), Color(0xFF355481), Color(0xFF5475A8))
+    }
+    if (skin.isPixelStyled) {
+        val estimatedProgress = readingProgress ?: when (book.format.lowercase()) {
+            "pdf", "cbz" -> when {
+                book.pdfPage > 0 -> ((book.pdfPage + 1) / 40f).coerceIn(0.10f, 0.94f)
+                book.lastReadAt > 0L -> 0.08f
+                else -> 0f
+            }
+            else -> when {
+                book.chapter > 0 -> ((book.chapter + 1) / 16f).coerceIn(0.12f, 0.94f)
+                book.lastReadAt > 0L || book.scrollY > 0 -> 0.08f
+                else -> 0f
+            }
+        }
+        val pet = ReadingRewards.petForLevel(selectedPetLevel)
+        val deskBorder = if (skin == AppUiSkin.RETRO_EINK_DITHER) Color(0xFF25282E) else Color(0xFF8F6037)
+        val deskTrim = if (skin == AppUiSkin.RETRO_EINK_DITHER) Color(0xFFEAEAE3) else Color(0xFFE6C27A)
+        PixelPanelSurface(
+            modifier = Modifier.fillMaxWidth(),
+            skin = skin,
+            containerColor = featureGradient.first(),
+            borderColor = deskBorder,
+            onClick = onClick
+        ) {
+            Column(Modifier.fillMaxWidth()) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(Brush.horizontalGradient(featureGradient))
+                ) {
+                    PixelDitherBackdrop(
+                        modifier = Modifier.matchParentSize(),
+                        tint = Color.White.copy(alpha = 0.035f)
+                    )
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                start = if (wide) 24.dp else 14.dp,
+                                end = if (wide) 24.dp else 14.dp,
+                                top = if (wide) 20.dp else 14.dp,
+                                bottom = if (wide) 18.dp else 12.dp
+                            ),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(if (wide) 10.dp else 7.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(22.dp)
+                                        .background(Color.Black.copy(alpha = 0.28f))
+                                        .border(1.dp, deskTrim.copy(alpha = 0.65f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    PixelIcon16(
+                                        kind = PixelIconKind.CANDLE,
+                                        tint = if (readToday) Color(0xFFF6E7C8) else Color(0xFF939FB4),
+                                        secondaryTint = if (readToday) Color(0xFFFFA834) else Color(0xFF475061),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                Text(
+                                    "TERAZ CZYTASZ",
+                                    color = Color(0xFFDCE7FA),
+                                    letterSpacing = 1.0.sp,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (wide) {
+                                    Text(
+                                        if (readToday) "• ŚWIECA PŁONIE" else "• BIURKO SKRYBY",
+                                        color = deskTrim,
+                                        letterSpacing = 0.7.sp,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            Text(
+                                book.title,
+                                fontFamily = FontFamily.Serif,
+                                fontSize = if (wide) 28.sp else 19.sp,
+                                lineHeight = if (wide) 33.sp else 24.sp,
+                                maxLines = if (wide) 2 else 3,
+                                overflow = TextOverflow.Ellipsis,
+                                color = Color.White
+                            )
+                            Text(
+                                book.author.ifBlank { "Nieznany autor" },
+                                fontSize = 12.sp,
+                                color = Color(0xFFCCD9EC),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                when (book.format.lowercase()) {
+                                    "pdf" -> "PDF  •  STRONA " + (book.pdfPage + 1)
+                                    "cbz" -> "CBZ  •  STRONA " + (book.pdfPage + 1)
+                                    else -> book.format.uppercase() + "  •  ROZDZIAŁ " + (book.chapter + 1)
+                                },
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFDDE7F7)
+                            )
+                            PixelSegmentedProgress(
+                                fraction = estimatedProgress,
+                                modifier = Modifier.fillMaxWidth().height(12.dp),
+                                segments = if (wide) 16 else 12,
+                                activeColor = deskTrim,
+                                trackColor = Color.Black.copy(alpha = 0.35f),
+                                borderColor = deskTrim.copy(alpha = 0.75f)
+                            )
+                            Box(
+                                Modifier
+                                    .background(Color.Black.copy(alpha = 0.30f))
+                                    .border(1.5.dp, deskTrim)
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        "Czytaj dalej",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Icon(
+                                        Icons.AutoMirrored.Rounded.ArrowForward,
+                                        null,
+                                        tint = deskTrim,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.width(if (wide) 18.dp else 10.dp))
+                        Row(
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(if (wide) 10.dp else 6.dp)
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(if (wide) 44.dp else 36.dp)
+                                    .background(Color.Black.copy(alpha = 0.28f))
+                                    .border(1.5.dp, deskTrim.copy(alpha = 0.85f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CompanionPortrait(
+                                    pet = pet,
+                                    modifier = Modifier.size(if (wide) 36.dp else 30.dp),
+                                    animated = false,
+                                    reducedMotion = reducedMotion
+                                )
+                            }
+                            Box(
+                                Modifier
+                                    .width(if (wide) 130.dp else 82.dp)
+                                    .height(if (wide) 184.dp else 124.dp)
+                                    .border(2.dp, deskTrim.copy(alpha = 0.8f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                LocalBookCover(book, Modifier.fillMaxSize())
+                            }
+                        }
+                    }
+                }
+                PixelOakShelfLedge(showBrassPlate = true)
+            }
+        }
+        return
     }
     Surface(
         onClick = onClick,
@@ -948,6 +1250,212 @@ internal fun ContinueReadingCard(book: LocalBook, onClick: () -> Unit, wide: Boo
     }
 }
 
+internal enum class ShelfDisplayMode(val id: String, val label: String) {
+    BOOKSHELF_LEDGE("ledge", "Półki 16-bit"),
+    PIXEL_SPINES("spines", "Grzbiety"),
+    GRIMOIRE_LIST("list", "Lista");
+
+    companion object {
+        fun fromPrefs(prefs: SharedPreferences): ShelfDisplayMode {
+            val saved = prefs.getString("shelfMode", null)
+            if (!saved.isNullOrBlank()) {
+                entries.firstOrNull { it.id.equals(saved, ignoreCase = true) }?.let { return it }
+            }
+            return if (prefs.getBoolean("grid", true)) BOOKSHELF_LEDGE else GRIMOIRE_LIST
+        }
+    }
+}
+
+private fun spineWidthDp(book: LocalBook): Int {
+    val hash = book.title.hashCode() + book.format.hashCode() * 7 + if (book.series.isNotBlank()) 13 else 0
+    return 38 + Math.floorMod(hash, 25)
+}
+
+@Composable
+private fun VerticalSpineText(
+    text: String,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Text(
+        text = text,
+        color = color,
+        fontFamily = FontFamily.Serif,
+        fontWeight = FontWeight.Bold,
+        fontSize = 11.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier.layout { measurable, constraints ->
+            val placeable = measurable.measure(
+                Constraints(
+                    minWidth = 0,
+                    maxWidth = constraints.maxHeight,
+                    minHeight = 0,
+                    maxHeight = constraints.maxWidth
+                )
+            )
+            layout(placeable.height, placeable.width) {
+                placeable.placeWithLayer(
+                    x = (placeable.height - placeable.width) / 2,
+                    y = (placeable.width - placeable.height) / 2
+                ) {
+                    rotationZ = -90f
+                }
+            }
+        }
+    )
+}
+
+private val SPINE_COLOR_PAIRS = listOf(
+    Color(0xFF233256) to Color(0xFFE7C77D),
+    Color(0xFF1E4438) to Color(0xFFE4C57A),
+    Color(0xFF3E294C) to Color(0xFFF0D59A),
+    Color(0xFF5A272D) to Color(0xFFE9CFA0),
+    Color(0xFF4C3623) to Color(0xFFECCE87),
+    Color(0xFF243B4B) to Color(0xFFDCDFEA)
+)
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PixelBookSpine(
+    book: LocalBook,
+    selected: Boolean,
+    multiSelect: Boolean,
+    isFavorite: Boolean,
+    onClick: () -> Unit,
+    onOptions: () -> Unit
+) {
+    val skin = LocalUiSkin.current
+    val widthDp = spineWidthDp(book).dp
+    val heightDp = (176 + Math.floorMod(book.id.hashCode(), 26)).dp
+    val pair = if (skin == AppUiSkin.RETRO_EINK_DITHER) {
+        Color(0xFF1F2227) to Color(0xFFF3F3EE)
+    } else {
+        SPINE_COLOR_PAIRS[Math.floorMod(book.title.hashCode(), SPINE_COLOR_PAIRS.size)]
+    }
+    val spineBg = pair.first
+    val goldBand = pair.second
+    val seriesTag = if (book.series.isNotBlank()) {
+        if (book.seriesIndex > 0) "#${book.seriesIndex.toString().removeSuffix(".0")}" else "S"
+    } else ""
+
+    Column(
+        modifier = Modifier
+            .width(widthDp)
+            .height(heightDp)
+            .background(spineBg)
+            .border(
+                if (selected) 2.dp else 1.5.dp,
+                if (selected) MaterialTheme.colorScheme.primary else Color(0xFF11131A)
+            )
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onOptions
+            )
+            .padding(horizontal = 4.dp, vertical = 5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        // Top options dot + optional multiSelect/favorite jewel + gold band
+        Column(
+            Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier
+                        .size(10.dp)
+                        .background(if (multiSelect && selected) MaterialTheme.colorScheme.primary else goldBand.copy(alpha = 0.88f))
+                        .clickable(onClick = onOptions)
+                )
+                if (isFavorite) {
+                    Box(Modifier.size(6.dp).background(Color(0xFFFFB28B)))
+                }
+            }
+            Box(Modifier.fillMaxWidth().height(3.dp).background(goldBand))
+            if (seriesTag.isNotEmpty()) {
+                Text(
+                    seriesTag,
+                    color = goldBand,
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1
+                )
+            }
+        }
+
+        // Rotated vertical spine title
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(vertical = 4.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            VerticalSpineText(
+                text = book.title.ifBlank { "Książka" },
+                color = Color.White
+            )
+        }
+
+        // Bottom gold band + format badge
+        Column(
+            Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Box(Modifier.fillMaxWidth().height(3.dp).background(goldBand))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .background(goldBand)
+                    .padding(vertical = 2.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    book.format.trim().ifEmpty { "TXT" }.uppercase().take(4),
+                    color = spineBg,
+                    fontSize = 7.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BookmarkRibbonChip(
+    label: String,
+    accent: Color,
+    contentColor: Color
+) {
+    Row(
+        modifier = Modifier
+            .padding(start = 10.dp)
+            .background(accent)
+            .border(1.dp, Color.Black.copy(alpha = 0.35f))
+            .padding(horizontal = 7.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Box(Modifier.size(4.dp).background(contentColor))
+        Text(
+            label,
+            color = contentColor,
+            fontSize = 8.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 0.6.sp,
+            maxLines = 1
+        )
+    }
+}
+
 @Composable
 internal fun LibraryScreen(
     books: List<LocalBook>, db: LibraryDb,
@@ -958,11 +1466,14 @@ internal fun LibraryScreen(
     onChoosePet: (Int) -> Unit = {},
     showCompanion: Boolean = false,
     reducedMotion: Boolean = false,
+    equippedRelicsCount: Int = 0,
+    equippedAura: PetAura = PetAura.NONE,
     onOpen: (LocalBook) -> Unit, onImport: () -> Unit, remove: (LocalBook) -> Unit,
     onMetadataUpdated: () -> Unit,
     onOpenCompanion: () -> Unit = {}
 ) {
     val wide = LocalConfiguration.current.screenWidthDp >= 840
+    val isPixelStyled = LocalUiSkin.current.isPixelStyled
     var filter by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("Wszystkie") }
     val libraryContext = androidx.compose.ui.platform.LocalContext.current
@@ -981,7 +1492,7 @@ internal fun LibraryScreen(
     fun selectBook(id: String) {
         selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
     }
-    var gridMode by remember { mutableStateOf(libraryPrefs.getBoolean("grid", true)) }
+    var shelfMode by remember { mutableStateOf(ShelfDisplayMode.fromPrefs(libraryPrefs)) }
     var menuFor by remember { mutableStateOf<LocalBook?>(null) }
     var editingBook by remember { mutableStateOf<LocalBook?>(null) }
     var confirmDelete by remember { mutableStateOf<LocalBook?>(null) }
@@ -1062,10 +1573,30 @@ internal fun LibraryScreen(
         }
         context.startActivity(Intent.createChooser(intent, "Eksportuj notatki"))
     }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        val shelfInnerWidthDp = ((maxWidth.coerceAtMost(1390.dp).value) - (if (wide) 72f else 40f) - 24f).coerceAtLeast(180f)
+        val spineRows = remember(filtered, shelfInnerWidthDp) {
+            val rows = mutableListOf<List<LocalBook>>()
+            var currentRow = mutableListOf<LocalBook>()
+            var usedWidth = 0f
+            for (book in filtered) {
+                val w = spineWidthDp(book).toFloat()
+                val added = if (currentRow.isEmpty()) w else w + 6f
+                if (currentRow.isNotEmpty() && usedWidth + added > shelfInnerWidthDp) {
+                    rows += currentRow
+                    currentRow = mutableListOf(book)
+                    usedWidth = w
+                } else {
+                    currentRow += book
+                    usedWidth += added
+                }
+            }
+            if (currentRow.isNotEmpty()) rows += currentRow
+            rows
+        }
         LazyVerticalGrid(
             modifier = Modifier.fillMaxSize().widthIn(max = 1390.dp),
-            columns = if (gridMode) GridCells.Adaptive(if (wide) 172.dp else 134.dp)
+            columns = if (shelfMode == ShelfDisplayMode.BOOKSHELF_LEDGE) GridCells.Adaptive(if (wide) 172.dp else 134.dp)
                 else GridCells.Fixed(1),
             horizontalArrangement = Arrangement.spacedBy(if (wide) 22.dp else 13.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
@@ -1080,13 +1611,25 @@ internal fun LibraryScreen(
                         Box(Modifier.weight(1f)) {
                             PageHeading("Księgozbiór", "Moja biblioteka.", "Wróć do lektury lub dodaj nową książkę.")
                         }
-                        FilledTonalIconButton(onClick = onImport, modifier = Modifier.size(46.dp)) {
+                        FilledTonalIconButton(
+                            onClick = onImport,
+                            shape = RoundedCornerShape(if (isPixelStyled) 0.dp else 23.dp),
+                            modifier = Modifier.size(46.dp)
+                        ) {
                             Icon(Icons.Rounded.Add, "Dodaj książkę")
                         }
                     }
                     if (recent != null) {
                         Spacer(Modifier.height(6.dp))
-                        ContinueReadingCard(recent, { onOpen(recent) }, wide)
+                        ContinueReadingCard(
+                            book = recent,
+                            onClick = { onOpen(recent) },
+                            wide = wide,
+                            readToday = todaySeconds > 0L,
+                            selectedPetLevel = selectedPetLevel,
+                            reducedMotion = reducedMotion,
+                            readingProgress = if (readingStatuses[recent.id] == ReadingStatus.FINISHED) 1f else null
+                        )
                         Spacer(Modifier.height(14.dp))
                     }
                     if (showCompanion) {
@@ -1098,6 +1641,8 @@ internal fun LibraryScreen(
                             goalMinutes = goal,
                             bookCount = books.size,
                             reducedMotion = reducedMotion,
+                            equippedRelicsCount = equippedRelicsCount,
+                            equippedAura = equippedAura,
                             onOpenCompanion = onOpenCompanion
                         )
                         Spacer(Modifier.height(18.dp))
@@ -1118,7 +1663,8 @@ internal fun LibraryScreen(
                         trailingIcon = if (filter.isNotEmpty()) {{
                             IconButton(onClick = { filter = "" }) { Icon(Icons.Rounded.Close, "Wyczyść") }
                         }} else null,
-                        singleLine = true, shape = RoundedCornerShape(13.dp)
+                        singleLine = true,
+                        shape = RoundedCornerShape(if (isPixelStyled) 0.dp else 13.dp)
                     )
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1251,22 +1797,41 @@ internal fun LibraryScreen(
                             Spacer(Modifier.width(4.dp))
                             Text(if (multiSelect) "Anuluj wybór" else "Zaznacz", fontSize = 11.sp)
                         }
-                        IconButton(onClick = { gridMode = true; libraryPrefs.edit { putBoolean("grid", true) } }) {
-                            Icon(Icons.Rounded.GridView, "Widok siatki",
-                                tint = if (gridMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        IconButton(onClick = { gridMode = false; libraryPrefs.edit { putBoolean("grid", false) } }) {
-                            Icon(Icons.AutoMirrored.Rounded.ViewList, "Widok listy",
-                                tint = if (!gridMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                        ShelfDisplayMode.entries.forEach { mode ->
+                            val active = shelfMode == mode
+                            val icon = when (mode) {
+                                ShelfDisplayMode.BOOKSHELF_LEDGE -> Icons.Rounded.GridView
+                                ShelfDisplayMode.PIXEL_SPINES -> Icons.Rounded.ViewColumn
+                                ShelfDisplayMode.GRIMOIRE_LIST -> Icons.AutoMirrored.Rounded.ViewList
+                            }
+                            IconButton(onClick = {
+                                shelfMode = mode
+                                libraryPrefs.edit(commit = true) {
+                                    putString("shelfMode", mode.id)
+                                    putBoolean("grid", mode != ShelfDisplayMode.GRIMOIRE_LIST)
+                                }
+                            }) {
+                                Icon(
+                                    icon,
+                                    mode.label,
+                                    tint = if (active) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
             }
             if (filtered.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
+                    val emptyContent: @Composable ColumnScope.() -> Unit = {
                         Column(Modifier.fillMaxWidth().padding(35.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(Icons.Rounded.AutoStories, null, Modifier.size(53.dp), tint = MaterialTheme.colorScheme.secondary)
+                            if (isPixelStyled) {
+                                PixelIcon16(PixelIconKind.LIBRARY, tint = MaterialTheme.colorScheme.secondary,
+                                    secondaryTint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(44.dp))
+                            } else {
+                                Icon(Icons.Rounded.AutoStories, null, Modifier.size(53.dp), tint = MaterialTheme.colorScheme.secondary)
+                            }
                             Spacer(Modifier.height(12.dp))
                             Text(if (books.isEmpty()) "Twoja półka czeka na pierwszą książkę" else "Nie znaleziono książek",
                                 fontFamily = FontFamily.Serif, fontSize = 20.sp, textAlign = TextAlign.Center)
@@ -1277,90 +1842,242 @@ internal fun LibraryScreen(
                             else Text("Zmień filtr lub wpisaną frazę", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
+                    if (isPixelStyled) {
+                        PixelPanelSurface(
+                            modifier = Modifier.fillMaxWidth(),
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            borderColor = MaterialTheme.colorScheme.outline,
+                            content = emptyContent
+                        )
+                    } else {
+                        Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
+                            Column(content = emptyContent)
+                        }
+                    }
                 }
-            } else {
-                gridItems(filtered, key = { it.id }) { book ->
-                    if (gridMode) {
-                        Column(
-                            Modifier.fillMaxWidth()
-                                .clip(RoundedCornerShape(17.dp))
-                                .background(MaterialTheme.colorScheme.surface)
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .65f),
-                                    RoundedCornerShape(17.dp))
-                                .clickable {
-                                    if (multiSelect) selectBook(book.id) else onOpen(book)
-                                }
-                                .padding(10.dp)
-                        ) {
-                            Box {
-                                LocalBookCover(book, Modifier.fillMaxWidth().aspectRatio(.71f)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .shadow(6.dp, RoundedCornerShape(8.dp)))
-                                if (multiSelect) Checkbox(
-                                    checked = book.id in selectedIds,
-                                    onCheckedChange = { selectBook(book.id) },
-                                    modifier = Modifier.align(Alignment.TopStart)
-                                        .background(MaterialTheme.colorScheme.surface.copy(alpha = .90f),
-                                            RoundedCornerShape(8.dp))
-                                )
-                                IconButton(
-                                    onClick = { menuFor = book },
-                                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(32.dp)
-                                        .background(LibraryNavy.copy(alpha = .83f), RoundedCornerShape(12.dp))
-                                ) { Icon(Icons.Rounded.MoreVert, "Opcje książki", tint = Color.White) }
-                                IconButton(
-                                    onClick = { toggleFavorite(book.id) },
-                                    modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).size(35.dp)
-                                        .background(LibraryNavy.copy(alpha = .83f), RoundedCornerShape(12.dp))
-                                ) {
-                                    Icon(if (book.id in favoriteIds) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                        if (book.id in favoriteIds) "Usuń z ulubionych" else "Dodaj do ulubionych",
-                                        tint = if (book.id in favoriteIds) Color(0xFFFFD1B0) else Color.White)
-                                }
-                            }
-                            Spacer(Modifier.height(10.dp))
-                            Text(book.title, color = MaterialTheme.colorScheme.onSurface,
-                                fontFamily = FontFamily.Serif, fontSize = if (wide) 17.sp else 14.sp,
-                                lineHeight = if (wide) 21.sp else 18.sp,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text(book.author.ifBlank { "Nieznany autor" },
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (book.series.isNotBlank()) {
-                                Spacer(Modifier.height(4.dp))
-                                val seriesNum = if (book.seriesIndex > 0) " #${book.seriesIndex.toString().removeSuffix(".0")}" else ""
-                                Surface(
-                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .7f),
-                                    shape = RoundedCornerShape(6.dp)
-                                ) {
-                                    Text(
-                                        "${book.series.trim()}$seriesNum",
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+            } else if (shelfMode == ShelfDisplayMode.PIXEL_SPINES) {
+                gridItems(spineRows, key = { row -> "spine-" + row.first().id }) { rowBooks ->
+                    val shelfBody: @Composable ColumnScope.() -> Unit = {
+                        Column(Modifier.fillMaxWidth()) {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 0.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.Bottom
+                            ) {
+                                rowBooks.forEach { book ->
+                                    PixelBookSpine(
+                                        book = book,
+                                        selected = book.id in selectedIds,
+                                        multiSelect = multiSelect,
+                                        isFavorite = book.id in favoriteIds,
+                                        onClick = {
+                                            if (multiSelect) selectBook(book.id) else onOpen(book)
+                                        },
+                                        onOptions = { menuFor = book }
                                     )
                                 }
                             }
-                            Spacer(Modifier.height(5.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(book.format.uppercase(), fontSize = 9.sp, letterSpacing = 1.5.sp,
-                                    color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                                Spacer(Modifier.width(7.dp))
-                                Text((readingStatuses[book.id] ?: ReadingStatus.PLANNED).label,
-                                    fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1)
+                            PixelOakShelfLedge(showBrassPlate = true)
+                        }
+                    }
+                    if (isPixelStyled) {
+                        PixelPanelSurface(
+                            modifier = Modifier.fillMaxWidth(),
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            borderColor = MaterialTheme.colorScheme.outline,
+                            content = shelfBody
+                        )
+                    } else {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Column(content = shelfBody)
+                        }
+                    }
+                }
+            } else {
+                gridItems(filtered, key = { it.id }) { book ->
+                    if (shelfMode == ShelfDisplayMode.BOOKSHELF_LEDGE) {
+                        val bookStatus = readingStatuses[book.id] ?: ReadingStatus.PLANNED
+                        val isFav = book.id in favoriteIds
+                        val ribbonLabel = when {
+                            isFav -> "ULUBIONA"
+                            bookStatus == ReadingStatus.READING -> "CZYTAM"
+                            bookStatus == ReadingStatus.FINISHED -> "PRZECZYTANA"
+                            else -> "W KOLEJCE"
+                        }
+                        val ribbonColor = when {
+                            isFav -> Color(0xFFB3473C)
+                            bookStatus == ReadingStatus.READING -> MaterialTheme.colorScheme.primary
+                            bookStatus == ReadingStatus.FINISHED -> Color(0xFF2D6A4F)
+                            else -> MaterialTheme.colorScheme.secondary
+                        }
+                        if (isPixelStyled) {
+                            Column(Modifier.fillMaxWidth()) {
+                                BookmarkRibbonChip(
+                                    label = ribbonLabel,
+                                    accent = ribbonColor,
+                                    contentColor = Color.White
+                                )
+                                PixelPanelSurface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    borderColor = MaterialTheme.colorScheme.outline,
+                                    onClick = {
+                                        if (multiSelect) selectBook(book.id) else onOpen(book)
+                                    }
+                                ) {
+                                    Column(Modifier.fillMaxWidth().padding(9.dp)) {
+                                        Box {
+                                            LocalBookCover(book, Modifier.fillMaxWidth().aspectRatio(.71f))
+                                            if (multiSelect) Checkbox(
+                                                checked = book.id in selectedIds,
+                                                onCheckedChange = { selectBook(book.id) },
+                                                modifier = Modifier.align(Alignment.TopStart)
+                                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = .90f))
+                                            )
+                                            IconButton(
+                                                onClick = { menuFor = book },
+                                                modifier = Modifier.align(Alignment.TopEnd).padding(5.dp).size(30.dp)
+                                                    .background(LibraryNavy.copy(alpha = .85f))
+                                                    .border(1.dp, Color.White.copy(alpha = .4f))
+                                            ) { Icon(Icons.Rounded.MoreVert, "Opcje książki", tint = Color.White, modifier = Modifier.size(17.dp)) }
+                                            IconButton(
+                                                onClick = { toggleFavorite(book.id) },
+                                                modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp).size(32.dp)
+                                                    .background(LibraryNavy.copy(alpha = .85f))
+                                                    .border(1.dp, Color.White.copy(alpha = .4f))
+                                            ) {
+                                                Icon(
+                                                    if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                                    if (isFav) "Usuń z ulubionych" else "Dodaj do ulubionych",
+                                                    tint = if (isFav) Color(0xFFFFD1B0) else Color.White,
+                                                    modifier = Modifier.size(17.dp)
+                                                )
+                                            }
+                                        }
+                                        Spacer(Modifier.height(9.dp))
+                                        Text(book.title, color = MaterialTheme.colorScheme.onSurface,
+                                            fontFamily = FontFamily.Serif, fontSize = if (wide) 16.sp else 14.sp,
+                                            lineHeight = if (wide) 20.sp else 17.sp,
+                                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        Text(book.author.ifBlank { "Nieznany autor" },
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        if (book.series.isNotBlank()) {
+                                            Spacer(Modifier.height(4.dp))
+                                            val seriesNum = if (book.seriesIndex > 0) " #${book.seriesIndex.toString().removeSuffix(".0")}" else ""
+                                            Box(
+                                                Modifier
+                                                    .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .85f))
+                                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(
+                                                    "${book.series.trim()}$seriesNum",
+                                                    fontSize = 9.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                        Spacer(Modifier.height(5.dp))
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(book.format.uppercase(), fontSize = 9.sp, letterSpacing = 1.4.sp,
+                                                color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                                            Spacer(Modifier.width(7.dp))
+                                            Text(bookStatus.label,
+                                                fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1)
+                                        }
+                                    }
+                                    PixelOakShelfLedge(showBrassPlate = true)
+                                }
+                            }
+                        } else {
+                            Column(
+                                Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(17.dp))
+                                    .background(MaterialTheme.colorScheme.surface)
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .65f),
+                                        RoundedCornerShape(17.dp))
+                                    .clickable {
+                                        if (multiSelect) selectBook(book.id) else onOpen(book)
+                                    }
+                                    .padding(10.dp)
+                            ) {
+                                Box {
+                                    LocalBookCover(book, Modifier.fillMaxWidth().aspectRatio(.71f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .shadow(6.dp, RoundedCornerShape(8.dp)))
+                                    if (multiSelect) Checkbox(
+                                        checked = book.id in selectedIds,
+                                        onCheckedChange = { selectBook(book.id) },
+                                        modifier = Modifier.align(Alignment.TopStart)
+                                            .background(MaterialTheme.colorScheme.surface.copy(alpha = .90f),
+                                                RoundedCornerShape(8.dp))
+                                    )
+                                    IconButton(
+                                        onClick = { menuFor = book },
+                                        modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(32.dp)
+                                            .background(LibraryNavy.copy(alpha = .83f), RoundedCornerShape(12.dp))
+                                    ) { Icon(Icons.Rounded.MoreVert, "Opcje książki", tint = Color.White) }
+                                    IconButton(
+                                        onClick = { toggleFavorite(book.id) },
+                                        modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).size(35.dp)
+                                            .background(LibraryNavy.copy(alpha = .83f), RoundedCornerShape(12.dp))
+                                    ) {
+                                        Icon(if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                            if (isFav) "Usuń z ulubionych" else "Dodaj do ulubionych",
+                                            tint = if (isFav) Color(0xFFFFD1B0) else Color.White)
+                                    }
+                                }
+                                Spacer(Modifier.height(10.dp))
+                                Text(book.title, color = MaterialTheme.colorScheme.onSurface,
+                                    fontFamily = FontFamily.Serif, fontSize = if (wide) 17.sp else 14.sp,
+                                    lineHeight = if (wide) 21.sp else 18.sp,
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(book.author.ifBlank { "Nieznany autor" },
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (book.series.isNotBlank()) {
+                                    Spacer(Modifier.height(4.dp))
+                                    val seriesNum = if (book.seriesIndex > 0) " #${book.seriesIndex.toString().removeSuffix(".0")}" else ""
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .7f),
+                                        shape = RoundedCornerShape(6.dp)
+                                    ) {
+                                        Text(
+                                            "${book.series.trim()}$seriesNum",
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(5.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(book.format.uppercase(), fontSize = 9.sp, letterSpacing = 1.5.sp,
+                                        color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                                    Spacer(Modifier.width(7.dp))
+                                    Text(bookStatus.label,
+                                        fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1)
+                                }
                             }
                         }
                     } else {
-                        Surface(
-                            color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(17.dp),
-                            modifier = Modifier.fillMaxWidth().clickable {
-                                if (multiSelect) selectBook(book.id) else onOpen(book)
-                            }
-                        ) {
+                        val listRowContent: @Composable ColumnScope.() -> Unit = {
                             Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 if (multiSelect) Checkbox(
                                     checked = book.id in selectedIds,
@@ -1394,6 +2111,26 @@ internal fun LibraryScreen(
                                         tint = MaterialTheme.colorScheme.secondary)
                                 }
                                 IconButton(onClick = { menuFor = book }) { Icon(Icons.Rounded.MoreVert, "Opcje") }
+                            }
+                        }
+                        if (isPixelStyled) {
+                            PixelPanelSurface(
+                                modifier = Modifier.fillMaxWidth(),
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                borderColor = MaterialTheme.colorScheme.outline,
+                                onClick = {
+                                    if (multiSelect) selectBook(book.id) else onOpen(book)
+                                },
+                                content = listRowContent
+                            )
+                        } else {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(17.dp),
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    if (multiSelect) selectBook(book.id) else onOpen(book)
+                                }
+                            ) {
+                                Column(content = listRowContent)
                             }
                         }
                     }
@@ -1548,15 +2285,21 @@ internal fun LibraryScreen(
 @Composable
 internal fun LocalBookCover(book: LocalBook, modifier: Modifier) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val isPixelStyled = LocalUiSkin.current.isPixelStyled
     val lastModified = remember(book.filePath) { java.io.File(book.filePath).lastModified() }
     val cachedCover by produceState<java.io.File?>(
         initialValue = null, book.filePath, book.format, lastModified
     ) {
         value = pl.librarium.data.LocalCoverThumbnails.get(context, book)
     }
-    Box(modifier.clip(RoundedCornerShape(8.dp))) {
+    Box(modifier.clip(RoundedCornerShape(if (isPixelStyled) 0.dp else 8.dp))) {
         // A typeset fallback always exists while the first-page thumbnail loads.
-        BookCover(book.title, book.format, Modifier.fillMaxSize())
+        BookCover(
+            title = book.title,
+            format = book.format,
+            modifier = Modifier.fillMaxSize(),
+            isSeries = book.series.isNotBlank()
+        )
         val cover = cachedCover
         if (cover != null) {
             coil3.compose.AsyncImage(
@@ -1573,7 +2316,21 @@ internal fun LocalBookCover(book: LocalBook, modifier: Modifier) {
 }
 
 @Composable
-private fun BookCover(title: String, format: String, modifier: Modifier = Modifier) {
+private fun BookCover(
+    title: String,
+    format: String,
+    modifier: Modifier = Modifier,
+    isSeries: Boolean = false
+) {
+    if (LocalUiSkin.current.isPixelStyled) {
+        ProceduralPixelBookCover(
+            title = title,
+            format = format,
+            modifier = modifier,
+            isSeries = isSeries
+        )
+        return
+    }
     val jackets = listOf(
         Color(0xFF273C60) to Color(0xFFB9C9EE),
         Color(0xFF6A536A) to Color(0xFFE5C8D9),
@@ -1632,12 +2389,98 @@ private fun CatalogBookDetailsDialog(
     onDownload: () -> Unit,
     onOpenWebView: (String) -> Unit
 ) {
+    val isPixelStyled = LocalUiSkin.current.isPixelStyled
     val latencyText = when {
         mirrorHealth == null -> "Nie zmierzono"
         mirrorHealth.reachable -> "${mirrorHealth.latencyMs} ms (online)"
         else -> "Niedostępne"
     }
     val webTarget = book.detailsUrl ?: book.downloadUrl
+    if (isPixelStyled) {
+        Dialog(
+            onDismissRequest = onDismiss,
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            PixelPanelSurface(
+                modifier = Modifier.fillMaxWidth(0.92f).widthIn(max = 560.dp),
+                containerColor = MaterialTheme.colorScheme.surface,
+                borderColor = MaterialTheme.colorScheme.outline
+            ) {
+                Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        PixelIcon16(PixelIconKind.BOOK, tint = MaterialTheme.colorScheme.primary,
+                            secondaryTint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(22.dp))
+                        Text(
+                            book.title,
+                            fontFamily = FontFamily.Serif,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Column(
+                        Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            book.author.ifBlank { "Nieznany autor" },
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        HorizontalDivider()
+                        Text("Źródło: ${book.provider}", fontSize = 12.sp)
+                        Text("Format: ${book.format.uppercase()} · Język: ${book.language.ifBlank { "—" }}", fontSize = 12.sp)
+                        Text("Rozmiar: ${book.fileSize.ifBlank { "—" }}", fontSize = 12.sp)
+                        Text(
+                            "Opóźnienie lustra: $latencyText",
+                            fontSize = 12.sp,
+                            color = if (mirrorHealth?.reachable == true) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        HorizontalDivider()
+                        Text(
+                            book.description.ifBlank { "Brak dodatkowego opisu dla tego wydania." },
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (!webTarget.isNullOrBlank() && webTarget.startsWith("https://", ignoreCase = true)) {
+                            OutlinedButton(onClick = {
+                                onDismiss()
+                                onOpenWebView(webTarget)
+                            }) {
+                                Icon(Icons.Rounded.OpenInBrowser, null, Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("WebView")
+                            }
+                        }
+                        TextButton(onClick = onDismiss) { Text("Zamknij") }
+                        Button(
+                            onClick = {
+                                onDismiss()
+                                onDownload()
+                            },
+                            enabled = !busy && canDownload
+                        ) {
+                            Icon(Icons.Rounded.Download, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Pobierz")
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -1724,6 +2567,7 @@ private fun DiscoverScreen(
     onOpenBrowserSheet: (String, String, String) -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val isPixelStyled = LocalUiSkin.current.isPixelStyled
     val opds = remember { OpdsCatalog() }
     val shadow = remember { ShadowCatalogClient() }
     val annaClient = remember { AnnaArchiveClient() }
@@ -1885,20 +2729,43 @@ private fun DiscoverScreen(
                 )
             }
         }
-        OutlinedTextField(
-            value = query, onValueChange = { query = it },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp),
-            placeholder = { Text("Tytuł, autor lub ISBN...") },
-            singleLine = true, shape = RoundedCornerShape(16.dp),
-            leadingIcon = { Icon(Icons.Rounded.Search, null) },
-            trailingIcon = {
-                IconButton(onClick = { search() }) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowForward, "Szukaj")
-                }
-            },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { search() })
-        )
+        if (isPixelStyled) {
+            PixelPanelSurface(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp),
+                containerColor = MaterialTheme.colorScheme.surface,
+                borderColor = MaterialTheme.colorScheme.outline
+            ) {
+                OutlinedTextField(
+                    value = query, onValueChange = { query = it },
+                    modifier = Modifier.fillMaxWidth().padding(6.dp),
+                    placeholder = { Text("Tytuł, autor lub ISBN...") },
+                    singleLine = true, shape = RoundedCornerShape(0.dp),
+                    leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                    trailingIcon = {
+                        IconButton(onClick = { search() }) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowForward, "Szukaj")
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { search() })
+                )
+            }
+        } else {
+            OutlinedTextField(
+                value = query, onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp),
+                placeholder = { Text("Tytuł, autor lub ISBN...") },
+                singleLine = true, shape = RoundedCornerShape(16.dp),
+                leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                trailingIcon = {
+                    IconButton(onClick = { search() }) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, "Szukaj")
+                    }
+                },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { search() })
+            )
+        }
         if (selected == 4 && opdsTemplate.isBlank()) {
             Text(
                 "Podaj szablon wyszukiwania OPDS w Ustawieniach z parametrem {searchTerms}.",
@@ -1926,63 +2793,209 @@ private fun DiscoverScreen(
         }
         if (selected == 5) {
             val zHost = effectiveZHost()
-            Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 6.dp)) {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    CatalogCredentialsStore.KNOWN_ZLIBRARY_HOSTS.forEach { host ->
-                        FilterChip(
-                            selected = zHost.equals(host, ignoreCase = true),
-                            onClick = { onZDomainUpdated(host); status = "Wybrano lustro: $host" },
-                            label = { Text(host, fontSize = 11.sp) }
-                        )
+            val zContent: @Composable ColumnScope.() -> Unit = {
+                Column(Modifier.fillMaxWidth().padding(if (isPixelStyled) 14.dp else 0.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CatalogCredentialsStore.KNOWN_ZLIBRARY_HOSTS.forEach { host ->
+                            FilterChip(
+                                selected = zHost.equals(host, ignoreCase = true),
+                                onClick = { onZDomainUpdated(host); status = "Wybrano lustro: $host" },
+                                label = { Text(host, fontSize = 11.sp) }
+                            )
+                        }
                     }
-                }
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(onClick = {
-                        onOpenBrowserSheet("https://$zHost", "Z-Library", query.ifBlank { "Z-Library" })
-                    }) {
-                        Icon(Icons.Rounded.OpenInBrowser, null, Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Loguj w przeglądarce", fontSize = 12.sp)
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(onClick = {
+                            onOpenBrowserSheet("https://$zHost", "Z-Library", query.ifBlank { "Z-Library" })
+                        }) {
+                            Icon(Icons.Rounded.OpenInBrowser, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Loguj w przeglądarce", fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            enabled = !accountBusy && !probingMirrors,
+                            onClick = {
+                                scope.launch {
+                                    probingMirrors = true; error = ""; status = "Sprawdzam opóźnienie luster Z-Library…"
+                                    try {
+                                        val candidates = (listOf(zHost) + CatalogCredentialsStore.KNOWN_ZLIBRARY_HOSTS).distinct()
+                                        val checked = shadow.checkMirrorsHealth(candidates)
+                                        zMirrorHealth = checked
+                                        val fastest = checked.firstOrNull { it.reachable }
+                                        if (fastest != null) {
+                                            val cleanHost = fastest.mirrorUrl.removePrefix("https://")
+                                            onZDomainUpdated(cleanHost)
+                                            status = "Najszybsze lustro Z-Library: $cleanHost (${fastest.latencyMs} ms)"
+                                        } else {
+                                            error = "Żadne znane lustro Z-Library nie odpowiedziało."
+                                        }
+                                    } catch (e: Exception) {
+                                        error = e.message ?: "Błąd sprawdzania luster"
+                                    } finally { probingMirrors = false }
+                                }
+                            }
+                        ) { Text(if (probingMirrors) "Sprawdzam…" else "Sprawdź lustra", fontSize = 12.sp) }
                     }
-                    OutlinedButton(
-                        enabled = !accountBusy && !probingMirrors,
-                        onClick = {
-                            scope.launch {
-                                probingMirrors = true; error = ""; status = "Sprawdzam opóźnienie luster Z-Library…"
-                                try {
-                                    val candidates = (listOf(zHost) + CatalogCredentialsStore.KNOWN_ZLIBRARY_HOSTS).distinct()
-                                    val checked = shadow.checkMirrorsHealth(candidates)
-                                    zMirrorHealth = checked
-                                    val fastest = checked.firstOrNull { it.reachable }
-                                    if (fastest != null) {
-                                        val cleanHost = fastest.mirrorUrl.removePrefix("https://")
-                                        onZDomainUpdated(cleanHost)
-                                        status = "Najszybsze lustro Z-Library: $cleanHost (${fastest.latencyMs} ms)"
-                                    } else {
-                                        error = "Żadne znane lustro Z-Library nie odpowiedziało."
+                    if (zMirrorHealth.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            zMirrorHealth.forEach { mh ->
+                                val host = mh.mirrorUrl.removePrefix("https://")
+                                AssistChip(
+                                    onClick = { if (mh.reachable) onZDomainUpdated(host) },
+                                    label = {
+                                        Text(
+                                            if (mh.reachable) "● $host · ${mh.latencyMs} ms" else "○ $host · offline",
+                                            fontSize = 10.sp,
+                                            color = if (mh.reachable) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.error
+                                        )
                                     }
-                                } catch (e: Exception) {
-                                    error = e.message ?: "Błąd sprawdzania luster"
-                                } finally { probingMirrors = false }
+                                )
                             }
                         }
-                    ) { Text(if (probingMirrors) "Sprawdzam…" else "Sprawdź lustra", fontSize = 12.sp) }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    ZLibraryAccountPanel(
+                        connected = zSession != null,
+                        busy = accountBusy,
+                        onDiagnostics = {
+                            scope.launch {
+                                accountBusy = true; status = ""; error = ""
+                                try { status = shadow.diagnostics(zHost) }
+                                catch (e: Exception) { error = e.message ?: "Test EAPI nie powiódł się" }
+                                finally { accountBusy = false }
+                            }
+                        },
+                        onLogin = { email, password ->
+                            scope.launch {
+                                accountBusy = true; error = ""; status = ""
+                                try {
+                                    val candidate = shadow.login(zHost, email, password)
+                                    shadow.verifySession(zHost, candidate)
+                                    onZSessionChanged(candidate)
+                                    status = "Sesja Z-Library zapisana i zweryfikowana."
+                                } catch (e: Exception) {
+                                    error = "Logowanie EAPI: " + (e.message ?: "brak dostępu") +
+                                        ". Możesz użyć przycisku \"Loguj w przeglądarce\" powyżej."
+                                } finally { accountBusy = false }
+                            }
+                        },
+                        onTokenSession = { id, key ->
+                            scope.launch {
+                                accountBusy = true; error = ""; status = ""
+                                try {
+                                    val candidate = shadow.session(zHost, id, key)
+                                    shadow.verifySession(zHost, candidate)
+                                    onZSessionChanged(candidate)
+                                    status = "Sesja tokenowa zapisana i zweryfikowana."
+                                } catch (e: Exception) {
+                                    onZSessionChanged(null)
+                                    error = e.message ?: "Sesja została odrzucona"
+                                } finally { accountBusy = false }
+                            }
+                        },
+                        onDisconnect = {
+                            onZSessionChanged(null)
+                            status = "Sesja Z-Library zamknięta."
+                        }
+                    )
                 }
-                if (zMirrorHealth.isNotEmpty()) {
+            }
+            if (isPixelStyled) {
+                PixelPanelSurface(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 6.dp),
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    borderColor = MaterialTheme.colorScheme.outline,
+                    content = zContent
+                )
+            } else {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 6.dp), content = zContent)
+            }
+        }
+        if (selected == 6) {
+            val aHost = effectiveAnnaHost()
+            val annaContent: @Composable ColumnScope.() -> Unit = {
+                Column(Modifier.fillMaxWidth().padding(if (isPixelStyled) 14.dp else 0.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CatalogCredentialsStore.DEFAULT_ANNA_MIRRORS.forEach { host ->
+                            FilterChip(
+                                selected = aHost.equals(host, ignoreCase = true),
+                                onClick = { onAnnaDomainUpdated(host); status = "Wybrano lustro: $host" },
+                                label = { Text(host, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = annaMemberKey,
+                            onValueChange = { onAnnaMemberKey(it) },
+                            label = { Text("Klucz członkowski Anna’s Archive (opcjonalny)") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.weight(1f)
+                        )
+                        FilledTonalButton(onClick = {
+                            val searchUrl = if (query.isBlank()) "https://$aHost"
+                            else "https://$aHost/search?q=" + java.net.URLEncoder.encode(query.trim(), "UTF-8")
+                            onOpenBrowserSheet(searchUrl, "Anna’s Archive", query.ifBlank { "Anna’s Archive" })
+                        }) {
+                            Icon(Icons.Rounded.OpenInBrowser, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Przeglądarka", fontSize = 12.sp)
+                        }
+                    }
                     Spacer(Modifier.height(6.dp))
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        zMirrorHealth.forEach { mh ->
+                        OutlinedButton(
+                            enabled = !probingMirrors && !accountBusy,
+                            onClick = {
+                                scope.launch {
+                                    probingMirrors = true; error = ""
+                                    status = "Sprawdzam status i opóźnienie luster Anna’s Archive…"
+                                    try {
+                                        val candidates = (listOf(aHost) + CatalogCredentialsStore.DEFAULT_ANNA_MIRRORS).distinct()
+                                        val checked = annaClient.checkMirrorsHealth(candidates)
+                                        annaMirrorHealth = checked
+                                        val fastest = checked.firstOrNull { it.reachable }
+                                        if (fastest != null) {
+                                            val cleanHost = fastest.mirrorUrl.removePrefix("https://")
+                                            onAnnaDomainUpdated(cleanHost)
+                                            status = "Najszybsze lustro: $cleanHost (${fastest.latencyMs} ms)"
+                                        } else {
+                                            error = "Żadne lustro Anna’s Archive nie odpowiedziało."
+                                        }
+                                    } catch (e: Exception) {
+                                        error = e.message ?: "Błąd sprawdzania luster"
+                                    } finally { probingMirrors = false }
+                                }
+                            }
+                        ) { Text(if (probingMirrors) "Sprawdzam…" else "Sprawdź lustra", fontSize = 11.sp) }
+                        annaMirrorHealth.forEach { mh ->
                             val host = mh.mirrorUrl.removePrefix("https://")
                             AssistChip(
-                                onClick = { if (mh.reachable) onZDomainUpdated(host) },
+                                onClick = { if (mh.reachable) onAnnaDomainUpdated(host) },
                                 label = {
                                     Text(
                                         if (mh.reachable) "● $host · ${mh.latencyMs} ms" else "○ $host · offline",
@@ -1995,138 +3008,16 @@ private fun DiscoverScreen(
                         }
                     }
                 }
-                Spacer(Modifier.height(6.dp))
-                ZLibraryAccountPanel(
-                    connected = zSession != null,
-                    busy = accountBusy,
-                    onDiagnostics = {
-                        scope.launch {
-                            accountBusy = true; status = ""; error = ""
-                            try { status = shadow.diagnostics(zHost) }
-                            catch (e: Exception) { error = e.message ?: "Test EAPI nie powiódł się" }
-                            finally { accountBusy = false }
-                        }
-                    },
-                    onLogin = { email, password ->
-                        scope.launch {
-                            accountBusy = true; error = ""; status = ""
-                            try {
-                                val candidate = shadow.login(zHost, email, password)
-                                shadow.verifySession(zHost, candidate)
-                                onZSessionChanged(candidate)
-                                status = "Sesja Z-Library zapisana i zweryfikowana."
-                            } catch (e: Exception) {
-                                error = "Logowanie EAPI: " + (e.message ?: "brak dostępu") +
-                                    ". Możesz użyć przycisku \"Loguj w przeglądarce\" powyżej."
-                            } finally { accountBusy = false }
-                        }
-                    },
-                    onTokenSession = { id, key ->
-                        scope.launch {
-                            accountBusy = true; error = ""; status = ""
-                            try {
-                                val candidate = shadow.session(zHost, id, key)
-                                shadow.verifySession(zHost, candidate)
-                                onZSessionChanged(candidate)
-                                status = "Sesja tokenowa zapisana i zweryfikowana."
-                            } catch (e: Exception) {
-                                onZSessionChanged(null)
-                                error = e.message ?: "Sesja została odrzucona"
-                            } finally { accountBusy = false }
-                        }
-                    },
-                    onDisconnect = {
-                        onZSessionChanged(null)
-                        status = "Sesja Z-Library zamknięta."
-                    }
-                )
             }
-        }
-        if (selected == 6) {
-            val aHost = effectiveAnnaHost()
-            Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 6.dp)) {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    CatalogCredentialsStore.DEFAULT_ANNA_MIRRORS.forEach { host ->
-                        FilterChip(
-                            selected = aHost.equals(host, ignoreCase = true),
-                            onClick = { onAnnaDomainUpdated(host); status = "Wybrano lustro: $host" },
-                            label = { Text(host, fontSize = 11.sp) }
-                        )
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = annaMemberKey,
-                        onValueChange = { onAnnaMemberKey(it) },
-                        label = { Text("Klucz członkowski Anna’s Archive (opcjonalny)") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.weight(1f)
-                    )
-                    FilledTonalButton(onClick = {
-                        val searchUrl = if (query.isBlank()) "https://$aHost"
-                        else "https://$aHost/search?q=" + java.net.URLEncoder.encode(query.trim(), "UTF-8")
-                        onOpenBrowserSheet(searchUrl, "Anna’s Archive", query.ifBlank { "Anna’s Archive" })
-                    }) {
-                        Icon(Icons.Rounded.OpenInBrowser, null, Modifier.size(16.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text("Przeglądarka", fontSize = 12.sp)
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedButton(
-                        enabled = !probingMirrors && !accountBusy,
-                        onClick = {
-                            scope.launch {
-                                probingMirrors = true; error = ""
-                                status = "Sprawdzam status i opóźnienie luster Anna’s Archive…"
-                                try {
-                                    val candidates = (listOf(aHost) + CatalogCredentialsStore.DEFAULT_ANNA_MIRRORS).distinct()
-                                    val checked = annaClient.checkMirrorsHealth(candidates)
-                                    annaMirrorHealth = checked
-                                    val fastest = checked.firstOrNull { it.reachable }
-                                    if (fastest != null) {
-                                        val cleanHost = fastest.mirrorUrl.removePrefix("https://")
-                                        onAnnaDomainUpdated(cleanHost)
-                                        status = "Najszybsze lustro: $cleanHost (${fastest.latencyMs} ms)"
-                                    } else {
-                                        error = "Żadne lustro Anna’s Archive nie odpowiedziało."
-                                    }
-                                } catch (e: Exception) {
-                                    error = e.message ?: "Błąd sprawdzania luster"
-                                } finally { probingMirrors = false }
-                            }
-                        }
-                    ) { Text(if (probingMirrors) "Sprawdzam…" else "Sprawdź lustra", fontSize = 11.sp) }
-                    annaMirrorHealth.forEach { mh ->
-                        val host = mh.mirrorUrl.removePrefix("https://")
-                        AssistChip(
-                            onClick = { if (mh.reachable) onAnnaDomainUpdated(host) },
-                            label = {
-                                Text(
-                                    if (mh.reachable) "● $host · ${mh.latencyMs} ms" else "○ $host · offline",
-                                    fontSize = 10.sp,
-                                    color = if (mh.reachable) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.error
-                                )
-                            }
-                        )
-                    }
-                }
+            if (isPixelStyled) {
+                PixelPanelSurface(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 6.dp),
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    borderColor = MaterialTheme.colorScheme.outline,
+                    content = annaContent
+                )
+            } else {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 6.dp), content = annaContent)
             }
         }
         if (status.isNotBlank()) Text(
@@ -2191,73 +3082,88 @@ private fun DiscoverScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 11.sp, modifier = Modifier.padding(horizontal = 22.dp, vertical = 5.dp)
         )
-        LazyColumn(contentPadding = PaddingValues(start = 22.dp, end = 22.dp, bottom = 28.dp)) {
+        LazyColumn(
+            contentPadding = PaddingValues(start = 22.dp, end = 22.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isPixelStyled) 10.dp else 0.dp)
+        ) {
             items(visibleResults, key = { "${it.provider}-${it.id}-${it.format}" }) { b ->
                 val canDownload = b.format.lowercase() in MultiFormatConverter.ALL_IMPORT_FORMATS &&
                     (b.downloadUrl != null || b.provider == "Z-Library" || b.provider == "Anna’s Archive")
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { selectedDetailBook = b }
-                        .padding(vertical = 13.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    BookCover(b.title, b.format, Modifier.width(72.dp).height(100.dp))
-                    Spacer(Modifier.width(15.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            b.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
-                            maxLines = 3, overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            b.author, fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            buildString {
-                                append("${b.provider} · ${b.format.uppercase()} · ${b.language}")
-                                if (b.fileSize.isNotBlank()) append(" · ${b.fileSize}")
-                            },
-                            color = Brass, fontSize = 10.sp
-                        )
-                        Spacer(Modifier.height(7.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                            Button(
-                                onClick = { startBookDownload(b) },
-                                enabled = !accountBusy && canDownload,
-                                contentPadding = PaddingValues(horizontal = 13.dp, vertical = 0.dp),
-                                modifier = Modifier.height(34.dp)
-                            ) {
-                                Icon(Icons.Rounded.Download, null, Modifier.size(15.dp))
-                                Spacer(Modifier.width(5.dp))
-                                Text(
-                                    when {
-                                        !canDownload -> "Niedostępne"
-                                        b.provider == "Z-Library" && zSession != null -> "Pobierz"
-                                        b.provider == "Z-Library" -> "Pobierz / Zaloguj"
-                                        else -> "Pobierz"
-                                    },
-                                    fontSize = 12.sp
-                                )
+                val rowBody: @Composable ColumnScope.() -> Unit = {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = if (isPixelStyled) 12.dp else 0.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        BookCover(b.title, b.format, Modifier.width(72.dp).height(100.dp))
+                        Spacer(Modifier.width(15.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                b.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
+                                maxLines = 3, overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                b.author, fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                buildString {
+                                    append("${b.provider} · ${b.format.uppercase()} · ${b.language}")
+                                    if (b.fileSize.isNotBlank()) append(" · ${b.fileSize}")
+                                },
+                                color = Brass, fontSize = 10.sp
+                            )
+                            Spacer(Modifier.height(7.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Button(
+                                    onClick = { startBookDownload(b) },
+                                    enabled = !accountBusy && canDownload,
+                                    contentPadding = PaddingValues(horizontal = 13.dp, vertical = 0.dp),
+                                    modifier = Modifier.height(34.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Download, null, Modifier.size(15.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(
+                                        when {
+                                            !canDownload -> "Niedostępne"
+                                            b.provider == "Z-Library" && zSession != null -> "Pobierz"
+                                            b.provider == "Z-Library" -> "Pobierz / Zaloguj"
+                                            else -> "Pobierz"
+                                        },
+                                        fontSize = 12.sp
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = { selectedDetailBook = b },
+                                    modifier = Modifier.height(34.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp)
+                                ) {
+                                    Text("Szczegóły", fontSize = 11.sp)
+                                }
                             }
-                            OutlinedButton(
-                                onClick = { selectedDetailBook = b },
-                                modifier = Modifier.height(34.dp),
-                                contentPadding = PaddingValues(horizontal = 10.dp)
-                            ) {
-                                Text("Szczegóły", fontSize = 11.sp)
-                            }
+                            if (b.description.isNotEmpty()) Text(
+                                b.description,
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2
+                            )
                         }
-                        if (b.description.isNotEmpty()) Text(
-                            b.description,
-                            fontSize = 10.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2
-                        )
                     }
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f))
+                if (isPixelStyled) {
+                    PixelPanelSurface(
+                        modifier = Modifier.fillMaxWidth(),
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        borderColor = MaterialTheme.colorScheme.outline,
+                        onClick = { selectedDetailBook = b },
+                        content = rowBody
+                    )
+                } else {
+                    Column(Modifier.fillMaxWidth().clickable { selectedDetailBook = b }, content = rowBody)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f))
+                }
             }
         }
     }
@@ -2296,18 +3202,43 @@ private fun DiscoverScreen(
 private fun DownloadsScreen(downloads: List<WorkInfo>, onLibrary: () -> Unit,
                             onCancel: (java.util.UUID) -> Unit) {
     val ordered = remember(downloads) { downloads.reversed() }
+    val isPixelStyled = LocalUiSkin.current.isPixelStyled
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.padding(horizontal = 22.dp)) {
             PageHeading("Transfery", "Pobrania", "Kolejka pobierania i automatycznego importu do biblioteki.")
         }
         if (ordered.isEmpty()) {
-            Column(Modifier.fillMaxWidth().padding(45.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Rounded.CloudDownload, null, Modifier.size(64.dp), tint = Brass)
-                Spacer(Modifier.height(20.dp))
-                Text("Brak rozpoczętych pobrań.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val emptyDownloads: @Composable ColumnScope.() -> Unit = {
+                Column(Modifier.fillMaxWidth().padding(45.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (isPixelStyled) {
+                        PixelIcon16(PixelIconKind.DOWNLOADS, tint = MaterialTheme.colorScheme.primary,
+                            secondaryTint = Brass, modifier = Modifier.size(56.dp))
+                    } else {
+                        Icon(Icons.Rounded.CloudDownload, null, Modifier.size(64.dp), tint = Brass)
+                    }
+                    Spacer(Modifier.height(20.dp))
+                    Text("Brak rozpoczętych pobrań.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (isPixelStyled) {
+                PixelPanelSurface(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp),
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    borderColor = MaterialTheme.colorScheme.outline,
+                    content = emptyDownloads
+                )
+            } else {
+                Column(Modifier.fillMaxWidth(), content = emptyDownloads)
             }
         } else {
-            LazyColumn(contentPadding = PaddingValues(bottom = 25.dp)) {
+            LazyColumn(
+                contentPadding = PaddingValues(
+                    start = if (isPixelStyled) 22.dp else 0.dp,
+                    end = if (isPixelStyled) 22.dp else 0.dp,
+                    bottom = 25.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(if (isPixelStyled) 10.dp else 0.dp)
+            ) {
                 items(ordered, key = { it.id }) { job ->
                     val title = job.tags.firstOrNull { it.startsWith(BookDownloadWorker.TITLE_TAG) }
                         ?.removePrefix(BookDownloadWorker.TITLE_TAG) ?: "Ebook"
@@ -2320,23 +3251,63 @@ private fun DownloadsScreen(downloads: List<WorkInfo>, onLibrary: () -> Unit,
                         WorkInfo.State.CANCELLED -> "Anulowano"
                         else -> "Przetwarzanie"
                     }
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 14.dp)) {
-                        Text(title, fontWeight = FontWeight.SemiBold, maxLines = 2)
-                        Spacer(Modifier.height(6.dp))
-                        Text(status, color = if (job.state == WorkInfo.State.FAILED)
-                            MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                        Spacer(Modifier.height(9.dp))
-                        if (job.state == WorkInfo.State.RUNNING) {
-                            LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
-                        } else if (job.state == WorkInfo.State.ENQUEUED) {
-                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    val cardBody: @Composable ColumnScope.() -> Unit = {
+                        Column(
+                            Modifier.fillMaxWidth().padding(
+                                horizontal = if (isPixelStyled) 16.dp else 22.dp,
+                                vertical = 14.dp
+                            )
+                        ) {
+                            Text(title, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                status,
+                                color = if (job.state == WorkInfo.State.FAILED)
+                                    MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp
+                            )
+                            Spacer(Modifier.height(9.dp))
+                            if (job.state == WorkInfo.State.RUNNING) {
+                                if (isPixelStyled) {
+                                    PixelSegmentedProgress(
+                                        fraction = progress / 100f,
+                                        modifier = Modifier.fillMaxWidth().height(14.dp),
+                                        segments = 16
+                                    )
+                                } else {
+                                    LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
+                                }
+                            } else if (job.state == WorkInfo.State.ENQUEUED) {
+                                if (isPixelStyled) {
+                                    PixelSegmentedProgress(
+                                        fraction = 0.15f,
+                                        modifier = Modifier.fillMaxWidth().height(14.dp),
+                                        segments = 16
+                                    )
+                                } else {
+                                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                }
+                            }
+                            if (!job.state.isFinished) TextButton(onClick = { onCancel(job.id) }) { Text("Anuluj") }
                         }
-                        if (!job.state.isFinished) TextButton(onClick = { onCancel(job.id) }) { Text("Anuluj") }
                     }
-                    HorizontalDivider(Modifier.padding(horizontal = 22.dp))
+                    if (isPixelStyled) {
+                        PixelPanelSurface(
+                            modifier = Modifier.fillMaxWidth(),
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            borderColor = MaterialTheme.colorScheme.outline,
+                            content = cardBody
+                        )
+                    } else {
+                        Column(Modifier.fillMaxWidth(), content = cardBody)
+                        HorizontalDivider(Modifier.padding(horizontal = 22.dp))
+                    }
                 }
                 item {
-                    Button(onClick = onLibrary, modifier = Modifier.padding(22.dp)) { Text("Przejdź do biblioteki") }
+                    Button(
+                        onClick = onLibrary,
+                        modifier = Modifier.padding(if (isPixelStyled) 8.dp else 22.dp)
+                    ) { Text("Przejdź do biblioteki") }
                 }
             }
         }

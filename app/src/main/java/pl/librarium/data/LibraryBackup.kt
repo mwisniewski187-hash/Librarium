@@ -30,7 +30,9 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
     private data class BookEntry(val id: String, val name: String, val sha: String, val size: Long)
     private val names = listOf("books", "bookmarks", "reader_notes", "reading_sessions", "collections", "collection_books", "book_tags", "dictionary_entries")
     private val supportedFormats = setOf("epub", "pdf", "cbz")
-    private val allowedSettingsKeys = setOf("darkUi", "uiPalette", "amber_tint", "amberTint", "annual_goal", "annualGoal")
+    private val allowedSettingsKeys = setOf(
+        "darkUi", "uiPalette", "amber_tint", "amberTint", "annual_goal", "annualGoal", "uiSkin"
+    )
     private val bookLimit = 150L * 1024L * 1024L
     private val archiveLimit = 1024L * 1024L * 1024L
     private val manifestLimit = 24 * 1024 * 1024
@@ -74,7 +76,7 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
                 .put("entry", name).put("size", file.length()).put("sha256", sha256(file)))
             files += file to name
         }
-        val manifest = JSONObject().put("app", "Librarium").put("version", 5)
+        val manifest = JSONObject().put("app", "Librarium").put("version", 6)
             .put("exportedAt", System.currentTimeMillis()).put("tables", snapshot)
             .put("files", list).put("preferences", savePreferences())
         val bytes = manifest.toString().toByteArray(Charsets.UTF_8)
@@ -110,7 +112,7 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
                         if (entry.name != "manifest.json") throw IOException("Brak nagłówka Librarium")
                         manifest = JSONObject(String(readBounded(zip, manifestLimit), Charsets.UTF_8))
                         val m = manifest!!
-                        if (m.optString("app") != "Librarium" || m.optInt("version") !in 1..5)
+                        if (m.optString("app") != "Librarium" || m.optInt("version") !in 1..6)
                             throw IOException("Nieobsługiwana wersja kopii")
                         val files = m.getJSONArray("files")
                         val bookRows = m.getJSONObject("tables").getJSONArray("books")

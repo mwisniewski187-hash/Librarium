@@ -1,10 +1,17 @@
 package pl.librarium
 
+import android.content.Context
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -149,6 +156,52 @@ class EditorialLibraryScreenshotTest {
                 )
             )
         } finally { db.close() }
+    }
+
+    @Test
+    @Config(qualifiers = "w1100dp-h700dp-land")
+    fun shelfDisplayModesSwitchBetweenLedgeSpinesAndListAndPersist() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val prefs = ctx.getSharedPreferences("library_view", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val db = LibraryDb(ctx)
+        try {
+            rule.setContent {
+                LibrariumTheme(dark = false) {
+                    EditorialNavigationFrame(selected = 0, onSelect = {}) {
+                        LibraryScreen(
+                            books = books, db = db, todaySeconds = 1480,
+                            recentDailySeconds = listOf(0L, 1200L, 1800L, 2400L, 0L, 1900L, 700L),
+                            dailyGoalMinutes = 30,
+                            rewardLevel = ReadingRewards.progress(5400L),
+                            showCompanion = true,
+                            reducedMotion = true,
+                            onOpen = {}, onImport = {},
+                            remove = {}, onMetadataUpdated = {}
+                        )
+                    }
+                }
+            }
+            rule.onNodeWithContentDescription(ShelfDisplayMode.PIXEL_SPINES.label).performScrollTo().performClick()
+            rule.waitForIdle()
+            assertEquals("spines", prefs.getString("shelfMode", ""))
+            rule.onNode(hasScrollToIndexAction()).performScrollToIndex(1)
+            rule.waitForIdle()
+            rule.onNodeWithText("#2").assertExists()
+
+            rule.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+            rule.waitForIdle()
+            rule.onNodeWithContentDescription(ShelfDisplayMode.GRIMOIRE_LIST.label).performScrollTo().performClick()
+            rule.waitForIdle()
+            assertEquals("list", prefs.getString("shelfMode", ""))
+
+            rule.onNodeWithContentDescription(ShelfDisplayMode.BOOKSHELF_LEDGE.label).performScrollTo().performClick()
+            rule.waitForIdle()
+            assertEquals("ledge", prefs.getString("shelfMode", ""))
+        } finally {
+            prefs.edit().clear().commit()
+            db.close()
+        }
     }
 
 }

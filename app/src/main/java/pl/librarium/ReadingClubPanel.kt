@@ -48,9 +48,13 @@ internal fun ReadingClubPanel(
     val sparks = remember(revision) { ReadingGame.sparks(context) }
     val equipped = remember(revision) { ReadingGame.equipped(context) }
     val equippedSet = remember(revision) { ReadingGame.equippedSet(context) }
+    val equippedRelics = remember(revision) { ReadingGame.equippedRelics(context) }
     val equippedAccessory = remember(revision) { ReadingGame.equippedAccessory(context) }
+    val equippedAura = remember(revision) { ReadingGame.equippedAura(context) }
     val atmosphere = remember(revision) { ReadingGame.roomAtmosphere(context) }
     val careState = remember(revision) { ReadingGame.petCareState(context, stats.calendarDate) }
+    val bossState = remember(revision, stats) { ReadingGame.currentBossState(context, stats) }
+    val isPixelStyled = LocalUiSkin.current.isPixelStyled
     val unlocked = ReadingGame.achievements.count { ReadingGame.isAchievementComplete(context, it, stats) }
     val today = stats.calendarDate
     val safePetLevel = if (ReadingRewards.isPetUnlocked(context, selectedPetLevel, stats.level)) {
@@ -63,8 +67,8 @@ internal fun ReadingClubPanel(
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(1.5.dp, colors.primary.copy(alpha = .24f)),
+        shape = RoundedCornerShape(if (isPixelStyled) 0.dp else 20.dp),
+        border = BorderStroke(if (isPixelStyled) 2.dp else 1.5.dp, colors.primary.copy(alpha = if (isPixelStyled) .50f else .24f)),
         color = colors.surface
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
@@ -109,7 +113,9 @@ internal fun ReadingClubPanel(
                 atmosphere = atmosphere,
                 accessoryId = equippedAccessory,
                 remainingMinutesToNextLevel = rewardProgress.remainingMinutes,
-                latestBookTitle = latestBookTitle
+                latestBookTitle = latestBookTitle,
+                equippedRelics = equippedRelics,
+                auraId = equippedAura.id
             )
             Button(
                 onClick = { open = true },
@@ -130,7 +136,8 @@ internal fun ReadingClubPanel(
                 .fillMaxWidth(.94f)
                 .widthIn(max = 940.dp)
                 .fillMaxHeight(.90f),
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(if (isPixelStyled) 0.dp else 24.dp),
+            border = if (isPixelStyled) BorderStroke(2.dp, colors.outline) else null,
             color = colors.surface
         ) {
             Column(Modifier.fillMaxSize().padding(16.dp)) {
@@ -198,6 +205,8 @@ internal fun ReadingClubPanel(
                                 accessoryId = equippedAccessory,
                                 remainingMinutesToNextLevel = rewardProgress.remainingMinutes,
                                 latestBookTitle = latestBookTitle,
+                                equippedRelics = equippedRelics,
+                                auraId = equippedAura.id,
                                 onPetTap = {
                                     sleeping = false
                                     petReaction++
@@ -267,10 +276,47 @@ internal fun ReadingClubPanel(
                                     }
                                 }
                             )
+                            PetAurasSection(
+                                pet = pet,
+                                sparks = sparks,
+                                equippedAura = equippedAura,
+                                onSelect = { aura ->
+                                    val wasOwned = aura.id in ReadingGame.ownedAuras(context)
+                                    if (ReadingGame.buyOrSelectAura(context, aura)) {
+                                        revision++
+                                        toast = when {
+                                            aura == PetAura.NONE -> "Wyłączono aurę pupila"
+                                            !wasOwned -> "Odblokowano i aktywowano aurę: ${aura.label}"
+                                            else -> "Aktywowano aurę: ${aura.label}"
+                                        }
+                                    }
+                                }
+                            )
                             FocusTimerCard(
                                 onSessionCompleted = { minutes, xp, awardedSparks ->
                                     revision++
                                     toast = "Sesja Focus $minutes min: +$xp min XP (1.5x) · +$awardedSparks ✦"
+                                }
+                            )
+                            RoomRelicsSection(
+                                sparks = sparks,
+                                equippedRelics = equippedRelics,
+                                onToggle = { relic ->
+                                    val wasOwned = relic.id in ReadingGame.ownedRelics(context)
+                                    val ok = if (!wasOwned) {
+                                        ReadingGame.buyOrEquipRelic(context, relic.id)
+                                    } else {
+                                        ReadingGame.toggleRelicEquipped(context, relic.id)
+                                    }
+                                    if (ok) {
+                                        revision++
+                                        val nowIn = relic.id in ReadingGame.equippedRelics(context)
+                                        toast = when {
+                                            !wasOwned -> "Zakupiono i ustawiono relikt: ${relic.name}"
+                                            nowIn -> "Ustawiono w sanktuarium: ${relic.name}"
+                                            else -> "Schowano relikt: ${relic.name}"
+                                        }
+                                    }
                                 }
                             )
                             Text("Udekoruj pokoik RPG", fontSize = 20.sp, fontFamily = FontFamily.Serif)
@@ -305,6 +351,15 @@ internal fun ReadingClubPanel(
                                     if (ReadingGame.claimQuest(context, quest.id, today, stats)) {
                                         revision++
                                         toast = "Zadanie ukończone: +${quest.sparks} ✦ i +${quest.xpMinutes} min XP"
+                                    }
+                                }
+                            )
+                            GuildBossChallengesSection(
+                                bossState = bossState,
+                                onClaimVictory = { boss ->
+                                    if (ReadingGame.claimBossVictory(context, boss.id, stats.lifetimeMinutes)) {
+                                        revision++
+                                        toast = "Pokonano bossa ${boss.name}! +${boss.rewardSparks} ✦ · +${boss.rewardXpMinutes} min XP"
                                     }
                                 }
                             )
@@ -355,9 +410,13 @@ internal fun ReadingClubScreen(
     val sparks = remember(revision) { ReadingGame.sparks(context) }
     val equipped = remember(revision) { ReadingGame.equipped(context) }
     val equippedSet = remember(revision) { ReadingGame.equippedSet(context) }
+    val equippedRelics = remember(revision) { ReadingGame.equippedRelics(context) }
     val equippedAccessory = remember(revision) { ReadingGame.equippedAccessory(context) }
+    val equippedAura = remember(revision) { ReadingGame.equippedAura(context) }
     val atmosphere = remember(revision) { ReadingGame.roomAtmosphere(context) }
     val careState = remember(revision) { ReadingGame.petCareState(context, today) }
+    val bossState = remember(revision, stats) { ReadingGame.currentBossState(context, stats) }
+    val isPixelStyled = LocalUiSkin.current.isPixelStyled
     val unlockedCount = ReadingGame.achievements.count { ReadingGame.isAchievementComplete(context, it, stats) }
     val safePetLevel = if (ReadingRewards.isPetUnlocked(context, selectedPetLevel, rewardLevel.level)) {
         selectedPetLevel
@@ -376,10 +435,10 @@ internal fun ReadingClubScreen(
         // Retro-RPG Hero Banner & Habitat Stage
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(if (isPixelStyled) 0.dp else 22.dp),
             color = colors.surface,
-            border = BorderStroke(2.dp, colors.primary.copy(alpha = .28f)),
-            shadowElevation = 3.dp
+            border = BorderStroke(2.dp, colors.primary.copy(alpha = if (isPixelStyled) .48f else .28f)),
+            shadowElevation = if (isPixelStyled) 0.dp else 3.dp
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -458,6 +517,8 @@ internal fun ReadingClubScreen(
                     accessoryId = equippedAccessory,
                     remainingMinutesToNextLevel = rewardLevel.remainingMinutes,
                     latestBookTitle = latestBookTitle,
+                    equippedRelics = equippedRelics,
+                    auraId = equippedAura.id,
                     onPetTap = {
                         sleeping = false
                         petReaction++
@@ -568,11 +629,50 @@ internal fun ReadingClubScreen(
                         }
                     }
                 )
+                PetAurasSection(
+                    pet = currentPet,
+                    sparks = sparks,
+                    equippedAura = equippedAura,
+                    onSelect = { aura ->
+                        val wasOwned = aura.id in ReadingGame.ownedAuras(context)
+                        if (ReadingGame.buyOrSelectAura(context, aura)) {
+                            revision++
+                            onStateChanged()
+                            toast = when {
+                                aura == PetAura.NONE -> "Wyłączono aurę pupila"
+                                !wasOwned -> "Odblokowano i aktywowano aurę: ${aura.label}"
+                                else -> "Aktywowano aurę: ${aura.label}"
+                            }
+                        }
+                    }
+                )
                 FocusTimerCard(
                     onSessionCompleted = { minutes, xp, awardedSparks ->
                         revision++
                         onStateChanged()
                         toast = "Sesja Focus $minutes min: +$xp min XP (1.5x) · +$awardedSparks ✦"
+                    }
+                )
+                RoomRelicsSection(
+                    sparks = sparks,
+                    equippedRelics = equippedRelics,
+                    onToggle = { relic ->
+                        val wasOwned = relic.id in ReadingGame.ownedRelics(context)
+                        val ok = if (!wasOwned) {
+                            ReadingGame.buyOrEquipRelic(context, relic.id)
+                        } else {
+                            ReadingGame.toggleRelicEquipped(context, relic.id)
+                        }
+                        if (ok) {
+                            revision++
+                            onStateChanged()
+                            val active = relic.id in ReadingGame.equippedRelics(context)
+                            toast = when {
+                                !wasOwned -> "Zakupiono relikt: ${relic.name}"
+                                active -> "Ustawiono w sanktuarium: ${relic.name}"
+                                else -> "Schowano relikt: ${relic.name}"
+                            }
+                        }
                     }
                 )
                 Text("Dekoracje pokoiku (${equippedSet.size} aktywnych)", fontSize = 20.sp, fontFamily = FontFamily.Serif)
@@ -609,6 +709,16 @@ internal fun ReadingClubScreen(
                             revision++
                             onStateChanged()
                             toast = "Nagroda odebrana: +${quest.sparks} ✦ oraz +${quest.xpMinutes} min XP!"
+                        }
+                    }
+                )
+                GuildBossChallengesSection(
+                    bossState = bossState,
+                    onClaimVictory = { boss ->
+                        if (ReadingGame.claimBossVictory(context, boss.id, stats.lifetimeMinutes)) {
+                            revision++
+                            onStateChanged()
+                            toast = "Pokonano bossa ${boss.name}! +${boss.rewardSparks} ✦ oraz +${boss.rewardXpMinutes} min XP!"
                         }
                     }
                 )
@@ -770,50 +880,556 @@ private fun QuestsList(
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
+    val isPixelStyled = LocalUiSkin.current.isPixelStyled
+    val corner = if (isPixelStyled) 0.dp else 16.dp
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Małe kroki, regularne czytanie", style = MaterialTheme.typography.titleLarge)
-        ReadingGame.quests.forEach { quest ->
-            val amount = quest.progress(stats)
-            val claimed = ReadingGame.claimedQuest(context, quest, today)
-            Surface(color = colors.surfaceVariant, shape = RoundedCornerShape(16.dp)) {
-                Column(
-                    Modifier.fillMaxWidth().padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(quest.title, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        Text(
-                            "+${quest.sparks} ✦ · +${quest.xpMinutes} XP",
-                            color = colors.primary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
+        Surface(
+            color = Color(0xFF4A2E1E),
+            shape = RoundedCornerShape(if (isPixelStyled) 0.dp else 14.dp),
+            border = BorderStroke(2.dp, Color(0xFF8C5B38))
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Canvas(Modifier.size(16.dp)) {
+                    val u = size.minDimension / 8f
+                    drawRect(Color(0xFFE5BC54), Offset(1 * u, 1 * u), Size(6 * u, 6 * u))
+                    drawRect(Color(0xFFFFF0B8), Offset(2 * u, 2 * u), Size(2 * u, 2 * u))
+                }
+                Column(Modifier.weight(1f)) {
                     Text(
-                        if (quest.weekly) "Zadanie tygodniowe" else "Zadanie dzienne",
-                        color = colors.onSurfaceVariant,
-                        fontSize = 11.sp
+                        "Drewniana Tablica Zleceń Gildii",
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        color = Color(0xFFFFE594)
                     )
-                    LinearProgressIndicator(
-                        progress = { (amount.toFloat() / quest.target.coerceAtLeast(1)).coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(9.dp))
+                    Text(
+                        "Małe kroki, regularne czytanie",
+                        fontSize = 11.sp,
+                        color = Color(0xFFEAD4B4)
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            "${amount.coerceAtMost(quest.target)}/${quest.target} ${quest.unitLabel}",
-                            modifier = Modifier.weight(1f),
-                            fontSize = 12.sp,
-                            color = colors.onSurfaceVariant
-                        )
-                        TextButton(
-                            enabled = amount >= quest.target && !claimed,
-                            onClick = { onClaim(quest) }
+                }
+                Canvas(Modifier.size(16.dp)) {
+                    val u = size.minDimension / 8f
+                    drawRect(Color(0xFFE5BC54), Offset(1 * u, 1 * u), Size(6 * u, 6 * u))
+                    drawRect(Color(0xFFFFF0B8), Offset(2 * u, 2 * u), Size(2 * u, 2 * u))
+                }
+            }
+        }
+        Surface(
+            color = Color(0xFF3A2417).copy(alpha = .14f),
+            shape = RoundedCornerShape(corner),
+            border = BorderStroke(2.dp, Color(0xFF7B4F30).copy(alpha = .55f))
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ReadingGame.quests.forEach { quest ->
+                    val amount = quest.progress(stats)
+                    val claimed = ReadingGame.claimedQuest(context, quest, today)
+                    val fraction = (amount.toFloat() / quest.target.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    Surface(
+                        color = colors.surface,
+                        shape = RoundedCornerShape(corner),
+                        border = BorderStroke(1.5.dp, Color(0xFF9C6B43).copy(alpha = .45f))
+                    ) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(13.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
-                            Text(if (claimed) "Odebrano" else "Odbierz")
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(10.dp)
+                                        .background(
+                                            if (claimed) Color(0xFF4CA874)
+                                            else if (amount >= quest.target) Color(0xFFE5BC54)
+                                            else Color(0xFFC84248)
+                                        )
+                                )
+                                Text(quest.title, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                Text(
+                                    "+${quest.sparks} ✦ · +${quest.xpMinutes} XP",
+                                    color = colors.primary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Text(
+                                if (quest.weekly) "Zlecenie tygodniowe · zwój gildii" else "Zlecenie dzienne · przypięte",
+                                color = colors.onSurfaceVariant,
+                                fontSize = 11.sp
+                            )
+                            PixelSegmentBar(
+                                fraction = fraction,
+                                activeColor = if (amount >= quest.target) Color(0xFF4CA874) else colors.primary,
+                                trackColor = colors.surfaceVariant,
+                                borderColor = Color(0xFF7B4F30).copy(alpha = .55f),
+                                modifier = Modifier.fillMaxWidth().height(10.dp)
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "${amount.coerceAtMost(quest.target)}/${quest.target} ${quest.unitLabel}",
+                                    modifier = Modifier.weight(1f),
+                                    fontSize = 12.sp,
+                                    color = colors.onSurfaceVariant
+                                )
+                                TextButton(
+                                    enabled = amount >= quest.target && !claimed,
+                                    onClick = { onClaim(quest) }
+                                ) {
+                                    Text(if (claimed) "Odebrano" else "Odbierz")
+                                }
+                            }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun GuildBossChallengesSection(
+    bossState: GuildBossState,
+    onClaimVictory: (BossQuest) -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val isPixelStyled = LocalUiSkin.current.isPixelStyled
+    val corner = if (isPixelStyled) 0.dp else 16.dp
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Wyzwania Bossów", fontSize = 20.sp, fontFamily = FontFamily.Serif)
+                Text(
+                    "Każda minuta lektury i sesji Focus zadaje obrażenia bossom gildii.",
+                    fontSize = 11.sp,
+                    color = colors.onSurfaceVariant
+                )
+            }
+            Surface(
+                color = colors.primaryContainer,
+                shape = RoundedCornerShape(if (isPixelStyled) 0.dp else 8.dp),
+                border = BorderStroke(1.dp, colors.primary.copy(alpha = .4f))
+            ) {
+                Text(
+                    "${bossState.defeatedCount}/${bossState.bosses.size} pokonanych",
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.onPrimaryContainer
+                )
+            }
+        }
+        bossState.bosses.forEach { entry ->
+            val boss = entry.boss
+            Surface(
+                color = if (entry.defeated) colors.primaryContainer.copy(alpha = .55f) else colors.surfaceVariant,
+                shape = RoundedCornerShape(corner),
+                border = BorderStroke(
+                    if (entry.readyToClaim) 2.dp else 1.dp,
+                    if (entry.readyToClaim) Color(0xFFE5BC54) else colors.outline.copy(alpha = .45f)
+                )
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        PixelBossEmblem(bossId = boss.id, defeated = entry.defeated, modifier = Modifier.size(44.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(boss.name, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text(
+                                "${boss.title} · min. poz. ${boss.minLevel}",
+                                fontSize = 11.sp,
+                                color = colors.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            "+${boss.rewardSparks} ✦\n+${boss.rewardXpMinutes} XP",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.primary
+                        )
+                    }
+                    PixelSegmentBar(
+                        fraction = if (entry.defeated) 0f else entry.hpFraction,
+                        activeColor = Color(0xFFD64550),
+                        trackColor = Color(0xFF281F36),
+                        borderColor = Color(0xFFE5BC54).copy(alpha = .6f),
+                        modifier = Modifier.fillMaxWidth().height(12.dp)
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val clamped = entry.damageMinutes.coerceAtMost(boss.targetMinutes)
+                        Text(
+                            if (entry.defeated) "Boss pokonany! Łup odebrany."
+                            else "Obrażenia: $clamped / ${boss.targetMinutes} min (pozostało ${entry.remainingMinutes} min)",
+                            modifier = Modifier.weight(1f),
+                            fontSize = 11.sp,
+                            color = colors.onSurfaceVariant
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        OutlinedButton(
+                            enabled = entry.readyToClaim,
+                            onClick = { onClaimVictory(boss) },
+                            shape = RoundedCornerShape(if (isPixelStyled) 0.dp else 10.dp)
+                        ) {
+                            Text(
+                                when {
+                                    entry.defeated -> "Pokonany ✓"
+                                    entry.readyToClaim -> "Odbierz łup"
+                                    !entry.unlocked -> "Poz. ${boss.minLevel}"
+                                    else -> "W walce"
+                                },
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PetAurasSection(
+    pet: ReaderPet,
+    sparks: Int,
+    equippedAura: PetAura,
+    onSelect: (PetAura) -> Unit
+) {
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    val isPixelStyled = LocalUiSkin.current.isPixelStyled
+    val owned = ReadingGame.ownedAuras(context)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Aury pupila (32×32)", fontSize = 16.sp, fontFamily = FontFamily.Serif)
+        Text(
+            "Pikselowe cząsteczki i runy otaczające Twojego towarzysza.",
+            fontSize = 11.sp,
+            color = colors.onSurfaceVariant
+        )
+        PetAura.entries.forEach { aura ->
+            val isOwned = aura == PetAura.NONE || aura.id in owned
+            val isActive = aura == equippedAura
+            val canAfford = isOwned || sparks >= aura.cost
+            Surface(
+                shape = RoundedCornerShape(if (isPixelStyled) 0.dp else 14.dp),
+                color = if (isActive) colors.primaryContainer else colors.surfaceVariant,
+                border = if (isActive) BorderStroke(1.5.dp, colors.primary) else null
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier
+                            .size(46.dp)
+                            .background(Color(0xFF241D35))
+                            .border(1.dp, Color(0xFFE5BC54).copy(alpha = .55f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (aura != PetAura.NONE) {
+                            PixelAuraCanvas(
+                                auraId = aura.id,
+                                animated = false,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        CompanionPortrait(
+                            pet = pet,
+                            modifier = Modifier.size(40.dp),
+                            animated = false,
+                            reducedMotion = true
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(aura.label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Text(aura.description, fontSize = 11.sp, color = colors.onSurfaceVariant)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(
+                        enabled = !isActive && canAfford,
+                        onClick = { onSelect(aura) },
+                        shape = RoundedCornerShape(if (isPixelStyled) 0.dp else 10.dp)
+                    ) {
+                        Text(
+                            when {
+                                isActive -> "Aktywna ✓"
+                                isOwned -> "Wybierz"
+                                else -> "✦ ${aura.cost}"
+                            },
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoomRelicsSection(
+    sparks: Int,
+    equippedRelics: Set<String>,
+    onToggle: (RoomRelic) -> Unit
+) {
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    val isPixelStyled = LocalUiSkin.current.isPixelStyled
+    val owned = ReadingGame.ownedRelics(context)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Meblowanie Sanktuarium (6 Reliktów)", fontSize = 18.sp, fontFamily = FontFamily.Serif)
+        Text(
+            "Kolekcjonerskie relikty 64×36 widoczne na stałe w pokoiku Twojego pupila.",
+            fontSize = 12.sp,
+            color = colors.onSurfaceVariant
+        )
+        ReadingGame.relics.forEach { relic ->
+            val isOwned = relic.id in owned
+            val isEquipped = relic.id in equippedRelics
+            val canClick = isOwned || sparks >= relic.cost
+            Surface(
+                shape = RoundedCornerShape(if (isPixelStyled) 0.dp else 14.dp),
+                color = if (isEquipped) colors.primaryContainer else colors.surfaceVariant,
+                border = if (isEquipped) BorderStroke(1.5.dp, colors.primary) else null
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    PixelRelicIcon(relicId = relic.id, modifier = Modifier.size(40.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(relic.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Text(relic.description, fontSize = 11.sp, color = colors.onSurfaceVariant)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(
+                        enabled = canClick,
+                        onClick = { onToggle(relic) },
+                        shape = RoundedCornerShape(if (isPixelStyled) 0.dp else 10.dp)
+                    ) {
+                        Text(
+                            when {
+                                isEquipped -> "W pokoiku ✓"
+                                isOwned -> "Ustaw"
+                                else -> "Kup ✦ ${relic.cost}"
+                            },
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PixelSegmentBar(
+    fraction: Float,
+    activeColor: Color,
+    trackColor: Color,
+    borderColor: Color,
+    modifier: Modifier = Modifier,
+    segments: Int = 14
+) {
+    val clamped = fraction.coerceIn(0f, 1f)
+    Canvas(modifier) {
+        val segs = segments.coerceAtLeast(4)
+        val borderPx = 1.5.dp.toPx()
+        drawRect(color = trackColor)
+        val innerW = (size.width - borderPx * 2).coerceAtLeast(1f)
+        val innerH = (size.height - borderPx * 2).coerceAtLeast(1f)
+        val gap = 1.5.dp.toPx()
+        val segW = ((innerW - gap * (segs - 1)) / segs).coerceAtLeast(1f)
+        val filledCount = (clamped * segs).toInt().coerceIn(0, segs)
+        val partial = (clamped * segs) - filledCount
+        for (i in 0 until segs) {
+            val left = borderPx + i * (segW + gap)
+            val fillRatio = when {
+                i < filledCount -> 1f
+                i == filledCount && partial > 0.15f -> partial
+                else -> 0f
+            }
+            if (fillRatio > 0f) {
+                drawRect(
+                    color = activeColor,
+                    topLeft = Offset(left, borderPx),
+                    size = Size(segW * fillRatio, innerH)
+                )
+            }
+        }
+        drawRect(borderColor, Offset.Zero, Size(size.width, borderPx))
+        drawRect(borderColor, Offset(0f, size.height - borderPx), Size(size.width, borderPx))
+        drawRect(borderColor, Offset.Zero, Size(borderPx, size.height))
+        drawRect(borderColor, Offset(size.width - borderPx, 0f), Size(borderPx, size.height))
+    }
+}
+
+@Composable
+private fun PixelAuraCanvas(
+    auraId: String,
+    animated: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val layer = remember(auraId) { PremiumMascotArt.auraLayer(auraId) } ?: return
+    val frame: Int
+    if (animated) {
+        val transition = rememberInfiniteTransition(label = "aura-twinkle")
+        val phase by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 2f,
+            animationSpec = infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart),
+            label = "aura-phase"
+        )
+        frame = phase.toInt() % 2
+    } else {
+        frame = 0
+    }
+    Canvas(modifier) {
+        val cell = size.minDimension / 32f
+        val ox = (size.width - cell * 32f) / 2f
+        val oy = (size.height - cell * 32f) / 2f
+        for (y in layer.rows.indices) {
+            val row = layer.rows[y]
+            for (x in row.indices) {
+                val ch = row[x]
+                val hex = layer.palette[ch] ?: continue
+                val clean = hex.removePrefix("#")
+                val rgb = clean.toLongOrNull(16) ?: 0xFFFFFFL
+                val alpha = if (animated && (x + y + frame) % 3 == 0) 0.55f else 1f
+                val dy = if (animated && frame == 1 && y < 27) -1 else 0
+                drawRect(
+                    color = Color((0xFF000000L or rgb).toInt()).copy(alpha = alpha),
+                    topLeft = Offset(ox + x * cell, oy + (y + dy) * cell),
+                    size = Size(cell + 0.5f, cell + 0.5f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PixelRelicIcon(
+    relicId: String,
+    modifier: Modifier = Modifier
+) {
+    Canvas(
+        modifier
+            .background(Color(0xFF281F36))
+            .border(1.dp, Color(0xFFE5BC54).copy(alpha = .5f))
+    ) {
+        val u = size.minDimension / 12f
+        fun p(x: Int, y: Int, w: Int, h: Int, c: Color) {
+            drawRect(c, Offset(x * u, y * u), Size(w * u + 0.4f, h * u + 0.4f))
+        }
+        when (relicId) {
+            "alchemist_globe" -> {
+                p(3, 2, 6, 6, Color(0xFF44B8CC))
+                p(4, 3, 2, 2, Color(0xFFB8FFF4))
+                p(6, 5, 2, 2, Color(0xFF66C874))
+                p(2, 4, 1, 3, Color(0xFFE5BC54))
+                p(9, 4, 1, 3, Color(0xFFE5BC54))
+                p(4, 8, 4, 2, Color(0xFFC6963C))
+                p(3, 10, 6, 1, Color(0xFF8C5E22))
+            }
+            "astronomer_telescope" -> {
+                p(2, 3, 7, 2, Color(0xFFD6A84C))
+                p(2, 3, 2, 2, Color(0xFF8CE4FF))
+                p(8, 4, 2, 2, Color(0xFF566EB0))
+                p(5, 5, 2, 5, Color(0xFF9C6E38))
+                p(3, 8, 2, 3, Color(0xFF7A5226))
+                p(7, 8, 2, 3, Color(0xFF7A5226))
+            }
+            "bonsai_tree" -> {
+                p(3, 2, 6, 3, Color(0xFF4CA86C))
+                p(2, 3, 3, 2, Color(0xFF7AE092))
+                p(7, 4, 3, 2, Color(0xFF7AE092))
+                p(4, 2, 1, 1, Color(0xFFF6A8C8))
+                p(5, 5, 2, 3, Color(0xFF6A442C))
+                p(3, 8, 6, 3, Color(0xFF466C92))
+            }
+            "pendulum_clock" -> {
+                p(3, 1, 6, 10, Color(0xFF6B3E28))
+                p(4, 2, 4, 3, Color(0xFFF8EED2))
+                p(5, 3, 1, 1, Color(0xFF281F36))
+                p(4, 6, 4, 4, Color(0xFF2A1B16))
+                p(5, 7, 2, 2, Color(0xFFE5BC54))
+            }
+            "scroll_rack" -> {
+                p(2, 2, 8, 8, Color(0xFF6A4228))
+                p(3, 3, 6, 2, Color(0xFFF4E6C2))
+                p(5, 3, 2, 2, Color(0xFFC83C4C))
+                p(3, 6, 6, 2, Color(0xFFF4E6C2))
+                p(6, 6, 2, 2, Color(0xFFC83C4C))
+            }
+            else -> {
+                p(2, 4, 8, 6, Color(0xFF3A3448))
+                p(3, 3, 6, 2, Color(0xFF56E898))
+                p(4, 2, 1, 1, Color(0xFFAEFFD0))
+                p(7, 1, 1, 2, Color(0xFFAEFFD0))
+                p(3, 10, 2, 1, Color(0xFFE8602E))
+                p(7, 10, 2, 1, Color(0xFFFFCA52))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PixelBossEmblem(
+    bossId: String,
+    defeated: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Canvas(
+        modifier
+            .background(if (defeated) Color(0xFF22362D) else Color(0xFF2B1C28))
+            .border(1.5.dp, if (defeated) Color(0xFF58C88C) else Color(0xFFE5BC54).copy(alpha = .75f))
+    ) {
+        val u = size.minDimension / 12f
+        fun p(x: Int, y: Int, w: Int, h: Int, c: Color) {
+            drawRect(c, Offset(x * u, y * u), Size(w * u + 0.4f, h * u + 0.4f))
+        }
+        when (bossId) {
+            "distraction_golem" -> {
+                p(3, 2, 6, 8, Color(0xFF70788E))
+                p(2, 4, 2, 5, Color(0xFF565E72))
+                p(8, 4, 2, 5, Color(0xFF565E72))
+                p(4, 4, 1, 1, Color(0xFF76E4FF))
+                p(7, 4, 1, 1, Color(0xFF76E4FF))
+                p(5, 6, 2, 2, Color(0xFF98F0FF))
+            }
+            "oblivion_archmage" -> {
+                p(3, 1, 6, 3, Color(0xFF4A3278))
+                p(2, 4, 8, 6, Color(0xFF2A1D48))
+                p(4, 5, 1, 1, Color(0xFFE688FF))
+                p(7, 5, 1, 1, Color(0xFFE688FF))
+                p(9, 2, 1, 8, Color(0xFFE5BC54))
+                p(9, 1, 2, 2, Color(0xFF9AE8FF))
+            }
+            else -> {
+                p(2, 2, 2, 2, Color(0xFFE5BC54))
+                p(8, 2, 2, 2, Color(0xFFE5BC54))
+                p(3, 3, 6, 7, Color(0xFFC83C4C))
+                p(4, 5, 1, 1, Color(0xFFFFE678))
+                p(7, 5, 1, 1, Color(0xFFFFE678))
+                p(4, 7, 4, 2, Color(0xFFF28A3C))
+            }
+        }
+        if (defeated) {
+            p(1, 5, 10, 2, Color(0xFF58C88C).copy(alpha = .75f))
         }
     }
 }
@@ -1274,8 +1890,11 @@ internal fun ReadingHabitatPreview(
     atmosphere: RoomAtmosphere = RoomAtmosphere.AUTO,
     accessoryId: String = "",
     remainingMinutesToNextLevel: Long? = null,
-    latestBookTitle: String = ""
+    latestBookTitle: String = "",
+    equippedRelics: Set<String> = emptySet(),
+    auraId: String = "none"
 ) {
+    val isPixelStyled = LocalUiSkin.current.isPixelStyled
     val activeSet = remember(equippedDecorations, decorationId) {
         equippedDecorations.ifEmpty { setOf(decorationId) }
     }
@@ -1306,8 +1925,12 @@ internal fun ReadingHabitatPreview(
 
     BoxWithConstraints(
         modifier
-            .clip(RoundedCornerShape(16.dp))
-            .border(2.dp, Color(0xFFE5BC54).copy(alpha = .55f), RoundedCornerShape(16.dp)),
+            .clip(RoundedCornerShape(if (isPixelStyled) 0.dp else 16.dp))
+            .border(
+                2.dp,
+                Color(0xFFE5BC54).copy(alpha = if (isPixelStyled) .80f else .55f),
+                RoundedCornerShape(if (isPixelStyled) 0.dp else 16.dp)
+            ),
         contentAlignment = Alignment.Center
     ) {
         val portraitSize = when {
@@ -1514,6 +2137,62 @@ internal fun ReadingHabitatPreview(
                 px(59, 13 + fireTick, 1, 2 - fireTick, Color(0xFFFFDE68))
             }
 
+            // 10a. Sanctuary Room Relics (6 collectible 64x36 pixel relics)
+            if ("scroll_rack" in equippedRelics) {
+                px(14, 19, 7, 7, Color(0xFF4B2D1E))
+                px(15, 20, 5, 5, Color(0xFF70452E))
+                px(15, 20, 5, 2, Color(0xFFF3E4BF))
+                px(17, 20, 1, 2, Color(0xFFC83C4C))
+                px(15, 23, 5, 2, Color(0xFFE8D5A8))
+                px(18, 23, 1, 2, Color(0xFFC83C4C))
+            }
+            if ("pendulum_clock" in equippedRelics) {
+                px(37, 5, 5, 16, Color(0xFF44261A))
+                px(38, 6, 3, 14, Color(0xFF693E2A))
+                px(38, 7, 3, 3, Color(0xFFF8EED2))
+                px(39, 8, 1, 1, Color(0xFF281F36))
+                px(38, 11, 3, 8, Color(0xFF231618))
+                val bobX = if (fireTick == 0) 38 else 40
+                px(39, 12, 1, 4, Color(0xFFD6A84C))
+                px(bobX, 16, 2, 2, Color(0xFFFFE57A))
+            }
+            if ("alchemist_globe" in equippedRelics) {
+                px(5, 32, 4, 1, Color(0xFF8C5E22))
+                px(6, 31, 2, 1, Color(0xFFC6963C))
+                px(4, 27, 1, 4, Color(0xFFE5BC54))
+                px(9, 27, 1, 4, Color(0xFFE5BC54))
+                px(5, 26, 4, 5, Color(0xFF3DAEC4))
+                px(6, 27, 1, 1, Color(0xFFC8FFF4))
+                px(7, 28, 2, 2, Color(0xFF68CE78))
+                if (fireTick == 0) px(6, 25, 2, 1, Color(0xFFFFF0A8))
+            }
+            if ("mystic_cauldron" in equippedRelics) {
+                px(13, 32, 4, 1, Color(0xFFE8602E))
+                px(14, 32, 2, 1, Color(0xFFFFCF54))
+                px(12, 28, 6, 4, Color(0xFF332D42))
+                px(13, 27, 4, 2, Color(0xFF56E898))
+                px(13 + fireTick, 25 - fireTick, 1, 1, Color(0xFFA8FFD0))
+                px(16 - fireTick, 26 - fireTick, 1, 1, Color(0xFFD09CFF))
+            }
+            if ("astronomer_telescope" in equippedRelics) {
+                px(47, 29, 1, 4, Color(0xFF8C6230))
+                px(46, 30, 1, 3, Color(0xFF6E4A22))
+                px(49, 30, 1, 3, Color(0xFF6E4A22))
+                px(45, 25, 2, 2, Color(0xFF96E8FF))
+                px(46, 26, 3, 2, Color(0xFFE5BC54))
+                px(48, 27, 3, 2, Color(0xFF4B629C))
+            }
+            if ("bonsai_tree" in equippedRelics) {
+                px(57, 31, 5, 2, Color(0xFF3D5E7E))
+                px(58, 30, 3, 1, Color(0xFF5A84AA))
+                px(59, 28, 1, 3, Color(0xFF613D28))
+                px(57, 26, 5, 2, Color(0xFF428856))
+                px(56, 27, 3, 1, Color(0xFF6EC882))
+                px(59, 25, 3, 2, Color(0xFF7BE08E))
+                px(58, 26, 1, 1, Color(0xFFF6A8C8))
+                px(60, 26, 1, 1, Color(0xFFF6A8C8))
+            }
+
             // 10b. Atmospheric Sky Tint & Weather (Golden Hour glow, Rain, Snow)
             when (resolvedAtm) {
                 RoomAtmosphere.MORNING -> {
@@ -1545,12 +2224,19 @@ internal fun ReadingHabitatPreview(
                 RoomAtmosphere.AUTO -> Unit
             }
 
-            // 11. Retro-RPG corner brackets
+            // 11. Retro-RPG corner brackets & stepped pixel frame
             val gold = Color(0xFFE5BC54)
             px(1, 1, 3, 1, gold); px(1, 1, 1, 3, gold)
             px(60, 1, 3, 1, gold); px(62, 1, 1, 3, gold)
             px(1, 34, 3, 1, gold); px(1, 32, 1, 3, gold)
             px(60, 34, 3, 1, gold); px(62, 32, 1, 3, gold)
+            if (isPixelStyled) {
+                val trimDark = Color(0xFF1F182C)
+                px(0, 0, 2, 1, trimDark); px(0, 0, 1, 2, trimDark)
+                px(62, 0, 2, 1, trimDark); px(63, 0, 1, 2, trimDark)
+                px(0, 35, 2, 1, trimDark); px(0, 34, 1, 2, trimDark)
+                px(62, 35, 2, 1, trimDark); px(63, 34, 1, 2, trimDark)
+            }
         }
 
         // Interactive room zones (bookshelf & fireplace)
@@ -1594,31 +2280,43 @@ internal fun ReadingHabitatPreview(
             Spacer(Modifier.weight(0.54f))
         }
 
-        // Centered pixel mascot
-        PremiumCompanionPortrait(
-            pet = pet,
+        // Centered pixel mascot + 32x32 pixel aura
+        Box(
             modifier = Modifier
                 .size(portraitSize)
                 .align(Alignment.Center)
                 .offset(y = 6.dp),
-            animated = animated,
-            reducedMotion = reducedMotion,
-            reactionKey = reactionKey,
-            sleeping = sleeping,
-            accessoryId = accessoryId,
-            onTap = if (onPetTap != null) {
-                {
-                    val rem = remainingMinutesToNextLevel ?: 15L
-                    roomDialogue = "${pet.name}: Jeszcze $rem min do poziomu!"
-                    onPetTap()
-                }
-            } else {
-                {
-                    val rem = remainingMinutesToNextLevel ?: 15L
-                    roomDialogue = "${pet.name}: Jeszcze $rem min do poziomu!"
-                }
+            contentAlignment = Alignment.Center
+        ) {
+            if (auraId.isNotBlank() && auraId != "none") {
+                PixelAuraCanvas(
+                    auraId = auraId,
+                    animated = animated && !reducedMotion,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
-        )
+            PremiumCompanionPortrait(
+                pet = pet,
+                modifier = Modifier.fillMaxSize(),
+                animated = animated,
+                reducedMotion = reducedMotion,
+                reactionKey = reactionKey,
+                sleeping = sleeping,
+                accessoryId = accessoryId,
+                onTap = if (onPetTap != null) {
+                    {
+                        val rem = remainingMinutesToNextLevel ?: 15L
+                        roomDialogue = "${pet.name}: Jeszcze $rem min do poziomu!"
+                        onPetTap()
+                    }
+                } else {
+                    {
+                        val rem = remainingMinutesToNextLevel ?: 15L
+                        roomDialogue = "${pet.name}: Jeszcze $rem min do poziomu!"
+                    }
+                }
+            )
+        }
 
         if (roomDialogue.isNotBlank()) {
             Surface(
@@ -1646,14 +2344,20 @@ internal fun ReadingHabitatPreview(
         }
 
         // Bottom-left RPG habitat badge
+        val badgeShape = RoundedCornerShape(if (isPixelStyled) 0.dp else 6.dp)
         Surface(
             modifier = Modifier.align(Alignment.BottomStart).padding(10.dp),
             color = Color(0xFF1F182C).copy(alpha = .78f),
-            shape = RoundedCornerShape(6.dp),
+            shape = badgeShape,
             border = BorderStroke(1.dp, Color(0xFFE5BC54).copy(alpha = .5f))
         ) {
-            val baseLabel = if (activeSet.size > 1) {
-                "POKÓJ RPG · ${activeSet.size} DEKORACJI"
+            val totalProps = activeSet.size + equippedRelics.size
+            val baseLabel = if (totalProps > 1) {
+                if (equippedRelics.isNotEmpty()) {
+                    "POKÓJ RPG · ${activeSet.size} DEK. · ${equippedRelics.size} REL."
+                } else {
+                    "POKÓJ RPG · ${activeSet.size} DEKORACJI"
+                }
             } else when (activeSet.firstOrNull()) {
                 "cosmos" -> "KOSMICZNA BIBLIOTEKA"
                 "crystals" -> "KRYSZTAŁOWA GROTA"

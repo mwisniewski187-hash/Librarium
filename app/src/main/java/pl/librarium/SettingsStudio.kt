@@ -30,6 +30,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import pl.librarium.data.ReadingInsights
 import pl.librarium.network.CatalogCredentialsStore
+import pl.librarium.reader.AmbientSoundPreset
+import pl.librarium.reader.AmbientSoundscapePlayer
 import pl.librarium.reader.CustomFontLoader
 import pl.librarium.reader.ReaderTapZones
 import pl.librarium.reader.ReadingPalettes
@@ -67,30 +69,57 @@ private fun StudioPanel(
     title: String, detail: String = "",
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(19.dp),
-        color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 2.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .7f))
-    ) {
+    val isPixelStyled = LocalUiSkin.current.isPixelStyled
+    val innerContent: @Composable ColumnScope.() -> Unit = {
         Column(Modifier.padding(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(9.dp).background(MaterialTheme.colorScheme.primary,
-                    RoundedCornerShape(3.dp)))
+                Box(
+                    Modifier
+                        .size(9.dp)
+                        .background(
+                            MaterialTheme.colorScheme.primary,
+                            RoundedCornerShape(if (isPixelStyled) 0.dp else 3.dp)
+                        )
+                )
                 Spacer(Modifier.width(10.dp))
-                Text(title, fontFamily = FontFamily.Serif, fontSize = 22.sp,
-                    color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    title,
+                    fontFamily = FontFamily.Serif,
+                    fontSize = 22.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
             }
             if (detail.isNotBlank()) {
                 Spacer(Modifier.height(6.dp))
-                Text(detail, fontSize = 12.sp, lineHeight = 18.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    detail,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
             Spacer(Modifier.height(14.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .7f))
             Spacer(Modifier.height(15.dp))
             Column(verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+        }
+    }
+    if (isPixelStyled) {
+        PixelPanelSurface(
+            modifier = Modifier.fillMaxWidth(),
+            containerColor = MaterialTheme.colorScheme.surface,
+            borderColor = MaterialTheme.colorScheme.outline,
+            content = innerContent
+        )
+    } else {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(19.dp),
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 2.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .7f))
+        ) {
+            Column(content = innerContent)
         }
     }
 }
@@ -100,11 +129,16 @@ private fun StudioPanel(
 private fun StudioPagePreview(palette: Int, font: Float, leading: Float, margin: Float, spread: Boolean,
     custom: pl.librarium.reader.ReadingPalette = ReadingPalettes.byId(0)
 ) {
+    val isPixelStyled = LocalUiSkin.current.isPixelStyled
     val p = if (palette == 6) custom else ReadingPalettes.byId(palette)
     val bg = Color(p.background); val fg = Color(p.foreground)
     val cols = if (LocalConfiguration.current.screenWidthDp >= 880 && spread) 2 else 1
-    Surface(modifier = Modifier.fillMaxWidth(), color = bg, shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, Color(p.accent).copy(alpha = .4f))) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = bg,
+        shape = RoundedCornerShape(if (isPixelStyled) 0.dp else 12.dp),
+        border = BorderStroke(if (isPixelStyled) 2.dp else 1.dp, Color(p.accent).copy(alpha = if (isPixelStyled) .65f else .4f))
+    ) {
         Column(Modifier.padding(15.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("PODGLĄD STRONY", color = Color(p.accent), fontSize = 9.sp,
@@ -146,6 +180,8 @@ internal fun SettingsStudio(
     annaDomain: String = "", onAnnaDomain: (String) -> Unit = {},
     darkMode: Boolean, onDarkMode: (Boolean) -> Unit,
     uiPalette: Int = 0, onUiPalette: (Int) -> Unit = {},
+    uiSkin: AppUiSkin = AppUiSkin.PIXEL_GRIMOIRE,
+    onUiSkin: (AppUiSkin) -> Unit = {},
     rewardLevel: ReaderLevel = ReadingRewards.progress(0L),
     readingSeconds: Long, dailySeconds: List<Long>, onImport: () -> Unit,
     dictionaryEntries: Int = 0, onDictionaryImport: () -> Unit = {},
@@ -276,6 +312,10 @@ internal fun SettingsStudio(
     }
     var reduceMotion by remember { mutableStateOf(prefs.getBoolean("reduceMotion", false)) }
     var brightness by remember { mutableFloatStateOf(prefs.getInt("brightness", -1).toFloat()) }
+    var pageFrameMode by remember { mutableIntStateOf(prefs.getInt("pageFrameMode", 0).coerceIn(0, 2)) }
+    var bookmarkCompanion by remember { mutableStateOf(prefs.getBoolean("bookmarkCompanion", true)) }
+    var ambientPreset by remember { mutableStateOf(AmbientSoundscapePlayer.currentPreset(ctx)) }
+    var ambientVolume by remember { mutableFloatStateOf(AmbientSoundscapePlayer.currentVolume(ctx)) }
     var goal by remember { mutableIntStateOf(goals.getInt("daily_minutes", 30).coerceIn(5, 180)) }
     var annualGoal by remember {
         mutableIntStateOf(goals.getInt("annual_goal", 24).takeIf { it in listOf(12, 24, 36, 52) } ?: 24)
@@ -286,6 +326,7 @@ internal fun SettingsStudio(
     var davArchivePassword by remember { mutableStateOf("") }
     var unlockedRevision by remember { mutableIntStateOf(0) }
     val sparks = remember(unlockedRevision, uiPalette, rewardLevel.level) { ReadingGame.sparks(ctx) }
+    val isPixelStyled = LocalUiSkin.current.isPixelStyled
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
@@ -314,13 +355,35 @@ internal fun SettingsStudio(
                     Column(Modifier.width(212.dp).padding(end = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         StudioTab.entries.forEach { t ->
-                            Surface(onClick = { tab = t },
-                                color = if (tab == t) MaterialTheme.colorScheme.primaryContainer
-                                    else Color.Transparent, shape = RoundedCornerShape(12.dp)) {
-                                Text(t.title, modifier = Modifier.fillMaxWidth().padding(14.dp),
-                                    color = if (tab == t) MaterialTheme.colorScheme.onPrimaryContainer
+                            val selectedTab = tab == t
+                            if (isPixelStyled && selectedTab) {
+                                PixelPanelSurface(
+                                    onClick = { tab = t },
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    borderColor = MaterialTheme.colorScheme.primary
+                                ) {
+                                    Text(
+                                        t.title,
+                                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            } else {
+                                Surface(
+                                    onClick = { tab = t },
+                                    color = if (selectedTab) MaterialTheme.colorScheme.primaryContainer
+                                    else Color.Transparent,
+                                    shape = RoundedCornerShape(if (isPixelStyled) 0.dp else 12.dp)
+                                ) {
+                                    Text(
+                                        t.title,
+                                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                        color = if (selectedTab) MaterialTheme.colorScheme.onPrimaryContainer
                                         else MaterialTheme.colorScheme.onSurface,
-                                    fontWeight = if (tab == t) FontWeight.Bold else FontWeight.Normal)
+                                        fontWeight = if (selectedTab) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                }
                             }
                         }
                     }
@@ -441,8 +504,169 @@ internal fun SettingsStudio(
                                     Text(fontImportMessage, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
                                 }
                             }
+                            StudioPanel("Oprawa strony i nastrój czytnika",
+                                "Ustaw domyślne obramowanie stron, mini-pupila na zakładce oraz dźwięki tła.") {
+                                Text("Obramowanie strony", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                                Row(Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    listOf(
+                                        0 to "Czysta Strona",
+                                        1 to "Ornamenty Grimuaru",
+                                        2 to "Retro E-Ink"
+                                    ).forEach { (frameId, frameLabel) ->
+                                        FilterChip(
+                                            selected = pageFrameMode == frameId,
+                                            onClick = {
+                                                pageFrameMode = frameId
+                                                prefs.edit(commit = true) { putInt("pageFrameMode", frameId) }
+                                            },
+                                            label = { Text(frameLabel, fontSize = 11.sp) }
+                                        )
+                                    }
+                                }
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .7f))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Mini-Pupil na zakładce", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                                        Text(
+                                            if (bookmarkCompanion) "Towarzysz czuwa w rogu czytanej strony"
+                                            else "Ukryty — tryb 100% skupienia",
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Switch(
+                                        checked = bookmarkCompanion,
+                                        onCheckedChange = { enabled ->
+                                            bookmarkCompanion = enabled
+                                            prefs.edit(commit = true) { putBoolean("bookmarkCompanion", enabled) }
+                                        }
+                                    )
+                                }
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .7f))
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (isPixelStyled) {
+                                        PixelIcon16(PixelIconKind.SOUND, tint = MaterialTheme.colorScheme.primary,
+                                            secondaryTint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(18.dp))
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Domyślny dźwięk tła", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                                        Text(ambientPreset.description, fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                                Row(Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    AmbientSoundPreset.entries.forEach { preset ->
+                                        FilterChip(
+                                            selected = ambientPreset == preset,
+                                            onClick = {
+                                                ambientPreset = preset
+                                                prefs.edit(commit = true) { putString("ambient_preset", preset.id) }
+                                            },
+                                            label = { Text(preset.label, fontSize = 11.sp) }
+                                        )
+                                    }
+                                }
+                                Text("Głośność dźwięku tła: ${(ambientVolume * 100f).roundToInt()}%",
+                                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Slider(
+                                    value = ambientVolume,
+                                    onValueChange = { vol ->
+                                        val clamped = vol.coerceIn(0f, 1f)
+                                        ambientVolume = clamped
+                                        prefs.edit(commit = true) { putFloat("ambient_volume", clamped) }
+                                    },
+                                    valueRange = 0f..1f
+                                )
+                            }
                         }
                         StudioTab.THEME -> {
+                            StudioPanel("Skórka interfejsu (UI Skin)",
+                                "Wybierz styl graficzny okien, ramek i ikon w całej aplikacji.") {
+                                val skinColumns = if (wide) 2 else 1
+                                AppUiSkin.entries.chunked(skinColumns).forEach { rowSkins ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        rowSkins.forEach { option ->
+                                            val active = uiSkin == option
+                                            val iconKind = when (option) {
+                                                AppUiSkin.PIXEL_GRIMOIRE -> PixelIconKind.BOOK
+                                                AppUiSkin.COZY_PIXEL_WOOD -> PixelIconKind.CANDLE
+                                                AppUiSkin.RETRO_EINK_DITHER -> PixelIconKind.SCROLL
+                                                AppUiSkin.CLASSIC_EDITORIAL -> PixelIconKind.LIBRARY
+                                            }
+                                            PixelPanelSurface(
+                                                modifier = Modifier.weight(1f),
+                                                skin = option,
+                                                containerColor = if (active) MaterialTheme.colorScheme.primaryContainer
+                                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                                                borderColor = if (active) MaterialTheme.colorScheme.primary
+                                                else MaterialTheme.colorScheme.outline,
+                                                onClick = { onUiSkin(option) }
+                                            ) {
+                                                Row(
+                                                    Modifier.fillMaxWidth().padding(12.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                ) {
+                                                    Box(
+                                                        Modifier
+                                                            .size(36.dp)
+                                                            .background(
+                                                                if (active) MaterialTheme.colorScheme.primary
+                                                                else MaterialTheme.colorScheme.surface
+                                                            )
+                                                            .border(1.5.dp, MaterialTheme.colorScheme.outline),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        PixelIcon16(
+                                                            kind = iconKind,
+                                                            tint = if (active) MaterialTheme.colorScheme.onPrimary
+                                                            else MaterialTheme.colorScheme.primary,
+                                                            secondaryTint = MaterialTheme.colorScheme.tertiary,
+                                                            modifier = Modifier.size(20.dp)
+                                                        )
+                                                    }
+                                                    Column(Modifier.weight(1f)) {
+                                                        Row(
+                                                            Modifier.fillMaxWidth(),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.SpaceBetween
+                                                        ) {
+                                                            Text(
+                                                                option.label,
+                                                                fontSize = 13.sp,
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = if (active) MaterialTheme.colorScheme.onPrimaryContainer
+                                                                else MaterialTheme.colorScheme.onSurface
+                                                            )
+                                                            if (active) {
+                                                                Text(
+                                                                    "AKTYWNA",
+                                                                    fontSize = 9.sp,
+                                                                    fontWeight = FontWeight.ExtraBold,
+                                                                    color = MaterialTheme.colorScheme.primary
+                                                                )
+                                                            }
+                                                        }
+                                                        Spacer(Modifier.height(2.dp))
+                                                        Text(
+                                                            option.subtitle,
+                                                            fontSize = 11.sp,
+                                                            lineHeight = 15.sp,
+                                                            color = if (active) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                                                            else MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        repeat(skinColumns - rowSkins.size) {
+                                            Spacer(Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
                             StudioPanel("Interfejs aplikacji",
                                 "Wybierz kolory samej aplikacji. Papier EPUB ustawiasz niezależnie.") {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1013,8 +1237,17 @@ internal fun SettingsStudio(
                             StudioPanel("Twój dzienny cel", "Statystyki pozostają na urządzeniu.") {
                                 Text(minutes.toString() + " / " + goal + " min",
                                     fontFamily = FontFamily.Serif, fontSize = 28.sp)
-                                LinearProgressIndicator(progress = { (minutes.toFloat() / goal).coerceIn(0f, 1f) },
-                                    modifier = Modifier.fillMaxWidth())
+                                val goalFraction = (minutes.toFloat() / goal).coerceIn(0f, 1f)
+                                if (isPixelStyled) {
+                                    PixelSegmentedProgress(
+                                        fraction = goalFraction,
+                                        modifier = Modifier.fillMaxWidth().height(16.dp),
+                                        segments = 16
+                                    )
+                                } else {
+                                    LinearProgressIndicator(progress = { goalFraction },
+                                        modifier = Modifier.fillMaxWidth())
+                                }
                                 Row(Modifier.horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                                     listOf(15, 30, 45, 60).forEach { g ->
@@ -1063,7 +1296,7 @@ internal fun SettingsStudio(
                                             Box(Modifier.fillMaxWidth()
                                                 .height((8 + spent.coerceAtMost(120) * .55f).dp)
                                                 .background(MaterialTheme.colorScheme.primary.copy(alpha = .45f),
-                                                    RoundedCornerShape(5.dp)))
+                                                    RoundedCornerShape(if (isPixelStyled) 0.dp else 5.dp)))
                                             Text(if (i == 6) "Dziś" else "-" + (6-i), fontSize = 10.sp)
                                         }
                                     }
@@ -1114,7 +1347,7 @@ internal fun SettingsStudio(
                             }
                         }
                     }
-                    Text("Librarium 0.44 · Pixel RPG", fontSize = 11.sp,
+                    Text("Librarium 0.45 · Pixel Grimoire", fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

@@ -1,12 +1,17 @@
 package pl.librarium.data
 
 import android.content.Context
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import pl.librarium.PetAura
+import pl.librarium.ReadingGame
+import pl.librarium.reader.AmbientSoundPreset
+import pl.librarium.reader.AmbientSoundscapePlayer
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -270,6 +275,129 @@ class LibraryBackupTest {
                 ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
                 assertEquals(1, count)
             }
+        }
+        File(book.filePath).delete()
+        clearData()
+    }
+
+    @Test fun v6RpgBazaarRelicsAurasBossesAndAmbientRoundTripSafely() {
+        val (db, book) = sample()
+        // earnForReading caps single-call awards at 90 Sparks; use two sessions for 150 Sparks total.
+        ReadingGame.earnForReading(context, 0L, 450L * 60L)
+        ReadingGame.earnForReading(context, 0L, 300L * 60L)
+        assertEquals(150, ReadingGame.sparks(context))
+        assertTrue(ReadingGame.buyOrEquipRelic(context, "bonsai_tree"))
+        assertTrue(ReadingGame.buyOrEquipRelic(context, "pendulum_clock"))
+        assertTrue(ReadingGame.toggleRelicEquipped(context, "bonsai_tree"))
+        assertTrue(ReadingGame.buyOrSelectAura(context, PetAura.RUNIC_CIRCLE))
+        ReadingGame.recordBossReadingProgress(context, 90)
+        assertTrue(ReadingGame.claimBossVictory(context, "distraction_golem", 90L))
+
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
+            .putString("uiSkin", "cozy_pixel_wood")
+            .commit()
+        context.getSharedPreferences("reader_settings", Context.MODE_PRIVATE).edit()
+            .putString("ambient_preset", AmbientSoundPreset.RAIN.id)
+            .putFloat("ambient_volume", 0.65f)
+            .commit()
+
+        val expectedSparks = ReadingGame.sparks(context)
+        val backup = ByteArrayOutputStream()
+        assertEquals(1, LibraryBackup(context, db).exportTo(backup))
+        db.close()
+
+        var manifestVersion = -1
+        ZipInputStream(ByteArrayInputStream(backup.toByteArray())).use { zip ->
+            val entry = zip.nextEntry
+            assertNotNull(entry)
+            assertEquals("manifest.json", entry!!.name)
+            val manifest = JSONObject(String(zip.readBytes(), Charsets.UTF_8))
+            manifestVersion = manifest.getInt("version")
+            val rewards = manifest.getJSONObject("preferences").getJSONObject("reading_rewards")
+            assertTrue(rewards.has("owned_relics"))
+            assertTrue(rewards.has("equipped_relics"))
+            assertTrue(rewards.has("owned_auras"))
+            assertTrue(rewards.has("equipped_aura"))
+            assertTrue(rewards.has("boss_damage_map"))
+            assertTrue(rewards.has("defeated_bosses"))
+        }
+        assertEquals(6, manifestVersion)
+
+        clearData()
+
+        LibraryDb(context).use { restored ->
+            val manager = LibraryBackup(context, restored)
+            manager.restoreFrom(ByteArrayInputStream(backup.toByteArray()))
+
+            assertEquals(expectedSparks, ReadingGame.sparks(context))
+            assertEquals(setOf("bonsai_tree", "pendulum_clock"), ReadingGame.ownedRelics(context))
+            assertEquals(setOf("pendulum_clock"), ReadingGame.equippedRelics(context))
+            assertEquals(setOf("none", "runic_circle"), ReadingGame.ownedAuras(context))
+            assertEquals(PetAura.RUNIC_CIRCLE, ReadingGame.equippedAura(context))
+            assertTrue(ReadingGame.isBossDefeated(context, "distraction_golem"))
+            assertFalse(ReadingGame.isBossDefeated(context, "procrastination_dragon"))
+            assertEquals(90, ReadingGame.bossDamageMinutes(context)["procrastination_dragon"])
+            assertEquals(
+                "cozy_pixel_wood",
+                context.getSharedPreferences("settings", Context.MODE_PRIVATE).getString("uiSkin", "")
+            )
+            assertEquals(AmbientSoundPreset.RAIN, AmbientSoundscapePlayer.currentPreset(context))
+            assertEquals(0.65f, AmbientSoundscapePlayer.currentVolume(context), 0.001f)
+
+            manager.restoreFrom(ByteArrayInputStream(backup.toByteArray()))
+            assertEquals(expectedSparks, ReadingGame.sparks(context))
+            assertFalse(ReadingGame.claimBossVictory(context, "distraction_golem", 500L))
+        }
+        File(book.filePath).delete()
+        clearData()
+    }
+
+    @Test fun v5BackupArchiveRestoresCleanlyUnderV6Importer() {
+        val (db, book) = sample()
+        ReadingGame.earnForReading(context, 0L, 100L * 60L)
+        assertTrue(ReadingGame.unlockAccessory(context, "scholar_glasses"))
+
+        val v6Bytes = ByteArrayOutputStream()
+        assertEquals(1, LibraryBackup(context, db).exportTo(v6Bytes))
+        db.close()
+
+        val v5Bytes = ByteArrayOutputStream()
+        ZipInputStream(ByteArrayInputStream(v6Bytes.toByteArray())).use { src ->
+            ZipOutputStream(v5Bytes).use { dst ->
+                while (true) {
+                    val entry = src.nextEntry ?: break
+                    val data = src.readBytes()
+                    dst.putNextEntry(ZipEntry(entry.name))
+                    if (entry.name == "manifest.json") {
+                        val manifest = JSONObject(String(data, Charsets.UTF_8))
+                        manifest.put("version", 5)
+                        val rewards = manifest.getJSONObject("preferences").optJSONObject("reading_rewards")
+                        listOf(
+                            "owned_relics",
+                            "equipped_relics",
+                            "owned_auras",
+                            "equipped_aura",
+                            "boss_damage_map",
+                            "defeated_bosses"
+                        ).forEach { rewards?.remove(it) }
+                        dst.write(manifest.toString().toByteArray(Charsets.UTF_8))
+                    } else {
+                        dst.write(data)
+                    }
+                    dst.closeEntry()
+                }
+            }
+        }
+
+        clearData()
+        LibraryDb(context).use { restored ->
+            val res = LibraryBackup(context, restored).restoreFrom(ByteArrayInputStream(v5Bytes.toByteArray()))
+            assertEquals(1, res.booksAdded)
+            assertEquals(8, ReadingGame.sparks(context))
+            assertTrue(ReadingGame.isAccessoryUnlocked(context, "scholar_glasses"))
+            assertTrue(ReadingGame.ownedRelics(context).isEmpty())
+            assertEquals(PetAura.NONE, ReadingGame.equippedAura(context))
+            assertFalse(ReadingGame.isBossDefeated(context, "distraction_golem"))
         }
         File(book.filePath).delete()
         clearData()

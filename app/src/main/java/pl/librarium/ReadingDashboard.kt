@@ -25,19 +25,57 @@ import pl.librarium.data.LocalBook
 import pl.librarium.data.ReadingInsights
 import kotlin.math.ceil
 
+/** Shared 16-bit pixel or smooth editorial card wrapper for dashboard analytics panels. */
+@Composable
+private fun DashboardCard(
+    modifier: Modifier = Modifier,
+    cornerDp: Int = 19,
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    val skin = LocalUiSkin.current
+    if (skin.isPixelStyled) {
+        PixelPanelSurface(
+            modifier = modifier,
+            skin = skin,
+            containerColor = scheme.surface,
+            borderColor = scheme.outline,
+            onClick = onClick,
+            content = content
+        )
+    } else if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            modifier = modifier,
+            shape = RoundedCornerShape(cornerDp.dp),
+            color = scheme.surface,
+            border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = .68f)),
+            shadowElevation = 2.dp
+        ) {
+            Column(content = content)
+        }
+    } else {
+        Surface(
+            modifier = modifier,
+            shape = RoundedCornerShape(cornerDp.dp),
+            color = scheme.surface,
+            border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = .68f)),
+            shadowElevation = 2.dp
+        ) {
+            Column(content = content)
+        }
+    }
+}
+
 /** Seven-day reading chart without network access or fabricated activity. */
 @Composable
 internal fun ReadingRhythmPanel(insights: ReadingInsights, dailyGoalMinutes: Int,
                                 modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
+    val isPixelStyled = LocalUiSkin.current.isPixelStyled
     val goal = dailyGoalMinutes.coerceAtLeast(1)
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = scheme.surface,
-        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = .65f)),
-        shadowElevation = 2.dp
-    ) {
+    DashboardCard(modifier = modifier.fillMaxWidth(), cornerDp = 20) {
         Column(Modifier.fillMaxWidth().padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -46,8 +84,13 @@ internal fun ReadingRhythmPanel(insights: ReadingInsights, dailyGoalMinutes: Int
                     Text("Aktywność z ostatnich 7 dni",
                         fontSize = 11.sp, color = scheme.onSurfaceVariant)
                 }
-                Icon(Icons.Rounded.AutoStories, null,
-                    tint = scheme.primary, modifier = Modifier.size(22.dp))
+                if (isPixelStyled) {
+                    PixelIcon16(PixelIconKind.BOOK, tint = scheme.primary,
+                        secondaryTint = scheme.tertiary, modifier = Modifier.size(20.dp))
+                } else {
+                    Icon(Icons.Rounded.AutoStories, null,
+                        tint = scheme.primary, modifier = Modifier.size(22.dp))
+                }
             }
             Spacer(Modifier.height(17.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -60,16 +103,47 @@ internal fun ReadingRhythmPanel(insights: ReadingInsights, dailyGoalMinutes: Int
                         Text(if (minutes > 0f) minutes.toInt().toString() else "·",
                             fontSize = 9.sp, color = scheme.onSurfaceVariant)
                         Spacer(Modifier.height(5.dp))
-                        Box(Modifier.fillMaxWidth().height(51.dp)
-                            .clip(RoundedCornerShape(7.dp))
-                            .background(scheme.surfaceVariant),
-                            contentAlignment = Alignment.BottomCenter) {
-                            if (minutes > 0f) Box(
-                                Modifier.fillMaxWidth()
-                                    .height((7f + 44f * portion).dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(if (completed) scheme.primary else scheme.tertiary)
-                            )
+                        if (isPixelStyled) {
+                            val totalBlocks = 6
+                            val litBlocks = if (minutes <= 0f) 0
+                            else kotlin.math.round(portion * totalBlocks).toInt().coerceIn(1, totalBlocks)
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(51.dp)
+                                    .background(scheme.surfaceVariant)
+                                    .border(1.dp, scheme.outlineVariant)
+                                    .padding(3.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.Bottom)
+                            ) {
+                                for (blockIndex in (totalBlocks - 1) downTo 0) {
+                                    val lit = blockIndex < litBlocks
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .weight(1f)
+                                            .background(
+                                                when {
+                                                    !lit -> scheme.outlineVariant.copy(alpha = .28f)
+                                                    completed -> scheme.primary
+                                                    else -> scheme.tertiary
+                                                }
+                                            )
+                                    )
+                                }
+                            }
+                        } else {
+                            Box(Modifier.fillMaxWidth().height(51.dp)
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(scheme.surfaceVariant),
+                                contentAlignment = Alignment.BottomCenter) {
+                                if (minutes > 0f) Box(
+                                    Modifier.fillMaxWidth()
+                                        .height((7f + 44f * portion).dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(if (completed) scheme.primary else scheme.tertiary)
+                                )
+                            }
                         }
                         Spacer(Modifier.height(6.dp))
                         Text(if (index == 6) "Dziś" else "-" + (6 - index) + "d",
@@ -83,7 +157,12 @@ internal fun ReadingRhythmPanel(insights: ReadingInsights, dailyGoalMinutes: Int
             HorizontalDivider(color = scheme.outlineVariant.copy(alpha = .7f))
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Whatshot, null, Modifier.size(18.dp), tint = scheme.primary)
+                if (isPixelStyled) {
+                    PixelIcon16(PixelIconKind.SPARK, tint = scheme.primary,
+                        secondaryTint = scheme.secondary, modifier = Modifier.size(16.dp))
+                } else {
+                    Icon(Icons.Rounded.Whatshot, null, Modifier.size(18.dp), tint = scheme.primary)
+                }
                 Spacer(Modifier.width(5.dp))
                 Text(insights.currentStreakDays.toString() + " dni",
                     fontSize = 13.sp, fontWeight = FontWeight.Bold, color = scheme.onSurface)
@@ -103,6 +182,7 @@ internal fun RecentBooksShelf(books: List<LocalBook>, onOpen: (LocalBook) -> Uni
     val recent = books.filter { it.lastReadAt > 0L }
         .sortedByDescending { it.lastReadAt }.distinctBy { it.id }.take(6)
     if (recent.size < 2) return
+    val isPixelStyled = LocalUiSkin.current.isPixelStyled
 
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -116,18 +196,16 @@ internal fun RecentBooksShelf(books: List<LocalBook>, onOpen: (LocalBook) -> Uni
         LazyRow(horizontalArrangement = Arrangement.spacedBy(13.dp),
                 contentPadding = PaddingValues(end = 4.dp)) {
             items(recent, key = { it.id }) { book ->
-                Surface(
+                DashboardCard(
                     onClick = { onOpen(book) },
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    shadowElevation = 2.dp,
-                    border = BorderStroke(1.dp,
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = .6f)),
-                    modifier = Modifier.width(194.dp).height(122.dp)
+                    cornerDp = 16,
+                    modifier = Modifier
+                        .width(if (isPixelStyled) 202.dp else 194.dp)
+                        .height(if (isPixelStyled) 128.dp else 122.dp)
                 ) {
                     Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         LocalBookCover(book, Modifier.width(66.dp).height(100.dp)
-                            .clip(RoundedCornerShape(6.dp)))
+                            .clip(RoundedCornerShape(if (isPixelStyled) 0.dp else 6.dp)))
                         Spacer(Modifier.width(11.dp))
                         Column(Modifier.weight(1f)) {
                             Text(book.title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
@@ -158,6 +236,7 @@ internal fun YearlyReadingHeatmap(
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
+    val isPixelStyled = LocalUiSkin.current.isPixelStyled
     val goalMin = dailyGoalMinutes.coerceAtLeast(1)
     val days = remember(yearlySeconds) {
         val trimmed = if (yearlySeconds.size > 365) yearlySeconds.takeLast(365) else yearlySeconds
@@ -183,13 +262,7 @@ internal fun YearlyReadingHeatmap(
         }
     }
 
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(19.dp),
-        color = scheme.surface,
-        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = .7f)),
-        shadowElevation = 2.dp
-    ) {
+    DashboardCard(modifier = modifier.fillMaxWidth(), cornerDp = 19) {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -205,7 +278,12 @@ internal fun YearlyReadingHeatmap(
                         color = scheme.onSurfaceVariant
                     )
                 }
-                Icon(Icons.Rounded.Whatshot, null, tint = scheme.primary, modifier = Modifier.size(21.dp))
+                if (isPixelStyled) {
+                    PixelIcon16(PixelIconKind.SPARK, tint = scheme.primary,
+                        secondaryTint = scheme.secondary, modifier = Modifier.size(20.dp))
+                } else {
+                    Icon(Icons.Rounded.Whatshot, null, tint = scheme.primary, modifier = Modifier.size(21.dp))
+                }
             }
             HorizontalDivider(color = scheme.outlineVariant.copy(alpha = .7f))
             Row(
@@ -217,11 +295,18 @@ internal fun YearlyReadingHeatmap(
                 weeks.forEach { week ->
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         week.forEach { sec ->
+                            val cellModifier = Modifier
+                                .size(10.dp)
+                                .then(
+                                    if (isPixelStyled) Modifier else Modifier.clip(RoundedCornerShape(2.5.dp))
+                                )
+                                .background(cellColor(sec))
                             Box(
-                                Modifier
-                                    .size(10.dp)
-                                    .clip(RoundedCornerShape(2.5.dp))
-                                    .background(cellColor(sec))
+                                if (isPixelStyled && sec >= 0L) {
+                                    cellModifier.border(0.5.dp, scheme.outlineVariant.copy(alpha = .45f))
+                                } else {
+                                    cellModifier
+                                }
                             )
                         }
                     }
@@ -244,7 +329,10 @@ internal fun YearlyReadingHeatmap(
                     Box(
                         Modifier
                             .size(10.dp)
-                            .clip(RoundedCornerShape(2.5.dp))
+                            .then(
+                                if (isPixelStyled) Modifier.border(0.5.dp, scheme.outlineVariant.copy(alpha = .45f))
+                                else Modifier.clip(RoundedCornerShape(2.5.dp))
+                            )
                             .background(cellColor(sampleSec))
                     )
                     Spacer(Modifier.width(3.dp))
@@ -265,17 +353,12 @@ internal fun AnnualReadingChallengeCard(
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
+    val isPixelStyled = LocalUiSkin.current.isPixelStyled
     val safeGoal = annualGoal.coerceIn(1, 365)
     val finished = booksFinishedThisYear.coerceAtLeast(0)
     val fraction = (finished.toFloat() / safeGoal.toFloat()).coerceIn(0f, 1f)
     val remaining = (safeGoal - finished).coerceAtLeast(0)
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(19.dp),
-        color = scheme.surface,
-        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = .7f)),
-        shadowElevation = 2.dp
-    ) {
+    DashboardCard(modifier = modifier.fillMaxWidth(), cornerDp = 19) {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -292,7 +375,12 @@ internal fun AnnualReadingChallengeCard(
                         color = scheme.onSurfaceVariant
                     )
                 }
-                Icon(Icons.Rounded.EmojiEvents, null, tint = scheme.primary, modifier = Modifier.size(22.dp))
+                if (isPixelStyled) {
+                    PixelIcon16(PixelIconKind.CROWN, tint = scheme.primary,
+                        secondaryTint = scheme.secondary, modifier = Modifier.size(22.dp))
+                } else {
+                    Icon(Icons.Rounded.EmojiEvents, null, tint = scheme.primary, modifier = Modifier.size(22.dp))
+                }
             }
             Text(
                 "$finished / $safeGoal książek",
@@ -300,10 +388,18 @@ internal fun AnnualReadingChallengeCard(
                 fontSize = 28.sp,
                 color = scheme.onSurface
             )
-            LinearProgressIndicator(
-                progress = { fraction },
-                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
-            )
+            if (isPixelStyled) {
+                PixelSegmentedProgress(
+                    fraction = fraction,
+                    modifier = Modifier.fillMaxWidth().height(16.dp),
+                    segments = 16
+                )
+            } else {
+                LinearProgressIndicator(
+                    progress = { fraction },
+                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
+                )
+            }
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(7.dp)

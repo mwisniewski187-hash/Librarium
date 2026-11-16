@@ -1,5 +1,38 @@
 # Historia zmian Librarium
 
+## 0.45.0-pixel-grimoire — Silnik skórek 16-bit, Półki Grimuaru, Bazar Skryby i Czytnik Pro (16.11.2026)
+
+### Najważniejsze funkcje i ulepszenia
+- **Silnik Skórek Pixel-Art UI i Nawigacja 16×16 (`PixelUiSkin`, `LibrariumTheme`, `EditorialChrome`, `SettingsStudio`):**
+  - 4 wybieralne skórki interfejsu (`AppUiSkin`, trwałe w `UiSkinStore`): **Pixel Grimoire 16-bit** (`PIXEL_GRIMOIRE`, domyślna), **Drewniana Biblioteczka** (`COZY_PIXEL_WOOD` — dębowe gzymsy i mosiężne okucia), **Retro Dither E-Ink** (`RETRO_EINK_DITHER` — wysoki kontrast i tekstura Bayer 4×4) oraz **Klasyczny Wydawniczy** (`CLASSIC_EDITORIAL` — gładkie karty Material 3).
+  - Ręcznie pikselowany zestaw **16 ikon `PixelIcon16`** (16×16 `Canvas`), ramki 9-slice `PixelPanelSurface` z twardym cieniem 2 dp, segmentowe paski postępu `PixelSegmentedProgress`, wzorek dither `PixelDitherBackdrop` oraz 6 proceduralnych okładek `ProceduralPixelBookCover` z szytym grzbietem i herbem 16×16.
+  - Przełącznik **„Skórka interfejsu (UI Skin)”** w `Ustawienia -> Wygląd`.
+- **Biurko Skryby, 3 Tryby Półek i Ramki w Całej Aplikacji (`MainActivity`, `ReadingDashboard`):**
+  - Nowe **Biurko Skryby** (`ContinueReadingCard`): dębowy blat z mosiężną tabliczką, płonąca lub zgaszona świeca 16×16 (`todaySeconds > 0`), miniatura aktywnego pupila przy okładce oraz segmentowy pasek postępu.
+  - 3 tryby widoku księgozbioru (`ShelfDisplayMode` zapisywane w `library_view["shelfMode"]`): **Półki 16-bit** (`BOOKSHELF_LEDGE` z zakładką wystającą u góry i dębową półką pod kartą), **Grzbiety** (`PIXEL_SPINES` — stojące grzbiety `38–62 dp` ze złotymi paskami, pionowym tytułem, tagiem tomu `#1`, formatem i opcją długiego przytrzymania/kropki) oraz **Lista** (`GRIMOIRE_LIST`).
+  - Ramki `PixelPanelSurface` i segmenty postępu zastosowane także w `CompanionMiniBar`, `DiscoverScreen`, `CatalogBookDetailsDialog`, `DownloadsScreen`, `ReadingRhythmPanel`, `RecentBooksShelf`, `YearlyReadingHeatmap` (kwadratowe komórki 365 dni) i `AnnualReadingChallengeCard`.
+- **Czytnik Pro — Przypisy EPUB, Leksykon Offline 160 haseł, Ramki Strony i Mini-Pupil (`EpubFootnoteExtractor`, `BuiltinOfflineLexicon`, `LibraryDb`, `ReaderScreen`):**
+  - **Przypisy dolne Popup (`EpubFootnoteExtractor`):** parsowanie `epub:type="footnote"`, `role="doc-footnote"`, `<aside>`, `fn*` oraz odnośników `#id`, pigułka `Przypisy (N)` w dolnym pasku czytnika i podgląd w oknie dialogowym bez utraty pozycji strony.
+  - **Wbudowany Leksykon Offline (`BuiltinOfflineLexicon`):** 160 haseł literackich, księgarskich, archaicznych i RPG (PL/EN) z normalizacją polskich znaków diakrytycznych i form fleksyjnych (`lookupDictionaryWithBuiltin` sprawdza najpierw własny słownik SQLite z TSV, potem wbudowany leksykon).
+  - **Obramowanie strony (`pageFrameMode`: 0 Czysta / 1 Ornamenty Grimuaru / 2 Retro E-Ink)**, **Mini-Pupil na zakładce** (`bookmarkCompanion` z `Zzz` po >45 s bezczynności i iskierkami `✦ ✦` po ukończeniu rozdziału + szybki przełącznik *Tryb 100% Skupienia*) oraz sterowanie dźwiękami tła w czytniku i w `Ustawienia -> Czytanie`.
+- **Klub RPG 2.5 — Bazar Reliktów 64×36, Aury 32×32, Tablica Zleceń Gildii, Ambient PCM i Backup v6 (`ReadingGame`, `PremiumMascotArt`, `ReadingClubPanel`, `AmbientSoundscape`, `LibraryBackup`):**
+  - 6 kolekcjonerskich reliktów pokoiku w scenie 64×36 (`alchemist_globe`, `astronomer_telescope`, `bonsai_tree`, `pendulum_clock`, `scroll_rack`, `mystic_cauldron`) i 5 aur pupila 32×32 (`PetAura`: Brak, Gwiezdny Pył, Złote Iskry, Krąg Runiczny, Jesienne Liście).
+  - **Drewniana Tablica Zleceń Gildii** oraz **3 Bossowie Gildii** (*Golem Rozproszenia*, *Smok Prokrastynacji*, *Arcymag Zapomnienia*), którym każda sesja czytania (`onReadingLogged` i Focus Pomodoro) zadaje obrażenia równe minutom lektury (`recordBossReadingProgress`).
+  - Syntezator **Ambient Soundscape PCM 16-bit mono** (`AmbientSoundPreset`: Cisza, Trzaskający kominek, Deszcz o szybę, Nocny wiatr, Zegar wahadłowy + regulacja głośności) z automatycznym zatrzymaniem w `ON_STOP` / `onDispose`.
+  - Format kopii zapasowej **`LibraryBackup` v6** z zachowaniem kompatybilności importu `v1–v6`, scalaniem reliktów, aur, postępu bossów i przywracaniem `uiSkin`.
+
+### Zweryfikowano automatycznie (build lokalny Windows: Temurin JDK 17, Gradle 8.11.1, Android SDK 35)
+- `gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:recordRoborazziDebug`: `BUILD SUCCESSFUL`.
+- Testy jednostkowe JVM/Robolectric: **51 zestawów XML, 180 testów — 180 PASS, 0 błędów, 0 niepowodzeń, 0 pominiętych**.
+- Android Lint: `Lint Report: No errors or warnings` (**0 błędów, 0 ostrzeżeń**) oraz **0 ostrzeżeń kompilatora Kotlin**.
+- Roborazzi (`scripts/verify_visual.py` + `edition45.sha256`): **15/15 PASS** (20 wygenerowanych plików PNG, wszystkie 15 bazowych ekranów zweryfikowane SHA-256 i przejrzane wzrokowo).
+- APK (`app-debug.apk`): **65 133 851 B**, SHA-256 `994076bd88069f2f56297a91aaa597fc595fce4db428d558ad7e86a712d04430`, podpis `Android Debug` APK Signature Scheme v2 (`Verifies`, cert SHA-256 `891b599e78b4bb53ef0bdada4d459432081021f237d7064d69510faab463b170`).
+
+### Nadal nieprzetestowane (`NOT TESTED`)
+- Fizyczny tablet ~13″ i telefon (długie sesje czytania z aktywnym dźwiękiem tła `AudioTrack`, przełączanie wszystkich 4 skórek UI i 3 trybów półek, klikanie przypisów dolnych EPUB w `WebView`, gesty 3×3, klawisze głośności/Bluetooth, płynność animacji reliktów 64×36 i aur 32×32).
+- Rzeczywiste logowanie do konta Z-Library, pobieranie z kluczem członkowskim Anna’s Archive, pomiary opóźnień luster w sieci na żywo oraz omijanie bramek anty-botowych.
+- Rzeczywista synchronizacja WebDAV z serwerem oraz aktualizacja istniejącej instalacji przy użyciu produkcyjnego keystore.
+
 ## 0.44.0-pixel-rpg — Personalizacja czytnika, Pomodoro, akcesoria 32×32 i katalogi 2.0 (13.11.2026)
 
 ### Najważniejsze funkcje i ulepszenia

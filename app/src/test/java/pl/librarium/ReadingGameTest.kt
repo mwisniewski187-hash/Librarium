@@ -269,4 +269,106 @@ class ReadingGameTest {
         assertEquals(85, ReadingGame.focusMinutesTotal(context))
         assertEquals((23L + 38L + 68L) * 60L, ReadingRewards.bonusXpSeconds(context))
     }
+
+    @Test fun roomRelicsSupportPurchaseToggleAndMultipleEquipped() {
+        assertEquals(6, ReadingGame.relics.size)
+        assertTrue(ReadingGame.ownedRelics(context).isEmpty())
+        assertTrue(ReadingGame.equippedRelics(context).isEmpty())
+
+        assertFalse(ReadingGame.buyOrEquipRelic(context, "bonsai_tree"))
+        assertFalse(ReadingGame.toggleRelicEquipped(context, "bonsai_tree"))
+        assertFalse(ReadingGame.buyOrEquipRelic(context, "unknown_relic"))
+
+        ReadingGame.earnForReading(context, 0L, 250L * 60L)
+        assertEquals(50, ReadingGame.sparks(context))
+        assertTrue(ReadingGame.buyOrEquipRelic(context, "bonsai_tree"))
+        assertEquals(28, ReadingGame.sparks(context))
+        assertTrue(ReadingGame.buyOrEquipRelic(context, "alchemist_globe"))
+        assertEquals(4, ReadingGame.sparks(context))
+        assertEquals(setOf("bonsai_tree", "alchemist_globe"), ReadingGame.ownedRelics(context))
+        assertEquals(setOf("bonsai_tree", "alchemist_globe"), ReadingGame.equippedRelics(context))
+
+        assertTrue(ReadingGame.toggleRelicEquipped(context, "bonsai_tree"))
+        assertEquals(setOf("alchemist_globe"), ReadingGame.equippedRelics(context))
+        assertTrue("bonsai_tree" in ReadingGame.ownedRelics(context))
+        assertTrue(ReadingGame.toggleRelicEquipped(context, "bonsai_tree"))
+        assertEquals(setOf("bonsai_tree", "alchemist_globe"), ReadingGame.equippedRelics(context))
+        assertEquals(4, ReadingGame.sparks(context))
+    }
+
+    @Test fun petAurasSupportOwnershipSelectionAndDefaultNone() {
+        assertEquals(5, PetAura.entries.size)
+        assertEquals(PetAura.NONE, ReadingGame.equippedAura(context))
+        assertEquals(setOf("none"), ReadingGame.ownedAuras(context))
+        assertFalse(ReadingGame.buyOrSelectAura(context, PetAura.STARDUST))
+
+        ReadingGame.earnForReading(context, 0L, 225L * 60L)
+        assertEquals(45, ReadingGame.sparks(context))
+        assertTrue(ReadingGame.buyOrSelectAura(context, PetAura.STARDUST))
+        assertEquals(30, ReadingGame.sparks(context))
+        assertEquals(PetAura.STARDUST, ReadingGame.equippedAura(context))
+
+        assertTrue(ReadingGame.buyOrSelectAura(context, PetAura.AUTUMN_LEAVES))
+        assertEquals(10, ReadingGame.sparks(context))
+        assertEquals(PetAura.AUTUMN_LEAVES, ReadingGame.equippedAura(context))
+        assertEquals(setOf("none", "stardust", "autumn_leaves"), ReadingGame.ownedAuras(context))
+
+        assertTrue(ReadingGame.buyOrSelectAura(context, PetAura.NONE))
+        assertEquals(PetAura.NONE, ReadingGame.equippedAura(context))
+        assertTrue(ReadingGame.buyOrSelectAura(context, PetAura.STARDUST))
+        assertEquals(PetAura.STARDUST, ReadingGame.equippedAura(context))
+        assertEquals(10, ReadingGame.sparks(context))
+    }
+
+    @Test fun guildBossQuestsTrackDamageAndPreventDoubleVictoryClaims() {
+        assertEquals(3, ReadingGame.bosses.size)
+        assertFalse(ReadingGame.isBossDefeated(context, "distraction_golem"))
+        assertFalse(ReadingGame.claimBossVictory(context, "distraction_golem", 15L))
+
+        val initialState = ReadingGame.currentBossState(context, stats(minutes = 15L, level = 2))
+        assertEquals(0, initialState.defeatedCount)
+        assertEquals("distraction_golem", initialState.activeBoss?.boss?.id)
+        assertFalse(initialState.activeBoss?.readyToClaim ?: true)
+
+        ReadingGame.completeFocusSession(context, 45)
+        ReadingGame.recordBossReadingProgress(context, 20)
+        val dmgMap = ReadingGame.bossDamageMinutes(context)
+        assertEquals(65, dmgMap["distraction_golem"])
+        assertEquals(65, dmgMap["procrastination_dragon"])
+
+        val sparksBeforeClaim = ReadingGame.sparks(context)
+        val xpBeforeClaim = ReadingRewards.bonusXpSeconds(context)
+        assertTrue(ReadingGame.claimBossVictory(context, "distraction_golem", 15L))
+        assertTrue(ReadingGame.isBossDefeated(context, "distraction_golem"))
+        assertEquals(sparksBeforeClaim + 25, ReadingGame.sparks(context))
+        assertEquals(xpBeforeClaim + 20L * 60L, ReadingRewards.bonusXpSeconds(context))
+
+        assertFalse(ReadingGame.claimBossVictory(context, "distraction_golem", 999L))
+        assertEquals(sparksBeforeClaim + 25, ReadingGame.sparks(context))
+
+        val afterState = ReadingGame.currentBossState(context, stats(minutes = 15L, level = 2))
+        assertEquals(1, afterState.defeatedCount)
+        assertEquals("procrastination_dragon", afterState.activeBoss?.boss?.id)
+    }
+
+    @Test fun auraLayerAndSvgForPetStayBackwardCompatible() {
+        val pet = ReadingRewards.petForLevel(1)
+        val baseSvg = PremiumMascotArt.svgForPet(pet)
+        assertTrue(baseSvg.startsWith("<svg"))
+        assertTrue(baseSvg.endsWith("</svg>"))
+
+        for (aura in PetAura.entries) {
+            val layer = PremiumMascotArt.auraLayer(aura.id)
+            if (aura == PetAura.NONE) {
+                assertNull(layer)
+            } else {
+                assertNotNull("Aura ${aura.id} should produce a 32x32 pixel layer", layer)
+                assertEquals(32, layer!!.rows.size)
+                assertTrue(layer.rows.all { it.length == 32 })
+                val withAuraSvg = PremiumMascotArt.svgForPet(pet, gear = "wizard_hat", auraId = aura.id)
+                assertTrue(withAuraSvg.contains("mascot-custom-aura"))
+                assertTrue(withAuraSvg.contains("mascot-gear"))
+            }
+        }
+    }
 }
