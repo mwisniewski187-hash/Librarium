@@ -108,7 +108,7 @@ class ReaderStudioScreenshotTest {
             rule.onNodeWithText("Wygląd").performScrollTo().performClick()
             rule.waitForIdle()
             rule.onNodeWithText("Skórka interfejsu (UI Skin)").assertExists()
-            rule.onNodeWithText("Drewniana Biblioteczka").performScrollTo().performClick()
+            rule.onNodeWithText("Dębowa Tawerna 16-bit").performScrollTo().performClick()
             rule.waitForIdle()
             assertEquals(AppUiSkin.COZY_PIXEL_WOOD, chosenSkin)
         } finally {

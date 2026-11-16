@@ -4,17 +4,11 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Restaurant
-import androidx.compose.material3.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -30,7 +24,7 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
 import java.time.LocalTime
 
-/** Device-local reading club summary card + modal dialog (compatible with existing home & UI tests). */
+/** Device-local reading club summary card + 16-bit RPG modal dialog (compatible with existing home & UI tests). */
 @Composable
 internal fun ReadingClubPanel(
     stats: GameStats,
@@ -54,7 +48,6 @@ internal fun ReadingClubPanel(
     val atmosphere = remember(revision) { ReadingGame.roomAtmosphere(context) }
     val careState = remember(revision) { ReadingGame.petCareState(context, stats.calendarDate) }
     val bossState = remember(revision, stats) { ReadingGame.currentBossState(context, stats) }
-    val isPixelStyled = LocalUiSkin.current.isPixelStyled
     val unlocked = ReadingGame.achievements.count { ReadingGame.isAchievementComplete(context, it, stats) }
     val today = stats.calendarDate
     val safePetLevel = if (ReadingRewards.isPetUnlocked(context, selectedPetLevel, stats.level)) {
@@ -65,26 +58,39 @@ internal fun ReadingClubPanel(
     val pet = ReadingRewards.petForLevel(safePetLevel)
     val rewardProgress = remember(stats.lifetimeMinutes) { ReadingRewards.progress(stats.lifetimeMinutes * 60L) }
 
-    Surface(
+    PixelPanelSurface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(if (isPixelStyled) 0.dp else 20.dp),
-        border = BorderStroke(if (isPixelStyled) 2.dp else 1.5.dp, colors.primary.copy(alpha = if (isPixelStyled) .50f else .24f)),
-        color = colors.surface
+        containerColor = colors.surface,
+        borderColor = Color(0xFFE5BC54),
+        shadowColor = colors.onBackground.copy(alpha = 0.34f)
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "KLUB CZYTELNIKA",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 10.sp,
-                        letterSpacing = 1.2.sp,
-                        color = colors.primary
-                    )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        PixelIcon16(
+                            kind = PixelIconKind.SHIELD,
+                            tint = colors.primary,
+                            secondaryTint = Color(0xFFE5BC54),
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            "KLUB CZYTELNIKA",
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp,
+                            letterSpacing = 1.2.sp,
+                            color = colors.primary
+                        )
+                    }
                     Text(
                         "Twój mały czytelniczy świat",
-                        fontFamily = FontFamily.Serif,
-                        fontSize = 19.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
                         color = colors.onSurface
                     )
                     Text(
@@ -93,14 +99,30 @@ internal fun ReadingClubPanel(
                         fontSize = 11.sp
                     )
                 }
-                Surface(color = colors.primaryContainer, shape = RoundedCornerShape(12.dp)) {
-                    Text(
-                        "✦ $sparks iskier",
-                        modifier = Modifier.padding(11.dp),
-                        color = colors.onPrimaryContainer,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp
-                    )
+                PixelPanelSurface(
+                    containerColor = colors.primaryContainer,
+                    borderColor = Color(0xFFE5BC54),
+                    shadowColor = colors.onBackground.copy(alpha = 0.25f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        PixelIcon16(
+                            kind = PixelIconKind.SPARK,
+                            tint = colors.primary,
+                            secondaryTint = Color(0xFFFFE594),
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            "$sparks iskier",
+                            color = colors.onPrimaryContainer,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
+                    }
                 }
             }
             ReadingHabitatPreview(
@@ -117,13 +139,13 @@ internal fun ReadingClubPanel(
                 equippedRelics = equippedRelics,
                 auraId = equippedAura.id
             )
-            Button(
+            PixelRpgButton(
+                text = "Otwórz pokoik, zadania i osiągnięcia",
                 onClick = { open = true },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text("Otwórz pokoik, zadania i osiągnięcia")
-            }
+                icon = PixelIconKind.SCROLL,
+                primary = true,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 
@@ -131,58 +153,126 @@ internal fun ReadingClubPanel(
         onDismissRequest = { open = false },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
+        PixelPanelSurface(
             modifier = Modifier
                 .fillMaxWidth(.94f)
                 .widthIn(max = 940.dp)
                 .fillMaxHeight(.90f),
-            shape = RoundedCornerShape(if (isPixelStyled) 0.dp else 24.dp),
-            border = if (isPixelStyled) BorderStroke(2.dp, colors.outline) else null,
-            color = colors.surface
+            containerColor = colors.surface,
+            borderColor = Color(0xFFE5BC54),
+            shadowColor = Color(0xFF140D06)
         ) {
-            Column(Modifier.fillMaxSize().padding(16.dp)) {
+            Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "Klub czytelnika",
-                            fontSize = 25.sp,
-                            fontFamily = FontFamily.Serif,
-                            color = colors.onSurface
-                        )
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            PixelIcon16(
+                                kind = PixelIconKind.CROWN,
+                                tint = Color(0xFFE5BC54),
+                                secondaryTint = colors.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                "Klub czytelnika",
+                                fontSize = 22.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.onSurface
+                            )
+                        }
                         Text(
                             "Poziom ${stats.level}  ·  ✦ $sparks iskier  ·  Humor ${careState.mood}%",
                             fontSize = 12.sp,
                             color = colors.onSurfaceVariant
                         )
                     }
-                    TextButton(onClick = { open = false }) { Text("Zamknij") }
+                    PixelRpgButton(
+                        text = "Zamknij",
+                        onClick = { open = false },
+                        icon = PixelIconKind.CLOSE,
+                        primary = false
+                    )
                 }
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf("Pokój & Akcesoria", "Zadania", "Osiągnięcia").forEachIndexed { index, tab ->
-                        FilterChip(
-                            selected = selectedTab == index,
-                            onClick = { selectedTab = index },
-                            label = { Text(tab) }
+                val dialogTabs = listOf(
+                    "Pokój & Akcesoria" to PixelIconKind.COMPANION,
+                    "Zadania" to PixelIconKind.SCROLL,
+                    "Osiągnięcia" to PixelIconKind.CROWN
+                )
+                if (LocalConfiguration.current.screenWidthDp >= 560) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        dialogTabs.forEachIndexed { index, (tabLabel, icon) ->
+                            PixelRpgChip(
+                                label = tabLabel,
+                                selected = selectedTab == index,
+                                onClick = { selectedTab = index },
+                                leadingIcon = icon
+                            )
+                        }
+                    }
+                } else {
+                    Column(
+                        Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            dialogTabs.take(2).forEachIndexed { index, (tabLabel, icon) ->
+                                PixelRpgChip(
+                                    label = tabLabel,
+                                    selected = selectedTab == index,
+                                    onClick = { selectedTab = index },
+                                    leadingIcon = icon
+                                )
+                            }
+                        }
+                        PixelRpgChip(
+                            label = dialogTabs[2].first,
+                            selected = selectedTab == 2,
+                            onClick = { selectedTab = 2 },
+                            leadingIcon = dialogTabs[2].second
                         )
                     }
                 }
                 if (toast.isNotBlank()) {
-                    Text(
-                        toast,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.primary
-                    )
+                    PixelPanelSurface(
+                        modifier = Modifier.fillMaxWidth(),
+                        containerColor = colors.primaryContainer,
+                        borderColor = colors.primary
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            PixelIcon16(
+                                kind = PixelIconKind.SPARK,
+                                tint = colors.primary,
+                                secondaryTint = Color(0xFFE5BC54),
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                toast,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.onPrimaryContainer
+                            )
+                        }
+                    }
                 }
                 Column(
                     Modifier
                         .fillMaxWidth()
                         .weight(1f)
                         .verticalScroll(rememberScrollState())
-                        .padding(top = 9.dp),
+                        .padding(top = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     when (selectedTab) {
@@ -319,7 +409,12 @@ internal fun ReadingClubPanel(
                                     }
                                 }
                             )
-                            Text("Udekoruj pokoik RPG", fontSize = 20.sp, fontFamily = FontFamily.Serif)
+                            Text(
+                                "Udekoruj pokoik RPG",
+                                fontSize = 18.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold
+                            )
                             Text(
                                 "Łącz wiele dekoracji jednocześnie w pikselowej bibliotece. Iskry zdobywasz za czytanie i zadania.",
                                 color = colors.onSurfaceVariant,
@@ -383,7 +478,7 @@ internal fun ReadingClubPanel(
     }
 }
 
-/** Dedicated full-screen Retro-RPG Club tab ("Klub RPG"). */
+/** Dedicated full-screen 16-bit Retro-RPG Club tab ("Klub RPG"). */
 @Composable
 internal fun ReadingClubScreen(
     stats: GameStats,
@@ -416,7 +511,6 @@ internal fun ReadingClubScreen(
     val atmosphere = remember(revision) { ReadingGame.roomAtmosphere(context) }
     val careState = remember(revision) { ReadingGame.petCareState(context, today) }
     val bossState = remember(revision, stats) { ReadingGame.currentBossState(context, stats) }
-    val isPixelStyled = LocalUiSkin.current.isPixelStyled
     val unlockedCount = ReadingGame.achievements.count { ReadingGame.isAchievementComplete(context, it, stats) }
     val safePetLevel = if (ReadingRewards.isPetUnlocked(context, selectedPetLevel, rewardLevel.level)) {
         selectedPetLevel
@@ -432,13 +526,12 @@ internal fun ReadingClubScreen(
             .padding(horizontal = if (wide) 32.dp else 16.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Retro-RPG Hero Banner & Habitat Stage
-        Surface(
+        // Retro-RPG Hero Banner & Habitat Stage framed in double gold/oak 9-slice RPG border
+        PixelPanelSurface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(if (isPixelStyled) 0.dp else 22.dp),
-            color = colors.surface,
-            border = BorderStroke(2.dp, colors.primary.copy(alpha = if (isPixelStyled) .48f else .28f)),
-            shadowElevation = if (isPixelStyled) 0.dp else 3.dp
+            containerColor = colors.surface,
+            borderColor = Color(0xFFE5BC54),
+            shadowColor = colors.onBackground.copy(alpha = 0.34f)
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -447,9 +540,15 @@ internal fun ReadingClubScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(16.dp), tint = colors.primary)
+                            PixelIcon16(
+                                kind = PixelIconKind.SPARK,
+                                tint = colors.primary,
+                                secondaryTint = Color(0xFFE5BC54),
+                                modifier = Modifier.size(16.dp)
+                            )
                             Text(
                                 "KLUB RPG · BIBLIOTEKA TOWARZYSZA",
+                                fontFamily = FontFamily.Monospace,
                                 fontSize = 10.sp,
                                 letterSpacing = 1.2.sp,
                                 fontWeight = FontWeight.Bold,
@@ -459,9 +558,9 @@ internal fun ReadingClubScreen(
                         Spacer(Modifier.height(4.dp))
                         Text(
                             currentPet.name,
-                            fontFamily = FontFamily.Serif,
-                            fontSize = if (wide) 28.sp else 22.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = if (wide) 26.sp else 21.sp,
+                            fontWeight = FontWeight.Bold,
                             color = colors.onSurface
                         )
                         Text(
@@ -470,35 +569,49 @@ internal fun ReadingClubScreen(
                             color = colors.onSurfaceVariant
                         )
                     }
-                    Surface(
-                        color = colors.primaryContainer,
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, colors.primary.copy(alpha = .30f))
+                    PixelPanelSurface(
+                        containerColor = colors.primaryContainer,
+                        borderColor = Color(0xFFE5BC54),
+                        shadowColor = colors.onBackground.copy(alpha = 0.25f)
                     ) {
                         Column(
-                            Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                             horizontalAlignment = Alignment.End
                         ) {
-                            Text(
-                                "✦ $sparks",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
-                                color = colors.onPrimaryContainer
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                PixelIcon16(
+                                    kind = PixelIconKind.SPARK,
+                                    tint = colors.primary,
+                                    secondaryTint = Color(0xFFFFE594),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    "✦ $sparks",
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp,
+                                    color = colors.onPrimaryContainer
+                                )
+                            }
                             Text(
                                 "Iskry RPG",
                                 fontSize = 10.sp,
-                                color = colors.onPrimaryContainer.copy(alpha = .75f)
+                                color = colors.onPrimaryContainer.copy(alpha = 0.78f)
                             )
                         }
                     }
                 }
 
-                LinearProgressIndicator(
-                    progress = { rewardLevel.fraction },
-                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(6.dp)),
-                    color = colors.primary,
-                    trackColor = colors.surfaceVariant
+                PixelSegmentedProgress(
+                    fraction = rewardLevel.fraction,
+                    segments = 16,
+                    activeColor = colors.primary,
+                    trackColor = colors.surfaceVariant,
+                    borderColor = Color(0xFFE5BC54),
+                    modifier = Modifier.fillMaxWidth().height(15.dp)
                 )
 
                 ReadingHabitatPreview(
@@ -566,33 +679,89 @@ internal fun ReadingClubScreen(
                 )
 
                 if (toast.isNotBlank()) {
-                    Surface(
-                        color = colors.primaryContainer.copy(alpha = .65f),
-                        shape = RoundedCornerShape(10.dp)
+                    PixelPanelSurface(
+                        modifier = Modifier.fillMaxWidth(),
+                        containerColor = colors.primaryContainer,
+                        borderColor = colors.primary
                     ) {
-                        Text(
-                            toast,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.onPrimaryContainer
-                        )
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            PixelIcon16(
+                                kind = PixelIconKind.SPARK,
+                                tint = colors.primary,
+                                secondaryTint = Color(0xFFE5BC54),
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                toast,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.onPrimaryContainer
+                            )
+                        }
                     }
                 }
             }
         }
 
         // RPG Sub-navigation
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            listOf("Pokoik", "Zadania", "Osiągnięcia", "Sklep i pupile").forEachIndexed { index, label ->
-                FilterChip(
-                    selected = selectedTab == index,
-                    onClick = { selectedTab = index },
-                    label = { Text(label) }
-                )
+        val clubTabs = listOf(
+            "Pokoik" to PixelIconKind.CANDLE,
+            "Zadania" to PixelIconKind.SCROLL,
+            "Osiągnięcia" to PixelIconKind.CROWN,
+            "Sklep i pupile" to PixelIconKind.POTION
+        )
+        if (LocalConfiguration.current.screenWidthDp >= 560) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                clubTabs.forEachIndexed { index, (label, icon) ->
+                    PixelRpgChip(
+                        label = label,
+                        selected = selectedTab == index,
+                        onClick = { selectedTab = index },
+                        leadingIcon = icon
+                    )
+                }
+            }
+        } else {
+            Column(
+                Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    clubTabs.subList(0, 2).forEachIndexed { index, (label, icon) ->
+                        PixelRpgChip(
+                            label = label,
+                            selected = selectedTab == index,
+                            onClick = { selectedTab = index },
+                            leadingIcon = icon,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    clubTabs.subList(2, 4).forEachIndexed { offset, (label, icon) ->
+                        val index = offset + 2
+                        PixelRpgChip(
+                            label = label,
+                            selected = selectedTab == index,
+                            onClick = { selectedTab = index },
+                            leadingIcon = icon,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
             }
         }
 
@@ -675,7 +844,12 @@ internal fun ReadingClubScreen(
                         }
                     }
                 )
-                Text("Dekoracje pokoiku (${equippedSet.size} aktywnych)", fontSize = 20.sp, fontFamily = FontFamily.Serif)
+                Text(
+                    "Dekoracje pokoiku (${equippedSet.size} aktywnych)",
+                    fontSize = 18.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold
+                )
                 Text(
                     "Włączaj i łącz dowolne elementy wystroju w swojej pikselowej bibliotece.",
                     fontSize = 12.sp,
@@ -790,36 +964,29 @@ private fun PetCareActionRow(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        FilledTonalButton(
+        PixelRpgButton(
+            text = if (careState.petsToday < 3) "Pogłaszcz (+2 XP)" else "Pogłaszcz",
             onClick = onPet,
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            Icon(Icons.Rounded.Favorite, null, Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(
-                if (careState.petsToday < 3) "Pogłaszcz (+2 XP)" else "Pogłaszcz",
-                fontSize = 12.sp
-            )
-        }
-        Button(
+            icon = PixelIconKind.HEART,
+            primary = false
+        )
+        PixelRpgButton(
+            text = if (careState.freeTreatAvailable) {
+                "Przysmak (Darmowy +5 XP)"
+            } else {
+                "Przysmak (${ReadingGame.PAID_TREAT_COST} ✦ · +4 XP)"
+            },
             onClick = onFeed,
-            enabled = careState.freeTreatAvailable || sparks >= ReadingGame.PAID_TREAT_COST,
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            Icon(Icons.Rounded.Restaurant, null, Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(
-                if (careState.freeTreatAvailable) "Przysmak (Darmowy +5 XP)"
-                else "Przysmak (${ReadingGame.PAID_TREAT_COST} ✦ · +4 XP)",
-                fontSize = 12.sp
-            )
-        }
-        OutlinedButton(
+            icon = PixelIconKind.POTION,
+            primary = true,
+            enabled = careState.freeTreatAvailable || sparks >= ReadingGame.PAID_TREAT_COST
+        )
+        PixelRpgButton(
+            text = if (sleeping) "Obudź" else "Uśpij",
             onClick = onToggleSleep,
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            Text(if (sleeping) "Obudź" else "Uśpij", fontSize = 12.sp)
-        }
+            icon = PixelIconKind.CANDLE,
+            primary = false
+        )
     }
 }
 
@@ -837,35 +1004,44 @@ private fun DecorationsList(
             val owned = ReadingGame.owned(context, decor.id)
             val isEquipped = decor.id in equippedSet
             val available = level >= decor.unlockLevel
-            Surface(
-                shape = RoundedCornerShape(15.dp),
-                color = if (isEquipped) colors.primaryContainer else colors.surfaceVariant,
-                border = if (isEquipped) BorderStroke(1.dp, colors.primary.copy(alpha = .4f)) else null
+            PixelPanelSurface(
+                modifier = Modifier.fillMaxWidth(),
+                containerColor = if (isEquipped) colors.primaryContainer else colors.surfaceVariant,
+                borderColor = if (isEquipped) Color(0xFFE5BC54) else colors.outline
             ) {
                 Row(
                     Modifier.fillMaxWidth().padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    PixelIcon16(
+                        kind = if (isEquipped) PixelIconKind.CHECKLIST else if (!available) PixelIconKind.LOCK else PixelIconKind.CANDLE,
+                        tint = if (isEquipped) Color(0xFFE5BC54) else colors.primary,
+                        secondaryTint = colors.tertiary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(decor.name, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                        Text(decor.name, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         Text(decor.description, fontSize = 11.sp, color = colors.onSurfaceVariant)
                     }
                     Spacer(Modifier.width(8.dp))
-                    OutlinedButton(
-                        enabled = available && (owned || sparks >= decor.cost),
+                    PixelRpgButton(
+                        text = when {
+                            isEquipped -> "W pokoiku ✓"
+                            !available -> "Lv. ${decor.unlockLevel}"
+                            owned -> "Ustaw"
+                            else -> "✦ ${decor.cost}"
+                        },
                         onClick = { onToggle(decor) },
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text(
-                            when {
-                                isEquipped -> "W pokoiku ✓"
-                                !available -> "Lv. ${decor.unlockLevel}"
-                                owned -> "Ustaw"
-                                else -> "✦ ${decor.cost}"
-                            },
-                            fontSize = 11.sp
-                        )
-                    }
+                        icon = when {
+                            isEquipped -> PixelIconKind.CHECKLIST
+                            !available -> PixelIconKind.LOCK
+                            owned -> null
+                            else -> PixelIconKind.SPARK
+                        },
+                        primary = owned && !isEquipped,
+                        enabled = available && (owned || sparks >= decor.cost)
+                    )
                 }
             }
         }
@@ -880,49 +1056,54 @@ private fun QuestsList(
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
-    val isPixelStyled = LocalUiSkin.current.isPixelStyled
-    val corner = if (isPixelStyled) 0.dp else 16.dp
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Surface(
-            color = Color(0xFF4A2E1E),
-            shape = RoundedCornerShape(if (isPixelStyled) 0.dp else 14.dp),
-            border = BorderStroke(2.dp, Color(0xFF8C5B38))
+        // Oak-and-gold Guild Quest Board Header
+        PixelPanelSurface(
+            modifier = Modifier.fillMaxWidth(),
+            containerColor = Color(0xFF4A2E1E),
+            borderColor = Color(0xFFE5BC54),
+            shadowColor = Color(0xFF1F120A)
         ) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Canvas(Modifier.size(16.dp)) {
-                    val u = size.minDimension / 8f
-                    drawRect(Color(0xFFE5BC54), Offset(1 * u, 1 * u), Size(6 * u, 6 * u))
-                    drawRect(Color(0xFFFFF0B8), Offset(2 * u, 2 * u), Size(2 * u, 2 * u))
-                }
+                PixelIcon16(
+                    kind = PixelIconKind.SCROLL,
+                    tint = Color(0xFFFFE594),
+                    secondaryTint = Color(0xFFE5BC54),
+                    modifier = Modifier.size(20.dp)
+                )
                 Column(Modifier.weight(1f)) {
                     Text(
                         "Drewniana Tablica Zleceń Gildii",
-                        fontFamily = FontFamily.Serif,
+                        fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
+                        fontSize = 15.sp,
                         color = Color(0xFFFFE594)
                     )
                     Text(
-                        "Małe kroki, regularne czytanie",
+                        "Małe kroki, regularne czytanie · przypięte zwoje",
                         fontSize = 11.sp,
                         color = Color(0xFFEAD4B4)
                     )
                 }
-                Canvas(Modifier.size(16.dp)) {
-                    val u = size.minDimension / 8f
-                    drawRect(Color(0xFFE5BC54), Offset(1 * u, 1 * u), Size(6 * u, 6 * u))
-                    drawRect(Color(0xFFFFF0B8), Offset(2 * u, 2 * u), Size(2 * u, 2 * u))
-                }
+                PixelIcon16(
+                    kind = PixelIconKind.SWORD,
+                    tint = Color(0xFFFFE594),
+                    secondaryTint = Color(0xFFC8504B),
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
-        Surface(
-            color = Color(0xFF3A2417).copy(alpha = .14f),
-            shape = RoundedCornerShape(corner),
-            border = BorderStroke(2.dp, Color(0xFF7B4F30).copy(alpha = .55f))
+
+        // Cork/oak notice board frame containing quest parchment cards
+        PixelPanelSurface(
+            modifier = Modifier.fillMaxWidth(),
+            containerColor = Color(0xFF563722).copy(alpha = 0.24f),
+            borderColor = Color(0xFF7B4F30),
+            shadowColor = Color(0xFF28160C).copy(alpha = 0.35f)
         ) {
             Column(
                 Modifier.fillMaxWidth().padding(10.dp),
@@ -931,35 +1112,69 @@ private fun QuestsList(
                 ReadingGame.quests.forEach { quest ->
                     val amount = quest.progress(stats)
                     val claimed = ReadingGame.claimedQuest(context, quest, today)
+                    val ready = amount >= quest.target && !claimed
                     val fraction = (amount.toFloat() / quest.target.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    Surface(
-                        color = colors.surface,
-                        shape = RoundedCornerShape(corner),
-                        border = BorderStroke(1.5.dp, Color(0xFF9C6B43).copy(alpha = .45f))
+                    PixelPanelSurface(
+                        modifier = Modifier.fillMaxWidth(),
+                        containerColor = colors.surface,
+                        borderColor = if (ready) Color(0xFFE5BC54) else Color(0xFF8C5B38)
                     ) {
                         Column(
-                            Modifier.fillMaxWidth().padding(13.dp),
-                            verticalArrangement = Arrangement.spacedBy(7.dp)
+                            Modifier.fillMaxWidth().padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                // Wax pin + quest pixel icon
                                 Box(
-                                    Modifier
-                                        .size(10.dp)
+                                    modifier = Modifier
+                                        .size(24.dp)
                                         .background(
-                                            if (claimed) Color(0xFF4CA874)
-                                            else if (amount >= quest.target) Color(0xFFE5BC54)
-                                            else Color(0xFFC84248)
+                                            when {
+                                                claimed -> Color(0xFF274A36)
+                                                ready -> Color(0xFF584014)
+                                                else -> Color(0xFF4A2024)
+                                            }
                                         )
+                                        .border(
+                                            1.dp,
+                                            when {
+                                                claimed -> Color(0xFF58C88C)
+                                                ready -> Color(0xFFE5BC54)
+                                                else -> Color(0xFFC84248)
+                                            }
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    PixelIcon16(
+                                        kind = when {
+                                            claimed -> PixelIconKind.CHECKLIST
+                                            ready -> PixelIconKind.SPARK
+                                            else -> PixelIconKind.SCROLL
+                                        },
+                                        tint = when {
+                                            claimed -> Color(0xFF6FE4A2)
+                                            ready -> Color(0xFFFFE594)
+                                            else -> Color(0xFFF3D5C0)
+                                        },
+                                        secondaryTint = Color(0xFFE5BC54),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                                Text(
+                                    quest.title,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    modifier = Modifier.weight(1f)
                                 )
-                                Text(quest.title, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                                 Text(
                                     "+${quest.sparks} ✦ · +${quest.xpMinutes} XP",
+                                    fontFamily = FontFamily.Monospace,
                                     color = colors.primary,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
                             Text(
@@ -967,26 +1182,29 @@ private fun QuestsList(
                                 color = colors.onSurfaceVariant,
                                 fontSize = 11.sp
                             )
-                            PixelSegmentBar(
+                            PixelSegmentedProgress(
                                 fraction = fraction,
+                                segments = 14,
                                 activeColor = if (amount >= quest.target) Color(0xFF4CA874) else colors.primary,
                                 trackColor = colors.surfaceVariant,
-                                borderColor = Color(0xFF7B4F30).copy(alpha = .55f),
-                                modifier = Modifier.fillMaxWidth().height(10.dp)
+                                borderColor = Color(0xFF7B4F30),
+                                modifier = Modifier.fillMaxWidth().height(14.dp)
                             )
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     "${amount.coerceAtMost(quest.target)}/${quest.target} ${quest.unitLabel}",
                                     modifier = Modifier.weight(1f),
+                                    fontFamily = FontFamily.Monospace,
                                     fontSize = 12.sp,
                                     color = colors.onSurfaceVariant
                                 )
-                                TextButton(
-                                    enabled = amount >= quest.target && !claimed,
-                                    onClick = { onClaim(quest) }
-                                ) {
-                                    Text(if (claimed) "Odebrano" else "Odbierz")
-                                }
+                                PixelRpgButton(
+                                    text = if (claimed) "Odebrano" else "Odbierz",
+                                    onClick = { onClaim(quest) },
+                                    icon = if (claimed) PixelIconKind.CHECKLIST else PixelIconKind.SPARK,
+                                    primary = ready,
+                                    enabled = ready
+                                )
                             }
                         }
                     }
@@ -1002,26 +1220,36 @@ private fun GuildBossChallengesSection(
     onClaimVictory: (BossQuest) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    val isPixelStyled = LocalUiSkin.current.isPixelStyled
-    val corner = if (isPixelStyled) 0.dp else 16.dp
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            PixelIcon16(
+                kind = PixelIconKind.BOSS_SKULL,
+                tint = Color(0xFFD64550),
+                secondaryTint = Color(0xFFE5BC54),
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
-                Text("Wyzwania Bossów", fontSize = 20.sp, fontFamily = FontFamily.Serif)
+                Text(
+                    "Wyzwania Bossów",
+                    fontSize = 18.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold
+                )
                 Text(
                     "Każda minuta lektury i sesji Focus zadaje obrażenia bossom gildii.",
                     fontSize = 11.sp,
                     color = colors.onSurfaceVariant
                 )
             }
-            Surface(
-                color = colors.primaryContainer,
-                shape = RoundedCornerShape(if (isPixelStyled) 0.dp else 8.dp),
-                border = BorderStroke(1.dp, colors.primary.copy(alpha = .4f))
+            PixelPanelSurface(
+                containerColor = colors.primaryContainer,
+                borderColor = Color(0xFFE5BC54)
             ) {
                 Text(
                     "${bossState.defeatedCount}/${bossState.bosses.size} pokonanych",
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                    fontFamily = FontFamily.Monospace,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     color = colors.onPrimaryContainer
@@ -1030,44 +1258,85 @@ private fun GuildBossChallengesSection(
         }
         bossState.bosses.forEach { entry ->
             val boss = entry.boss
-            Surface(
-                color = if (entry.defeated) colors.primaryContainer.copy(alpha = .55f) else colors.surfaceVariant,
-                shape = RoundedCornerShape(corner),
-                border = BorderStroke(
-                    if (entry.readyToClaim) 2.dp else 1.dp,
-                    if (entry.readyToClaim) Color(0xFFE5BC54) else colors.outline.copy(alpha = .45f)
-                )
+            PixelPanelSurface(
+                modifier = Modifier.fillMaxWidth(),
+                containerColor = if (entry.defeated) colors.primaryContainer.copy(alpha = 0.65f) else colors.surfaceVariant,
+                borderColor = when {
+                    entry.readyToClaim -> Color(0xFFE5BC54)
+                    entry.defeated -> Color(0xFF4CA874)
+                    else -> Color(0xFF9C3E4A)
+                },
+                shadowColor = Color(0xFF1A0E16).copy(alpha = 0.35f)
             ) {
                 Column(
                     Modifier.fillMaxWidth().padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        PixelBossEmblem(bossId = boss.id, defeated = entry.defeated, modifier = Modifier.size(44.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(boss.name, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        PixelBossPortrait(
+                            bossId = boss.id,
+                            defeated = entry.defeated,
+                            modifier = Modifier.size(56.dp)
+                        )
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                PixelIcon16(
+                                    kind = if (entry.defeated) PixelIconKind.CROWN else PixelIconKind.BOSS_SKULL,
+                                    tint = if (entry.defeated) Color(0xFF4CA874) else Color(0xFFD64550),
+                                    secondaryTint = Color(0xFFE5BC54),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    boss.name,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp
+                                )
+                            }
                             Text(
                                 "${boss.title} · min. poz. ${boss.minLevel}",
                                 fontSize = 11.sp,
                                 color = colors.onSurfaceVariant
                             )
                         }
-                        Text(
-                            "+${boss.rewardSparks} ✦\n+${boss.rewardXpMinutes} XP",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.primary
-                        )
+                        PixelPanelSurface(
+                            containerColor = Color(0xFF281F36),
+                            borderColor = Color(0xFFE5BC54)
+                        ) {
+                            Column(
+                                Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                horizontalAlignment = Alignment.End
+                            ) {
+                                Text(
+                                    "+${boss.rewardSparks} ✦",
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFFFFE594)
+                                )
+                                Text(
+                                    "+${boss.rewardXpMinutes} XP",
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF9CD9C9)
+                                )
+                            }
+                        }
                     }
-                    PixelSegmentBar(
+                    PixelSegmentedProgress(
                         fraction = if (entry.defeated) 0f else entry.hpFraction,
+                        segments = 16,
                         activeColor = Color(0xFFD64550),
                         trackColor = Color(0xFF281F36),
-                        borderColor = Color(0xFFE5BC54).copy(alpha = .6f),
-                        modifier = Modifier.fillMaxWidth().height(12.dp)
+                        borderColor = Color(0xFFE5BC54),
+                        modifier = Modifier.fillMaxWidth().height(16.dp)
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val clamped = entry.damageMinutes.coerceAtMost(boss.targetMinutes)
@@ -1079,21 +1348,23 @@ private fun GuildBossChallengesSection(
                             color = colors.onSurfaceVariant
                         )
                         Spacer(Modifier.width(8.dp))
-                        OutlinedButton(
-                            enabled = entry.readyToClaim,
+                        PixelRpgButton(
+                            text = when {
+                                entry.defeated -> "Pokonany ✓"
+                                entry.readyToClaim -> "Odbierz łup"
+                                !entry.unlocked -> "Poz. ${boss.minLevel}"
+                                else -> "W walce"
+                            },
                             onClick = { onClaimVictory(boss) },
-                            shape = RoundedCornerShape(if (isPixelStyled) 0.dp else 10.dp)
-                        ) {
-                            Text(
-                                when {
-                                    entry.defeated -> "Pokonany ✓"
-                                    entry.readyToClaim -> "Odbierz łup"
-                                    !entry.unlocked -> "Poz. ${boss.minLevel}"
-                                    else -> "W walce"
-                                },
-                                fontSize = 11.sp
-                            )
-                        }
+                            icon = when {
+                                entry.defeated -> PixelIconKind.CROWN
+                                entry.readyToClaim -> PixelIconKind.SWORD
+                                !entry.unlocked -> PixelIconKind.LOCK
+                                else -> PixelIconKind.SHIELD
+                            },
+                            primary = entry.readyToClaim,
+                            enabled = entry.readyToClaim
+                        )
                     }
                 }
             }
@@ -1110,10 +1381,14 @@ private fun PetAurasSection(
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
-    val isPixelStyled = LocalUiSkin.current.isPixelStyled
     val owned = ReadingGame.ownedAuras(context)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Aury pupila (32×32)", fontSize = 16.sp, fontFamily = FontFamily.Serif)
+        Text(
+            "Aury pupila (32×32)",
+            fontSize = 16.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold
+        )
         Text(
             "Pikselowe cząsteczki i runy otaczające Twojego towarzysza.",
             fontSize = 11.sp,
@@ -1123,10 +1398,10 @@ private fun PetAurasSection(
             val isOwned = aura == PetAura.NONE || aura.id in owned
             val isActive = aura == equippedAura
             val canAfford = isOwned || sparks >= aura.cost
-            Surface(
-                shape = RoundedCornerShape(if (isPixelStyled) 0.dp else 14.dp),
-                color = if (isActive) colors.primaryContainer else colors.surfaceVariant,
-                border = if (isActive) BorderStroke(1.5.dp, colors.primary) else null
+            PixelPanelSurface(
+                modifier = Modifier.fillMaxWidth(),
+                containerColor = if (isActive) colors.primaryContainer else colors.surfaceVariant,
+                borderColor = if (isActive) Color(0xFFE5BC54) else colors.outline
             ) {
                 Row(
                     Modifier.fillMaxWidth().padding(10.dp),
@@ -1134,9 +1409,9 @@ private fun PetAurasSection(
                 ) {
                     Box(
                         Modifier
-                            .size(46.dp)
+                            .size(48.dp)
                             .background(Color(0xFF241D35))
-                            .border(1.dp, Color(0xFFE5BC54).copy(alpha = .55f)),
+                            .border(1.5.dp, Color(0xFFE5BC54)),
                         contentAlignment = Alignment.Center
                     ) {
                         if (aura != PetAura.NONE) {
@@ -1155,24 +1430,25 @@ private fun PetAurasSection(
                     }
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(aura.label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Text(aura.label, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         Text(aura.description, fontSize = 11.sp, color = colors.onSurfaceVariant)
                     }
                     Spacer(Modifier.width(8.dp))
-                    OutlinedButton(
-                        enabled = !isActive && canAfford,
+                    PixelRpgButton(
+                        text = when {
+                            isActive -> "Aktywna ✓"
+                            isOwned -> "Wybierz"
+                            else -> "✦ ${aura.cost}"
+                        },
                         onClick = { onSelect(aura) },
-                        shape = RoundedCornerShape(if (isPixelStyled) 0.dp else 10.dp)
-                    ) {
-                        Text(
-                            when {
-                                isActive -> "Aktywna ✓"
-                                isOwned -> "Wybierz"
-                                else -> "✦ ${aura.cost}"
-                            },
-                            fontSize = 11.sp
-                        )
-                    }
+                        icon = when {
+                            isActive -> PixelIconKind.CHECKLIST
+                            isOwned -> PixelIconKind.SPARK
+                            else -> PixelIconKind.POTION
+                        },
+                        primary = !isActive && isOwned,
+                        enabled = !isActive && canAfford
+                    )
                 }
             }
         }
@@ -1187,10 +1463,14 @@ private fun RoomRelicsSection(
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
-    val isPixelStyled = LocalUiSkin.current.isPixelStyled
     val owned = ReadingGame.ownedRelics(context)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Meblowanie Sanktuarium (6 Reliktów)", fontSize = 18.sp, fontFamily = FontFamily.Serif)
+        Text(
+            "Meblowanie Sanktuarium (6 Reliktów)",
+            fontSize = 17.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold
+        )
         Text(
             "Kolekcjonerskie relikty 64×36 widoczne na stałe w pokoiku Twojego pupila.",
             fontSize = 12.sp,
@@ -1200,81 +1480,40 @@ private fun RoomRelicsSection(
             val isOwned = relic.id in owned
             val isEquipped = relic.id in equippedRelics
             val canClick = isOwned || sparks >= relic.cost
-            Surface(
-                shape = RoundedCornerShape(if (isPixelStyled) 0.dp else 14.dp),
-                color = if (isEquipped) colors.primaryContainer else colors.surfaceVariant,
-                border = if (isEquipped) BorderStroke(1.5.dp, colors.primary) else null
+            PixelPanelSurface(
+                modifier = Modifier.fillMaxWidth(),
+                containerColor = if (isEquipped) colors.primaryContainer else colors.surfaceVariant,
+                borderColor = if (isEquipped) Color(0xFFE5BC54) else colors.outline
             ) {
                 Row(
                     Modifier.fillMaxWidth().padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    PixelRelicIcon(relicId = relic.id, modifier = Modifier.size(40.dp))
+                    PixelRelicIcon(relicId = relic.id, modifier = Modifier.size(42.dp))
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(relic.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Text(relic.name, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         Text(relic.description, fontSize = 11.sp, color = colors.onSurfaceVariant)
                     }
                     Spacer(Modifier.width(8.dp))
-                    OutlinedButton(
-                        enabled = canClick,
+                    PixelRpgButton(
+                        text = when {
+                            isEquipped -> "W pokoiku ✓"
+                            isOwned -> "Ustaw"
+                            else -> "Kup ✦ ${relic.cost}"
+                        },
                         onClick = { onToggle(relic) },
-                        shape = RoundedCornerShape(if (isPixelStyled) 0.dp else 10.dp)
-                    ) {
-                        Text(
-                            when {
-                                isEquipped -> "W pokoiku ✓"
-                                isOwned -> "Ustaw"
-                                else -> "Kup ✦ ${relic.cost}"
-                            },
-                            fontSize = 11.sp
-                        )
-                    }
+                        icon = when {
+                            isEquipped -> PixelIconKind.CHECKLIST
+                            isOwned -> null
+                            else -> PixelIconKind.SPARK
+                        },
+                        primary = !isEquipped && isOwned,
+                        enabled = canClick
+                    )
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun PixelSegmentBar(
-    fraction: Float,
-    activeColor: Color,
-    trackColor: Color,
-    borderColor: Color,
-    modifier: Modifier = Modifier,
-    segments: Int = 14
-) {
-    val clamped = fraction.coerceIn(0f, 1f)
-    Canvas(modifier) {
-        val segs = segments.coerceAtLeast(4)
-        val borderPx = 1.5.dp.toPx()
-        drawRect(color = trackColor)
-        val innerW = (size.width - borderPx * 2).coerceAtLeast(1f)
-        val innerH = (size.height - borderPx * 2).coerceAtLeast(1f)
-        val gap = 1.5.dp.toPx()
-        val segW = ((innerW - gap * (segs - 1)) / segs).coerceAtLeast(1f)
-        val filledCount = (clamped * segs).toInt().coerceIn(0, segs)
-        val partial = (clamped * segs) - filledCount
-        for (i in 0 until segs) {
-            val left = borderPx + i * (segW + gap)
-            val fillRatio = when {
-                i < filledCount -> 1f
-                i == filledCount && partial > 0.15f -> partial
-                else -> 0f
-            }
-            if (fillRatio > 0f) {
-                drawRect(
-                    color = activeColor,
-                    topLeft = Offset(left, borderPx),
-                    size = Size(segW * fillRatio, innerH)
-                )
-            }
-        }
-        drawRect(borderColor, Offset.Zero, Size(size.width, borderPx))
-        drawRect(borderColor, Offset(0f, size.height - borderPx), Size(size.width, borderPx))
-        drawRect(borderColor, Offset.Zero, Size(borderPx, size.height))
-        drawRect(borderColor, Offset(size.width - borderPx, 0f), Size(borderPx, size.height))
     }
 }
 
@@ -1329,7 +1568,7 @@ private fun PixelRelicIcon(
     Canvas(
         modifier
             .background(Color(0xFF281F36))
-            .border(1.dp, Color(0xFFE5BC54).copy(alpha = .5f))
+            .border(1.5.dp, Color(0xFFE5BC54))
     ) {
         val u = size.minDimension / 12f
         fun p(x: Int, y: Int, w: Int, h: Int, c: Color) {
@@ -1387,49 +1626,144 @@ private fun PixelRelicIcon(
     }
 }
 
+private val BOSS_GOLEM_GRID = listOf(
+    "....11111111....",
+    "...1222222221...",
+    "..122332233221..",
+    "..122442244221..",
+    "..122222222221..",
+    ".11222555522211.",
+    "1221225665221221",
+    "1231225555221321",
+    "1221222222221221",
+    "111.12233221.111",
+    "....12222221....",
+    "....12211221....",
+    "...1221..1221...",
+    "...1221..1221...",
+    "..11111..11111..",
+    "................"
+)
+
+private val BOSS_DRAGON_GRID = listOf(
+    "..5..........5..",
+    "..55..1111..55..",
+    "...5122222215...",
+    "..112232232211..",
+    ".12224422442221.",
+    ".12222222222221.",
+    "1221226666221221",
+    "12.1266556621.21",
+    "1..1226666221..1",
+    "...1222552221...",
+    "....12255221....",
+    "...1221..1221...",
+    "...1221..1221...",
+    "..1551....1551..",
+    "................",
+    "................"
+)
+
+private val BOSS_ARCHMAGE_GRID = listOf(
+    "......1111......",
+    ".....122221.....",
+    "....12233221..5.",
+    "...1222222221565",
+    "..11111111111.5.",
+    "...177777771..4.",
+    "..17744774471.4.",
+    "..17777777771.4.",
+    "..12225555221.4.",
+    ".12222255222214.",
+    ".12212222221214.",
+    ".12.12255221.14.",
+    "....12222221..4.",
+    "...1222222221.4.",
+    "...1111111111...",
+    "................"
+)
+
 @Composable
-private fun PixelBossEmblem(
+private fun PixelBossPortrait(
     bossId: String,
     defeated: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val grid = when (bossId) {
+        "distraction_golem" -> BOSS_GOLEM_GRID
+        "oblivion_archmage" -> BOSS_ARCHMAGE_GRID
+        else -> BOSS_DRAGON_GRID
+    }
+    val palette = when (bossId) {
+        "distraction_golem" -> mapOf(
+            '1' to Color(0xFF1A1E2B),
+            '2' to Color(0xFF68728C),
+            '3' to Color(0xFF94A0BE),
+            '4' to Color(0xFF5CE8FF),
+            '5' to Color(0xFF39A6C8),
+            '6' to Color(0xFFD6FFFF)
+        )
+        "oblivion_archmage" -> mapOf(
+            '1' to Color(0xFF161028),
+            '2' to Color(0xFF472C75),
+            '3' to Color(0xFF6B48A8),
+            '4' to Color(0xFFE5BC54),
+            '5' to Color(0xFFE67AFF),
+            '6' to Color(0xFF8CE8FF),
+            '7' to Color(0xFF1F1638)
+        )
+        else -> mapOf(
+            '1' to Color(0xFF280D16),
+            '2' to Color(0xFFC83546),
+            '3' to Color(0xFFEA5B64),
+            '4' to Color(0xFFFFEA78),
+            '5' to Color(0xFFE5BC54),
+            '6' to Color(0xFFF08A3C)
+        )
+    }
     Canvas(
         modifier
-            .background(if (defeated) Color(0xFF22362D) else Color(0xFF2B1C28))
-            .border(1.5.dp, if (defeated) Color(0xFF58C88C) else Color(0xFFE5BC54).copy(alpha = .75f))
+            .background(if (defeated) Color(0xFF1C3028) else Color(0xFF241722))
+            .border(2.dp, if (defeated) Color(0xFF58C88C) else Color(0xFFE5BC54))
     ) {
-        val u = size.minDimension / 12f
-        fun p(x: Int, y: Int, w: Int, h: Int, c: Color) {
-            drawRect(c, Offset(x * u, y * u), Size(w * u + 0.4f, h * u + 0.4f))
+        val unit = size.minDimension / 16f
+        val ox = (size.width - unit * 16f) / 2f
+        val oy = (size.height - unit * 16f) / 2f
+
+        // Subtle pixel checkerboard dungeon backdrop
+        for (y in 0 until 16) {
+            for (x in 0 until 16) {
+                if ((x + y) % 2 == 0) {
+                    drawRect(
+                        color = Color.White.copy(alpha = 0.04f),
+                        topLeft = Offset(ox + x * unit, oy + y * unit),
+                        size = Size(unit, unit)
+                    )
+                }
+            }
         }
-        when (bossId) {
-            "distraction_golem" -> {
-                p(3, 2, 6, 8, Color(0xFF70788E))
-                p(2, 4, 2, 5, Color(0xFF565E72))
-                p(8, 4, 2, 5, Color(0xFF565E72))
-                p(4, 4, 1, 1, Color(0xFF76E4FF))
-                p(7, 4, 1, 1, Color(0xFF76E4FF))
-                p(5, 6, 2, 2, Color(0xFF98F0FF))
-            }
-            "oblivion_archmage" -> {
-                p(3, 1, 6, 3, Color(0xFF4A3278))
-                p(2, 4, 8, 6, Color(0xFF2A1D48))
-                p(4, 5, 1, 1, Color(0xFFE688FF))
-                p(7, 5, 1, 1, Color(0xFFE688FF))
-                p(9, 2, 1, 8, Color(0xFFE5BC54))
-                p(9, 1, 2, 2, Color(0xFF9AE8FF))
-            }
-            else -> {
-                p(2, 2, 2, 2, Color(0xFFE5BC54))
-                p(8, 2, 2, 2, Color(0xFFE5BC54))
-                p(3, 3, 6, 7, Color(0xFFC83C4C))
-                p(4, 5, 1, 1, Color(0xFFFFE678))
-                p(7, 5, 1, 1, Color(0xFFFFE678))
-                p(4, 7, 4, 2, Color(0xFFF28A3C))
+
+        for (y in grid.indices) {
+            val row = grid[y]
+            for (x in row.indices) {
+                val baseColor = palette[row[x]] ?: continue
+                val drawColor = if (defeated) baseColor.copy(alpha = 0.55f) else baseColor
+                drawRect(
+                    color = drawColor,
+                    topLeft = Offset(ox + x * unit, oy + y * unit),
+                    size = Size(unit + 0.4f, unit + 0.4f)
+                )
             }
         }
         if (defeated) {
-            p(1, 5, 10, 2, Color(0xFF58C88C).copy(alpha = .75f))
+            // Crisp diagonal pixel victory slash
+            for (i in 2..13) {
+                drawRect(
+                    color = Color(0xFF58C88C),
+                    topLeft = Offset(ox + i * unit, oy + (15 - i) * unit),
+                    size = Size(unit * 1.4f, unit * 1.4f)
+                )
+            }
         }
     }
 }
@@ -1444,25 +1778,45 @@ private fun AchievementsList(
     val colors = MaterialTheme.colorScheme
     val tierSummary = remember(stats, unlockedCount) { ReadingGame.tierProgressSummary(context, stats) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("$unlockedCount / ${ReadingGame.achievements.size} osiągnięć", style = MaterialTheme.typography.titleLarge)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            PixelIcon16(
+                kind = PixelIconKind.CROWN,
+                tint = Color(0xFFE5BC54),
+                secondaryTint = colors.primary,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                "$unlockedCount / ${ReadingGame.achievements.size} osiągnięć",
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp
+            )
+        }
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             AchievementTier.entries.forEach { tier ->
                 val (done, total) = tierSummary[tier] ?: (0 to 0)
-                val badgeBg = when (tier) {
-                    AchievementTier.BRONZE -> Color(0xFFB87333).copy(alpha = .18f)
-                    AchievementTier.SILVER -> Color(0xFFA8B2C2).copy(alpha = .22f)
-                    AchievementTier.GOLD -> Color(0xFFE5BC54).copy(alpha = .22f)
-                    AchievementTier.DIAMOND -> Color(0xFF76D6F4).copy(alpha = .22f)
+                val tierColor = when (tier) {
+                    AchievementTier.BRONZE -> Color(0xFFB87333)
+                    AchievementTier.SILVER -> Color(0xFF8C97A8)
+                    AchievementTier.GOLD -> Color(0xFFE5BC54)
+                    AchievementTier.DIAMOND -> Color(0xFF5CC4E6)
                 }
-                Surface(color = badgeBg, shape = RoundedCornerShape(10.dp)) {
+                PixelPanelSurface(
+                    containerColor = tierColor.copy(alpha = 0.16f),
+                    borderColor = tierColor
+                ) {
                     Text(
                         "${tier.badgeSymbol} ${tier.label}: $done/$total",
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                        fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         color = colors.onSurface
                     )
                 }
@@ -1479,19 +1833,33 @@ private fun AchievementsList(
                 AchievementTier.GOLD -> Color(0xFFC89624)
                 AchievementTier.DIAMOND -> Color(0xFF2896B8)
             }
-            Surface(
-                color = if (earned) colors.primaryContainer else colors.surfaceVariant,
-                shape = RoundedCornerShape(16.dp)
+            PixelPanelSurface(
+                modifier = Modifier.fillMaxWidth(),
+                containerColor = if (earned) colors.primaryContainer else colors.surfaceVariant,
+                borderColor = if (earned) tierColor else colors.outline
             ) {
                 Row(
                     Modifier.fillMaxWidth().padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        if (hiddenSecret) "?" else if (earned) achievement.tier.badgeSymbol else "◇",
-                        fontSize = 22.sp,
-                        color = if (hiddenSecret) colors.onSurfaceVariant else tierColor
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .background(if (hiddenSecret) colors.surface else tierColor.copy(alpha = 0.22f))
+                            .border(1.5.dp, if (hiddenSecret) colors.outline else tierColor),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        PixelIcon16(
+                            kind = when {
+                                hiddenSecret -> PixelIconKind.LOCK
+                                earned -> PixelIconKind.CROWN
+                                else -> PixelIconKind.SHIELD
+                            },
+                            tint = if (hiddenSecret) colors.onSurfaceVariant else tierColor,
+                            secondaryTint = Color(0xFFFFE594),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(
@@ -1501,16 +1869,18 @@ private fun AchievementsList(
                             Text(
                                 if (hiddenSecret) "Sekretne osiągnięcie · ???" else achievement.title,
                                 fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Bold,
                                 modifier = Modifier.weight(1f, fill = false)
                             )
-                            Surface(
-                                color = tierColor.copy(alpha = .18f),
-                                shape = RoundedCornerShape(6.dp)
+                            Box(
+                                modifier = Modifier
+                                    .background(tierColor.copy(alpha = 0.18f))
+                                    .border(1.dp, tierColor)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
                             ) {
                                 Text(
                                     if (achievement.secret) "Sekret · ${achievement.tier.label}" else achievement.tier.label,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    fontFamily = FontFamily.Monospace,
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = tierColor
@@ -1524,21 +1894,21 @@ private fun AchievementsList(
                         )
                         if (!hiddenSecret) {
                             Text(
-                                "${progress.coerceAtMost(achievement.required)}/${achievement.required}",
+                                "${progress.coerceAtMost(achievement.required)}/${achievement.required} · +${achievement.xpMinutes} XP",
+                                fontFamily = FontFamily.Monospace,
                                 fontSize = 10.sp,
                                 color = colors.onSurfaceVariant
                             )
                         }
                     }
-                    TextButton(
-                        enabled = earned && !claimed,
-                        onClick = { onClaim(achievement) }
-                    ) {
-                        Text(
-                            if (claimed) "Odebrano" else "+${achievement.reward} ✦\n+${achievement.xpMinutes} XP",
-                            fontSize = 11.sp
-                        )
-                    }
+                    Spacer(Modifier.width(8.dp))
+                    PixelRpgButton(
+                        text = if (claimed) "Odebrano" else "+${achievement.reward} ✦",
+                        onClick = { onClaim(achievement) },
+                        icon = if (claimed) PixelIconKind.CHECKLIST else PixelIconKind.SPARK,
+                        primary = earned && !claimed,
+                        enabled = earned && !claimed
+                    )
                 }
             }
         }
@@ -1553,16 +1923,30 @@ internal fun RoomAtmosphereSelector(
 ) {
     val colors = MaterialTheme.colorScheme
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Pora dnia i pogoda pokoiku", fontSize = 16.sp, fontFamily = FontFamily.Serif)
+        Text(
+            "Pora dnia i pogoda pokoiku",
+            fontSize = 16.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold
+        )
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             RoomAtmosphere.entries.forEach { item ->
-                FilterChip(
+                val icon = when (item) {
+                    RoomAtmosphere.AUTO -> PixelIconKind.HOURGLASS
+                    RoomAtmosphere.MORNING -> PixelIconKind.SPARK
+                    RoomAtmosphere.GOLDEN_HOUR -> PixelIconKind.CANDLE
+                    RoomAtmosphere.NIGHT -> PixelIconKind.FIRE
+                    RoomAtmosphere.RAIN -> PixelIconKind.POTION
+                    RoomAtmosphere.SNOW -> PixelIconKind.CROWN
+                }
+                PixelRpgChip(
+                    label = item.label,
                     selected = selected == item,
                     onClick = { onSelect(item) },
-                    label = { Text(item.label, fontSize = 12.sp) }
+                    leadingIcon = icon
                 )
             }
         }
@@ -1585,7 +1969,12 @@ internal fun PetAccessoriesSection(
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Akcesoria pupila (32×32)", fontSize = 16.sp, fontFamily = FontFamily.Serif)
+        Text(
+            "Akcesoria pupila (32×32)",
+            fontSize = 16.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold
+        )
         ReadingGame.accessories.forEach { acc ->
             val unlocked = ReadingGame.isAccessoryUnlocked(context, acc.id)
             val equipped = equippedId == acc.id
@@ -1593,43 +1982,53 @@ internal fun PetAccessoriesSection(
                 (ReadingGame.isSecretUnlocked(context, acc.unlockAchievementId) ||
                     ReadingGame.claimedAchievement(context, acc.unlockAchievementId))
             val canUnlock = !unlocked && (achievementUnlocked || sparks >= acc.cost)
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = if (equipped) colors.primaryContainer else colors.surfaceVariant,
-                border = if (equipped) BorderStroke(1.dp, colors.primary.copy(alpha = .45f)) else null
+            PixelPanelSurface(
+                modifier = Modifier.fillMaxWidth(),
+                containerColor = if (equipped) colors.primaryContainer else colors.surfaceVariant,
+                borderColor = if (equipped) Color(0xFFE5BC54) else colors.outline
             ) {
                 Row(
                     Modifier.fillMaxWidth().padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    CompanionPortrait(
-                        pet = pet,
-                        modifier = Modifier.size(44.dp),
-                        animated = false,
-                        reducedMotion = true,
-                        accessoryId = acc.id
-                    )
+                    Box(
+                        Modifier
+                            .size(46.dp)
+                            .background(Color(0xFF241D35))
+                            .border(1.5.dp, Color(0xFFE5BC54)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CompanionPortrait(
+                            pet = pet,
+                            modifier = Modifier.size(42.dp),
+                            animated = false,
+                            reducedMotion = true,
+                            accessoryId = acc.id
+                        )
+                    }
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(acc.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Text(acc.name, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         Text(acc.description, fontSize = 11.sp, color = colors.onSurfaceVariant)
                     }
                     Spacer(Modifier.width(8.dp))
-                    OutlinedButton(
-                        enabled = unlocked || canUnlock,
+                    PixelRpgButton(
+                        text = when {
+                            equipped -> "Założone ✓"
+                            unlocked -> "Załóż"
+                            achievementUnlocked -> "Odbierz"
+                            else -> "✦ ${acc.cost}"
+                        },
                         onClick = { onSelect(acc) },
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Text(
-                            when {
-                                equipped -> "Założone ✓"
-                                unlocked -> "Załóż"
-                                achievementUnlocked -> "Odbierz"
-                                else -> "✦ ${acc.cost}"
-                            },
-                            fontSize = 11.sp
-                        )
-                    }
+                        icon = when {
+                            equipped -> PixelIconKind.CHECKLIST
+                            unlocked -> null
+                            achievementUnlocked -> PixelIconKind.CROWN
+                            else -> PixelIconKind.SPARK
+                        },
+                        primary = unlocked && !equipped,
+                        enabled = unlocked || canUnlock
+                    )
                 }
             }
         }
@@ -1668,66 +2067,79 @@ internal fun FocusTimerCard(
     val secs = remainingSeconds % 60
     val formatted = "%02d:%02d".format(mins, secs)
 
-    Surface(
+    PixelPanelSurface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = colors.surfaceVariant,
-        border = BorderStroke(1.dp, colors.primary.copy(alpha = .24f))
+        containerColor = colors.surfaceVariant,
+        borderColor = Color(0xFFE5BC54)
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                PixelIcon16(
+                    kind = PixelIconKind.HOURGLASS,
+                    tint = colors.primary,
+                    secondaryTint = Color(0xFFE5BC54),
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Tryb Focus (Pomodoro)", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                    Text("Tryb Focus (Pomodoro)", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     Text(
                         "Premia 1.5× XP: +${ReadingGame.focusXpReward(selectedMinutes)} min XP · +${ReadingGame.focusSparksReward(selectedMinutes)} ✦",
                         fontSize = 11.sp,
                         color = colors.primary
                     )
                 }
-                Text(
-                    formatted,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 20.sp,
-                    color = colors.onSurface
-                )
+                Box(
+                    Modifier
+                        .background(Color(0xFF1F182C))
+                        .border(1.5.dp, Color(0xFFE5BC54))
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        formatted,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                        color = Color(0xFFFFE594)
+                    )
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ReadingGame.focusMinutesOptions.forEach { option ->
-                    FilterChip(
-                        selected = selectedMinutes == option,
-                        enabled = !running,
+                    PixelRpgButton(
+                        text = "$option min",
                         onClick = {
                             selectedMinutes = option
                             completedText = ""
                         },
-                        label = { Text("$option min", fontSize = 12.sp) }
+                        primary = selectedMinutes == option,
+                        enabled = !running
                     )
                 }
             }
             if (completedText.isNotBlank()) {
-                Text(completedText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.primary)
+                Text(completedText, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.primary)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
+                PixelRpgButton(
+                    text = if (running) "Pauza" else "Rozpocznij Focus",
                     onClick = {
                         completedText = ""
                         running = !running
                     },
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text(if (running) "Pauza" else "Rozpocznij Focus", fontSize = 12.sp)
-                }
-                OutlinedButton(
-                    enabled = running || remainingSeconds != selectedMinutes * 60,
+                    icon = PixelIconKind.HOURGLASS,
+                    primary = true
+                )
+                PixelRpgButton(
+                    text = "Resetuj",
                     onClick = {
                         running = false
                         remainingSeconds = selectedMinutes * 60
                     },
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text("Resetuj", fontSize = 12.sp)
-                }
+                    icon = PixelIconKind.CLOSE,
+                    primary = false,
+                    enabled = running || remainingSeconds != selectedMinutes * 60
+                )
             }
         }
     }
@@ -1746,7 +2158,51 @@ private fun SparksShopSection(
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("Pupile towarzysze", fontSize = 20.sp, fontFamily = FontFamily.Serif)
+        PixelPanelSurface(
+            modifier = Modifier.fillMaxWidth(),
+            containerColor = Color(0xFF3E2618),
+            borderColor = Color(0xFFE5BC54),
+            shadowColor = Color(0xFF190E08)
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                PixelIcon16(
+                    kind = PixelIconKind.POTION,
+                    tint = Color(0xFFFFE594),
+                    secondaryTint = Color(0xFF56E898),
+                    modifier = Modifier.size(22.dp)
+                )
+                Column(Modifier.weight(1f)) {
+                    PixelBitmapText(
+                        text = "BAZAR GILDII",
+                        color = Color(0xFFFFE594),
+                        pixelSize = 2.dp
+                    )
+                    Text(
+                        "Pupile towarzysze i barwy ksiąg",
+                        fontSize = 12.sp,
+                        color = Color(0xFFEAD4B4)
+                    )
+                }
+                Text(
+                    "✦ $sparks",
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                    color = Color(0xFFFFE594)
+                )
+            }
+        }
+
+        Text(
+            "Pupile towarzysze",
+            fontSize = 18.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold
+        )
         Text(
             "Zdobywaj towarzyszy poziomem czytelnika albo odblokuj kolejnego pupila wcześniej za Iskry.",
             fontSize = 12.sp,
@@ -1759,24 +2215,32 @@ private fun SparksShopSection(
                 val unlocked = ReadingRewards.isPetUnlocked(context, unlockLevel, readerLevel)
                 val selected = unlockLevel == selectedPetLevel
                 val cost = ReadingRewards.petSparkCost(unlockLevel)
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (selected) colors.primaryContainer else colors.surfaceVariant,
-                    border = if (selected) BorderStroke(1.5.dp, colors.primary) else null
+                PixelPanelSurface(
+                    modifier = Modifier.fillMaxWidth(),
+                    containerColor = if (selected) colors.primaryContainer else colors.surfaceVariant,
+                    borderColor = if (selected) Color(0xFFE5BC54) else colors.outline
                 ) {
                     Row(
                         Modifier.fillMaxWidth().padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        CompanionPortrait(
-                            pet = pet,
-                            modifier = Modifier.size(46.dp),
-                            animated = false,
-                            reducedMotion = true
-                        )
+                        Box(
+                            Modifier
+                                .size(48.dp)
+                                .background(Color(0xFF241D35))
+                                .border(1.5.dp, if (selected) Color(0xFFE5BC54) else Color(0xFF6B5394)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CompanionPortrait(
+                                pet = pet,
+                                modifier = Modifier.size(44.dp),
+                                animated = false,
+                                reducedMotion = true
+                            )
+                        }
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(pet.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            Text(pet.name, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             Text(
                                 if (unlocked) "Odblokowany · Poziom $unlockLevel" else "Od poziomu $unlockLevel lub $cost ✦",
                                 fontSize = 11.sp,
@@ -1784,29 +2248,39 @@ private fun SparksShopSection(
                             )
                         }
                         if (unlocked) {
-                            OutlinedButton(
-                                enabled = !selected,
+                            PixelRpgButton(
+                                text = if (selected) "Wybrany" else "Wybierz",
                                 onClick = { onChoosePet(unlockLevel) },
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Text(if (selected) "Wybrany" else "Wybierz", fontSize = 11.sp)
-                            }
+                                icon = if (selected) PixelIconKind.CHECKLIST else PixelIconKind.COMPANION,
+                                primary = !selected,
+                                enabled = !selected
+                            )
                         } else {
-                            Button(
-                                enabled = sparks >= cost,
+                            PixelRpgButton(
+                                text = "Odblokuj ✦ $cost",
                                 onClick = { onUnlockPet(unlockLevel) },
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Text("Odblokuj ✦ $cost", fontSize = 11.sp)
-                            }
+                                icon = PixelIconKind.SPARK,
+                                primary = true,
+                                enabled = sparks >= cost
+                            )
                         }
                     }
                 }
             }
         }
 
-        HorizontalDivider()
-        Text("Motywy interfejsu", fontSize = 20.sp, fontFamily = FontFamily.Serif)
+        // Crisp 2dp pixel divider
+        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+            Box(Modifier.width(42.dp).height(2.dp).background(Color(0xFFE5BC54)))
+            Box(Modifier.weight(1f).height(2.dp).background(colors.outlineVariant))
+        }
+
+        Text(
+            "Motywy interfejsu",
+            fontSize = 18.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold
+        )
         Text(
             "Odblokuj nowe palety kolorów aplikacji poziomem albo Iskrami.",
             fontSize = 12.sp,
@@ -1817,9 +2291,10 @@ private fun SparksShopSection(
                 val unlocked = ReadingRewards.isThemeUnlocked(context, theme.id, readerLevel)
                 val cost = ReadingRewards.themeSparkCost(theme.id)
                 val active = theme.id == activeThemeId
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (active) colors.primaryContainer else colors.surfaceVariant
+                PixelPanelSurface(
+                    modifier = Modifier.fillMaxWidth(),
+                    containerColor = if (active) colors.primaryContainer else colors.surfaceVariant,
+                    borderColor = if (active) Color(0xFFE5BC54) else colors.outline
                 ) {
                     Row(
                         Modifier.fillMaxWidth().padding(12.dp),
@@ -1827,19 +2302,21 @@ private fun SparksShopSection(
                     ) {
                         Box(
                             Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .size(36.dp)
                                 .background(Color(theme.swatchStart))
-                                .border(2.dp, Color(theme.swatchEnd), RoundedCornerShape(8.dp)),
+                                .border(2.dp, Color(theme.swatchEnd)),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (!unlocked) {
-                                Icon(Icons.Rounded.Lock, null, Modifier.size(15.dp), tint = Color.White)
-                            }
+                            PixelIcon16(
+                                kind = if (!unlocked) PixelIconKind.LOCK else PixelIconKind.PALETTE,
+                                tint = Color.White,
+                                secondaryTint = Color(theme.swatchEnd),
+                                modifier = Modifier.size(16.dp)
+                            )
                         }
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(theme.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            Text(theme.name, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             Text(
                                 if (unlocked) "Dostępny" else "Poziom ${theme.requiredLevel} lub $cost ✦",
                                 fontSize = 11.sp,
@@ -1847,21 +2324,21 @@ private fun SparksShopSection(
                             )
                         }
                         if (unlocked) {
-                            OutlinedButton(
-                                enabled = !active,
+                            PixelRpgButton(
+                                text = if (active) "Aktywny" else "Użyj",
                                 onClick = { onUnlockOrSelectTheme(theme.id) },
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Text(if (active) "Aktywny" else "Użyj", fontSize = 11.sp)
-                            }
+                                icon = if (active) PixelIconKind.CHECKLIST else PixelIconKind.PALETTE,
+                                primary = !active,
+                                enabled = !active
+                            )
                         } else {
-                            Button(
-                                enabled = sparks >= cost,
+                            PixelRpgButton(
+                                text = "Odblokuj ✦ $cost",
                                 onClick = { onUnlockOrSelectTheme(theme.id) },
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Text("Odblokuj ✦ $cost", fontSize = 11.sp)
-                            }
+                                icon = PixelIconKind.SPARK,
+                                primary = true,
+                                enabled = sparks >= cost
+                            )
                         }
                     }
                 }
@@ -1894,7 +2371,6 @@ internal fun ReadingHabitatPreview(
     equippedRelics: Set<String> = emptySet(),
     auraId: String = "none"
 ) {
-    val isPixelStyled = LocalUiSkin.current.isPixelStyled
     val activeSet = remember(equippedDecorations, decorationId) {
         equippedDecorations.ifEmpty { setOf(decorationId) }
     }
@@ -1925,12 +2401,9 @@ internal fun ReadingHabitatPreview(
 
     BoxWithConstraints(
         modifier
-            .clip(RoundedCornerShape(if (isPixelStyled) 0.dp else 16.dp))
-            .border(
-                2.dp,
-                Color(0xFFE5BC54).copy(alpha = if (isPixelStyled) .80f else .55f),
-                RoundedCornerShape(if (isPixelStyled) 0.dp else 16.dp)
-            ),
+            .border(2.dp, Color(0xFF1F182C))
+            .padding(2.dp)
+            .border(2.dp, Color(0xFFE5BC54)),
         contentAlignment = Alignment.Center
     ) {
         val portraitSize = when {
@@ -2230,13 +2703,11 @@ internal fun ReadingHabitatPreview(
             px(60, 1, 3, 1, gold); px(62, 1, 1, 3, gold)
             px(1, 34, 3, 1, gold); px(1, 32, 1, 3, gold)
             px(60, 34, 3, 1, gold); px(62, 32, 1, 3, gold)
-            if (isPixelStyled) {
-                val trimDark = Color(0xFF1F182C)
-                px(0, 0, 2, 1, trimDark); px(0, 0, 1, 2, trimDark)
-                px(62, 0, 2, 1, trimDark); px(63, 0, 1, 2, trimDark)
-                px(0, 35, 2, 1, trimDark); px(0, 34, 1, 2, trimDark)
-                px(62, 35, 2, 1, trimDark); px(63, 34, 1, 2, trimDark)
-            }
+            val trimDark = Color(0xFF1F182C)
+            px(0, 0, 2, 1, trimDark); px(0, 0, 1, 2, trimDark)
+            px(62, 0, 2, 1, trimDark); px(63, 0, 1, 2, trimDark)
+            px(0, 35, 2, 1, trimDark); px(0, 34, 1, 2, trimDark)
+            px(62, 35, 2, 1, trimDark); px(63, 34, 1, 2, trimDark)
         }
 
         // Interactive room zones (bookshelf & fireplace)
@@ -2319,23 +2790,23 @@ internal fun ReadingHabitatPreview(
         }
 
         if (roomDialogue.isNotBlank()) {
-            Surface(
+            Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(10.dp)
+                    .background(Color(0xFF1F182C).copy(alpha = 0.92f))
+                    .border(1.5.dp, Color(0xFFE5BC54))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
-                    ) { roomDialogue = "" },
-                color = Color(0xFF1F182C).copy(alpha = .90f),
-                shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, Color(0xFFE5BC54).copy(alpha = .75f))
+                    ) { roomDialogue = "" }
             ) {
                 Text(
                     roomDialogue,
                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                    fontFamily = FontFamily.Monospace,
                     fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                     color = Color(0xFFFFEEBD),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -2344,12 +2815,12 @@ internal fun ReadingHabitatPreview(
         }
 
         // Bottom-left RPG habitat badge
-        val badgeShape = RoundedCornerShape(if (isPixelStyled) 0.dp else 6.dp)
-        Surface(
-            modifier = Modifier.align(Alignment.BottomStart).padding(10.dp),
-            color = Color(0xFF1F182C).copy(alpha = .78f),
-            shape = badgeShape,
-            border = BorderStroke(1.dp, Color(0xFFE5BC54).copy(alpha = .5f))
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(10.dp)
+                .background(Color(0xFF1F182C).copy(alpha = 0.84f))
+                .border(1.5.dp, Color(0xFFE5BC54).copy(alpha = 0.72f))
         ) {
             val totalProps = activeSet.size + equippedRelics.size
             val baseLabel = if (totalProps > 1) {
@@ -2372,7 +2843,8 @@ internal fun ReadingHabitatPreview(
             Text(
                 baseLabel + atmTag,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                letterSpacing = 1.sp,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 0.8.sp,
                 fontSize = 9.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color(0xFFFFEEBD),
@@ -2382,15 +2854,25 @@ internal fun ReadingHabitatPreview(
         }
 
         if (moodLabel.isNotBlank()) {
-            Surface(
-                modifier = Modifier.align(Alignment.TopEnd).padding(10.dp),
-                color = Color(0xFF1F182C).copy(alpha = .78f),
-                shape = RoundedCornerShape(6.dp),
-                border = BorderStroke(1.dp, Color(0xFFEF88B7).copy(alpha = .55f))
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(10.dp)
+                    .background(Color(0xFF1F182C).copy(alpha = 0.84f))
+                    .border(1.5.dp, Color(0xFFEF88B7).copy(alpha = 0.75f))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
+                PixelIcon16(
+                    kind = PixelIconKind.HEART,
+                    tint = Color(0xFFEF88B7),
+                    secondaryTint = Color(0xFFFFD8E6),
+                    modifier = Modifier.size(11.dp)
+                )
                 Text(
-                    "♥ $moodLabel",
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    moodLabel,
+                    fontFamily = FontFamily.Monospace,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color(0xFFFFD8E6)

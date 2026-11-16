@@ -1,5 +1,36 @@
 # Historia zmian Librarium
 
+## 0.46.0-true-pixel-rpg — 100% Spójny Interfejs 16-bit Pixel-Art RPG w Całej Aplikacji (16.11.2026)
+
+### Najważniejsze funkcje i ulepszenia
+- **Jednolity Świat 16-bit RPG bez bieli `#FFFFFF` i gładkich kart Material 3 (`LibrariumTheme`, `PixelUiSkin`, `EditorialChrome`):**
+  - Zastąpiono wszystkie sterylne tła `#FFFFFF` / `#F3F5F9` w **4 pełnych światach RPG** (`PIXEL_GRIMOIRE`: Gildia Skrybów / Nocne Sanktuarium Maga, `COZY_PIXEL_WOOD`: Dębowa Tawerna 16-bit, `RETRO_EINK_DITHER`: Karmazynowy Grimuar, `CLASSIC_EDITORIAL`: Las Elfickich Kronik) oraz w paletach kolekcjonerskich `1..11`.
+  - Wszystkie 5 slotów `Shapes` ustawiono na ostre krawędzie `0.dp`, a wszystkie 15 slotów `Typography` na `FontFamily.Monospace`.
+  - Rozszerzono katalog ikon `PixelIcon16` do **35 unikalnych siatek 16×16** oraz wdrożono pikselową czcionkę bitmapową 5×7 **`PixelBitmapText`** z pełnym wsparciem polskich znaków `ĄĆĘŁŃÓŚŹŻ`.
+  - Wprowadzono komplet autorskich kontrolek 16-bit: **`PixelRpgButton`** (3D fazowany ze złotymi nitami), **`PixelRpgIconButton`**, **`PixelRpgChip`** (runiczne plakietki), **`PixelRpgSlider`** (cegiełkowy pasek z przyciskami `[-]`/`[+]` i złotym kryształem), **`PixelRpgSwitch`** (dźwignia `[WŁ]`/`[WYŁ]`), **`PixelRpgSearchBar`**, **`PixelRpgTextField`** oraz tło **`PixelScreenBackdrop`** z ditheringiem Bayera 4×4 i złotymi narożnikami.
+  - Dodano stały górny pasek drużyny **`PixelRpgPartyHudBar`** (portret aktywnego towarzysza, poziom/ranga, serduszka nastroju `ReadingGame.petCareState`, segmentowe paski `EXP` i `MANA`, saldo Iskier `✦` i płomień serii) oraz dębowo-mosiężną kolumnę/dok nawigacji z płonącą pochodnią (`PixelIconKind.FIRE`) i plakietką `LIBRARIUM • v0.46`.
+- **Drewniany Regał Skryby, Biurko Skryby z Kałamarzem i Gildia Poszukiwaczy Zwojów (`MainActivity`, `ReadingDashboard`):**
+  - **Biurko Skryby** (`ContinueReadingCard`): ciemny dębowy blat ze słojami drewna, świeca zapalająca się w dniu lektury, pikselowy kałamarz z piórem (`PixelInkwellAndQuill`), portret pupila, proceduralna okładka, segmentowy pasek postępu oraz złoty przycisk 3D `Czytaj dalej`.
+  - **Drewniany Regał Skryby** (`LibraryScreen`): brak kart `Material 3`/`RoundedCornerShape`/`Icons.Rounded.*`; wyszukiwanie przez `PixelRpgSearchBar`, filtry przez `PixelRpgChip`, okładki na dębowych belkach z mosiężną tabliczką (`PixelOakShelfLedge`), pikselowy checkbox, tryby *Półki 16-bit* / *Grzbiety* / *Lista* oraz modale `PixelRpgModalDialog`.
+  - **Gildia Poszukiwaczy Zwojów** (`DiscoverScreen` & `DownloadsScreen`): wyszukiwarka katalogów z diodami LED kondycji luster (`PixelMirrorHealthPlaque`), kartami wyników na `PixelPanelSurface` oraz kolejką pobrań z `PixelSegmentedProgress`.
+  - **Pikselowy Dashboard** (`ReadingDashboard`): 7-dniowy wykres rytmu z ditheringiem kolumn, 365-dniowa kwadratowa heatmapa aktywności oraz roczne wyzwanie z `PixelRpgChip` i `PixelSegmentedProgress`.
+- **Bestiariusz 16-bit, Tablica Gildii, Bossowie i Kuźnia Skryby (`CompanionGallery`, `ReadingClubPanel`, `ReadingLevelCelebration`, `ReadingCompanion`, `SettingsStudio`, `SourceAccountPanels`, `LibraryOrganizer`, `ReaderScreen`):**
+  - **Bestiariusz 16-bit** (`CompanionGallery`): ditherowane tła Bayer 4×4, kwadratowe pikselowe gwiazdy oraz maski zamknięcia z ikoną `LOCK`.
+  - **Klub RPG i Tablica Gildii** (`ReadingClubPanel`, `ReadingLevelCelebration`): zadania na drewnianej tablicy, portrety pixel-art **3 Bossów Gildii** (`PixelBossPortrait`) z segmentowymi paskami HP, Bazar Gildii oraz złoty zwój awansu poziomu.
+  - **Kuźnia Skryby i Pikselowy HUD Czytnika** (`SettingsStudio`, `SourceAccountPanels`, `LibraryOrganizer`, `ReaderScreen`): otwarty Kodeks na drewnianym pulpicie w podglądzie typografii, runiczne próbniki kolorów `PixelColorRuneSwatch`, pikselowe panele kont Z-Library/Anna’s Archive, modale organizera oraz pikselowy HUD i okna dialogowe Czytnika (przy zachowaniu czystego papieru lektury).
+
+### Zweryfikowano automatycznie (build lokalny Windows: Temurin JDK 17, Gradle 8.11.1, Android SDK 35)
+- `gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:recordRoborazziDebug`: `BUILD SUCCESSFUL`.
+- Testy jednostkowe JVM/Robolectric: **51 zestawów XML, 183 testy — 183 PASS, 0 błędów, 0 niepowodzeń, 0 pominiętych**.
+- Android Lint: **0 błędów, 0 ostrzeżeń** (`lint-results-debug.xml`: 0 issues) oraz **0 ostrzeżeń kompilatora Kotlin**.
+- Roborazzi (`scripts/verify_visual.py` + `edition46.sha256`): **15/15 PASS** (20 wygenerowanych plików PNG, wszystkie 15 bazowych ekranów zweryfikowane SHA-256 i przejrzane wzrokowo).
+- APK (`app-debug.apk`): **65 084 989 B**, SHA-256 `334a9b9f8efe6fd1630356809c1eca1b28ee63a6d300b08c07104109f501375b`, podpis `Android Debug` APK Signature Scheme v2 (`Verifies`, cert SHA-256 `891b599e78b4bb53ef0bdada4d459432081021f237d7064d69510faab463b170`).
+
+### Nadal nieprzetestowane (`NOT TESTED`)
+- Fizyczny tablet ~13″ i telefon (długie sesje czytania z odtwarzaniem dźwięku tła `AudioTrack`, przełączanie wszystkich 4 światów RPG i 3 trybów półek, klikanie przypisów dolnych EPUB w `WebView`, gesty 3×3, klawisze głośności/Bluetooth, płynność animacji reliktów 64×36 i aur 32×32).
+- Rzeczywiste logowanie do konta Z-Library, pobieranie z kluczem członkowskim Anna’s Archive, pomiary opóźnień luster w sieci na żywo oraz omijanie bramek anty-botowych.
+- Rzeczywista synchronizacja WebDAV z serwerem oraz aktualizacja istniejącej instalacji przy użyciu produkcyjnego keystore.
+
 ## 0.45.0-pixel-grimoire — Silnik skórek 16-bit, Półki Grimuaru, Bazar Skryby i Czytnik Pro (16.11.2026)
 
 ### Najważniejsze funkcje i ulepszenia

@@ -48,13 +48,28 @@ class EditorialLibraryScreenshotTest {
         val db = LibraryDb(RuntimeEnvironment.getApplication())
         try {
             rule.setContent {
+                val rewardLevel = ReadingRewards.progress(6480L)
                 LibrariumTheme(dark = false) {
-                    EditorialNavigationFrame(selected = 0, onSelect = {}) {
+                    EditorialNavigationFrame(
+                        selected = 0,
+                        onSelect = {},
+                        partyHud = {
+                            PixelRpgPartyHudBar(
+                                level = rewardLevel,
+                                selectedPetLevel = 1,
+                                sparks = 42,
+                                moodPercent = 88,
+                                todayMinutes = 24,
+                                dailyGoalMinutes = 30,
+                                streakDays = 4
+                            )
+                        }
+                    ) {
                         LibraryScreen(
                             books = books, db = db, todaySeconds = 1480,
                             recentDailySeconds = listOf(0L, 1200L, 1800L, 2400L, 0L, 1900L, 700L),
                             dailyGoalMinutes = 30,
-                            rewardLevel = ReadingRewards.progress(5400L),
+                            rewardLevel = rewardLevel,
                             showCompanion = true,
                             reducedMotion = true,
                             onOpen = {}, onImport = {},
@@ -65,6 +80,7 @@ class EditorialLibraryScreenshotTest {
             }
             rule.onNodeWithText("Moja biblioteka.").assertExists()
             rule.onNodeWithText("TERAZ CZYTASZ").assertExists()
+            rule.onNodeWithText("Wyświetlane: 5 z 5").assertExists()
             rule.waitForIdle()
             rule.onRoot().captureRoboImage(
                 "build/outputs/roborazzi/editorial_library_tablet.png",
@@ -82,7 +98,21 @@ class EditorialLibraryScreenshotTest {
         try {
             rule.setContent {
                 LibrariumTheme(dark = false) {
-                    EditorialNavigationFrame(selected = 0, onSelect = {}) {
+                    EditorialNavigationFrame(
+                        selected = 0,
+                        onSelect = {},
+                        partyHud = {
+                            PixelRpgPartyHudBar(
+                                level = ReadingRewards.progress(2400L),
+                                selectedPetLevel = 1,
+                                sparks = 18,
+                                moodPercent = 76,
+                                todayMinutes = 9,
+                                dailyGoalMinutes = 30,
+                                streakDays = 2
+                            )
+                        }
+                    ) {
                         LibraryScreen(
                             books = books, db = db, todaySeconds = 540,
                             recentDailySeconds = listOf(0L, 1200L, 1800L, 2400L, 0L, 1900L, 700L),
@@ -93,6 +123,8 @@ class EditorialLibraryScreenshotTest {
                 }
             }
             rule.onNodeWithText("Moja biblioteka.").assertExists()
+            rule.onNodeWithText("TERAZ CZYTASZ").assertExists()
+            rule.onNodeWithText("Wyświetlane: 5 z 5").assertExists()
             rule.waitForIdle()
             rule.onRoot().captureRoboImage(
                 "build/outputs/roborazzi/editorial_library_phone.png",

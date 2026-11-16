@@ -1,20 +1,31 @@
 package pl.librarium
 
-import androidx.compose.foundation.*
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoStories
-import androidx.compose.material.icons.rounded.EmojiEvents
-import androidx.compose.material.icons.rounded.Whatshot
-import androidx.compose.material3.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -24,153 +35,174 @@ import androidx.compose.ui.unit.sp
 import pl.librarium.data.LocalBook
 import pl.librarium.data.ReadingInsights
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 
-/** Shared 16-bit pixel or smooth editorial card wrapper for dashboard analytics panels. */
+/** Shared 16-bit pixel RPG panel card wrapper for dashboard analytics panels. */
 @Composable
 private fun DashboardCard(
     modifier: Modifier = Modifier,
-    cornerDp: Int = 19,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
-    val skin = LocalUiSkin.current
-    if (skin.isPixelStyled) {
-        PixelPanelSurface(
-            modifier = modifier,
-            skin = skin,
-            containerColor = scheme.surface,
-            borderColor = scheme.outline,
-            onClick = onClick,
-            content = content
-        )
-    } else if (onClick != null) {
-        Surface(
-            onClick = onClick,
-            modifier = modifier,
-            shape = RoundedCornerShape(cornerDp.dp),
-            color = scheme.surface,
-            border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = .68f)),
-            shadowElevation = 2.dp
-        ) {
-            Column(content = content)
-        }
-    } else {
-        Surface(
-            modifier = modifier,
-            shape = RoundedCornerShape(cornerDp.dp),
-            color = scheme.surface,
-            border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = .68f)),
-            shadowElevation = 2.dp
-        ) {
-            Column(content = content)
-        }
-    }
+    PixelPanelSurface(
+        modifier = modifier,
+        skin = LocalUiSkin.current,
+        containerColor = scheme.surface,
+        borderColor = scheme.outline,
+        onClick = onClick,
+        content = content
+    )
 }
 
-/** Seven-day reading chart without network access or fabricated activity. */
+/** Seven-day 16-bit reading rhythm chart without network access or fabricated activity. */
 @Composable
-internal fun ReadingRhythmPanel(insights: ReadingInsights, dailyGoalMinutes: Int,
-                                modifier: Modifier = Modifier) {
+internal fun ReadingRhythmPanel(
+    insights: ReadingInsights,
+    dailyGoalMinutes: Int,
+    modifier: Modifier = Modifier
+) {
     val scheme = MaterialTheme.colorScheme
-    val isPixelStyled = LocalUiSkin.current.isPixelStyled
     val goal = dailyGoalMinutes.coerceAtLeast(1)
-    DashboardCard(modifier = modifier.fillMaxWidth(), cornerDp = 20) {
+    DashboardCard(modifier = modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Twój rytm czytania", fontFamily = FontFamily.Serif,
-                        fontSize = 21.sp, color = scheme.onSurface)
-                    Text("Aktywność z ostatnich 7 dni",
-                        fontSize = 11.sp, color = scheme.onSurfaceVariant)
+                    PixelBitmapText(
+                        text = "RYTM CZYTANIA",
+                        color = scheme.primary,
+                        pixelSize = 2.dp
+                    )
+                    Spacer(Modifier.height(5.dp))
+                    Text(
+                        text = "Twój rytm czytania",
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                        color = scheme.onSurface
+                    )
+                    Text(
+                        text = "Aktywność z ostatnich 7 dni",
+                        fontSize = 11.sp,
+                        color = scheme.onSurfaceVariant
+                    )
                 }
-                if (isPixelStyled) {
-                    PixelIcon16(PixelIconKind.BOOK, tint = scheme.primary,
-                        secondaryTint = scheme.tertiary, modifier = Modifier.size(20.dp))
-                } else {
-                    Icon(Icons.Rounded.AutoStories, null,
-                        tint = scheme.primary, modifier = Modifier.size(22.dp))
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .background(scheme.primaryContainer)
+                        .border(2.dp, scheme.outline),
+                    contentAlignment = Alignment.Center
+                ) {
+                    PixelIcon16(
+                        kind = PixelIconKind.BOOK,
+                        tint = scheme.primary,
+                        secondaryTint = scheme.tertiary,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
-            Spacer(Modifier.height(17.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.Bottom) {
+            Spacer(Modifier.height(16.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Bottom
+            ) {
                 insights.week.forEachIndexed { index, seconds ->
                     val minutes = (seconds / 60L).coerceAtMost(1440L).toFloat()
                     val portion = (minutes / goal.toFloat()).coerceIn(0f, 1f)
                     val completed = seconds >= goal.toLong() * 60L
-                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(if (minutes > 0f) minutes.toInt().toString() else "·",
-                            fontSize = 9.sp, color = scheme.onSurfaceVariant)
+                    val totalBlocks = 6
+                    val litBlocks = if (minutes <= 0f) 0
+                    else (portion * totalBlocks).roundToInt().coerceIn(1, totalBlocks)
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = if (minutes > 0f) minutes.toInt().toString() else "·",
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (completed) scheme.primary else scheme.onSurfaceVariant
+                        )
                         Spacer(Modifier.height(5.dp))
-                        if (isPixelStyled) {
-                            val totalBlocks = 6
-                            val litBlocks = if (minutes <= 0f) 0
-                            else kotlin.math.round(portion * totalBlocks).toInt().coerceIn(1, totalBlocks)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(54.dp)
+                                .background(scheme.surfaceVariant)
+                                .border(1.5.dp, scheme.outline)
+                                .padding(3.dp)
+                        ) {
+                            PixelDitherBackdrop(
+                                modifier = Modifier.fillMaxSize(),
+                                tint = scheme.onSurface.copy(alpha = 0.06f)
+                            )
                             Column(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .height(51.dp)
-                                    .background(scheme.surfaceVariant)
-                                    .border(1.dp, scheme.outlineVariant)
-                                    .padding(3.dp),
+                                modifier = Modifier.fillMaxSize(),
                                 verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.Bottom)
                             ) {
                                 for (blockIndex in (totalBlocks - 1) downTo 0) {
                                     val lit = blockIndex < litBlocks
                                     Box(
-                                        Modifier
+                                        modifier = Modifier
                                             .fillMaxWidth()
                                             .weight(1f)
                                             .background(
                                                 when {
-                                                    !lit -> scheme.outlineVariant.copy(alpha = .28f)
+                                                    !lit -> scheme.outlineVariant.copy(alpha = 0.28f)
                                                     completed -> scheme.primary
                                                     else -> scheme.tertiary
                                                 }
                                             )
-                                    )
+                                    ) {
+                                        if (lit) {
+                                            Box(
+                                                Modifier
+                                                    .fillMaxWidth()
+                                                    .height(2.dp)
+                                                    .background(Color(0xFFFFF3D9).copy(alpha = 0.34f))
+                                            )
+                                        }
+                                    }
                                 }
-                            }
-                        } else {
-                            Box(Modifier.fillMaxWidth().height(51.dp)
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(scheme.surfaceVariant),
-                                contentAlignment = Alignment.BottomCenter) {
-                                if (minutes > 0f) Box(
-                                    Modifier.fillMaxWidth()
-                                        .height((7f + 44f * portion).dp)
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(if (completed) scheme.primary else scheme.tertiary)
-                                )
                             }
                         }
                         Spacer(Modifier.height(6.dp))
-                        Text(if (index == 6) "Dziś" else "-" + (6 - index) + "d",
+                        Text(
+                            text = if (index == 6) "Dziś" else "-" + (6 - index) + "d",
                             fontSize = 9.sp,
                             color = if (index == 6) scheme.primary else scheme.onSurfaceVariant,
-                            fontWeight = if (index == 6) FontWeight.Bold else FontWeight.Normal)
+                            fontWeight = if (index == 6) FontWeight.Bold else FontWeight.Normal
+                        )
                     }
                 }
             }
-            Spacer(Modifier.height(15.dp))
-            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = .7f))
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
+            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.7f))
+            Spacer(Modifier.height(11.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (isPixelStyled) {
-                    PixelIcon16(PixelIconKind.SPARK, tint = scheme.primary,
-                        secondaryTint = scheme.secondary, modifier = Modifier.size(16.dp))
-                } else {
-                    Icon(Icons.Rounded.Whatshot, null, Modifier.size(18.dp), tint = scheme.primary)
-                }
-                Spacer(Modifier.width(5.dp))
-                Text(insights.currentStreakDays.toString() + " dni",
-                    fontSize = 13.sp, fontWeight = FontWeight.Bold, color = scheme.onSurface)
-                Spacer(Modifier.width(7.dp))
+                PixelIcon16(
+                    kind = PixelIconKind.FIRE,
+                    tint = scheme.primary,
+                    secondaryTint = Color(0xFFFFD87D),
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = insights.currentStreakDays.toString() + " dni",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = scheme.onSurface
+                )
+                Spacer(Modifier.width(6.dp))
                 Text("serii", fontSize = 11.sp, color = scheme.onSurfaceVariant)
                 Spacer(Modifier.weight(1f))
-                Text(insights.activeDaysLast7.toString() + "/7 dni aktywności",
-                    fontSize = 11.sp, color = scheme.onSurfaceVariant)
+                Text(
+                    text = insights.activeDaysLast7.toString() + "/7 dni aktywności",
+                    fontSize = 11.sp,
+                    color = scheme.onSurfaceVariant
+                )
             }
         }
     }
@@ -182,44 +214,69 @@ internal fun RecentBooksShelf(books: List<LocalBook>, onOpen: (LocalBook) -> Uni
     val recent = books.filter { it.lastReadAt > 0L }
         .sortedByDescending { it.lastReadAt }.distinctBy { it.id }.take(6)
     if (recent.size < 2) return
-    val isPixelStyled = LocalUiSkin.current.isPixelStyled
 
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Ostatnio otwierane", fontFamily = FontFamily.Serif, fontSize = 24.sp,
-                color = MaterialTheme.colorScheme.onBackground)
+            Text(
+                text = "Ostatnio otwierane",
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                fontSize = 20.sp,
+                color = MaterialTheme.colorScheme.onBackground
+            )
             Spacer(Modifier.weight(1f))
-            Text(recent.size.toString() + " książek", fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                text = recent.size.toString() + " książek",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
-        Spacer(Modifier.height(13.dp))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(13.dp),
-                contentPadding = PaddingValues(end = 4.dp)) {
+        Spacer(Modifier.height(12.dp))
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(13.dp),
+            contentPadding = PaddingValues(end = 4.dp)
+        ) {
             items(recent, key = { it.id }) { book ->
                 DashboardCard(
                     onClick = { onOpen(book) },
-                    cornerDp = 16,
                     modifier = Modifier
-                        .width(if (isPixelStyled) 202.dp else 194.dp)
-                        .height(if (isPixelStyled) 128.dp else 122.dp)
+                        .width(206.dp)
+                        .height(130.dp)
                 ) {
                     Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        LocalBookCover(book, Modifier.width(66.dp).height(100.dp)
-                            .clip(RoundedCornerShape(if (isPixelStyled) 0.dp else 6.dp)))
+                        LocalBookCover(
+                            book = book,
+                            modifier = Modifier
+                                .width(66.dp)
+                                .height(100.dp)
+                                .border(1.5.dp, MaterialTheme.colorScheme.outline)
+                        )
                         Spacer(Modifier.width(11.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(book.title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                            Text(
+                                text = book.title,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis
+                            )
                             Spacer(Modifier.height(6.dp))
-                            Text(book.author.ifBlank { "Nieznany autor" }, fontSize = 10.sp,
+                            Text(
+                                text = book.author.ifBlank { "Nieznany autor" },
+                                fontSize = 10.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                             Spacer(Modifier.weight(1f))
-                            Text(if (book.format == "pdf") "Str. " + (book.pdfPage + 1)
+                            Text(
+                                text = if (book.format == "pdf") "Str. " + (book.pdfPage + 1)
                                 else "Rozdz. " + (book.chapter + 1),
-                                fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary)
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
                         }
                     }
                 }
@@ -236,7 +293,6 @@ internal fun YearlyReadingHeatmap(
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
-    val isPixelStyled = LocalUiSkin.current.isPixelStyled
     val goalMin = dailyGoalMinutes.coerceAtLeast(1)
     val days = remember(yearlySeconds) {
         val trimmed = if (yearlySeconds.size > 365) yearlySeconds.takeLast(365) else yearlySeconds
@@ -254,40 +310,58 @@ internal fun YearlyReadingHeatmap(
         if (seconds < 0L) return Color.Transparent
         val mins = seconds / 60L
         return when {
-            mins <= 0L -> scheme.surfaceVariant.copy(alpha = 0.72f)
-            mins < (goalMin / 2).coerceAtLeast(5) -> scheme.primary.copy(alpha = 0.28f)
-            mins < goalMin -> scheme.primary.copy(alpha = 0.54f)
-            mins < goalMin * 2 -> scheme.primary.copy(alpha = 0.78f)
+            mins <= 0L -> scheme.surfaceVariant.copy(alpha = 0.78f)
+            mins < (goalMin / 2).coerceAtLeast(5) -> scheme.primary.copy(alpha = 0.30f)
+            mins < goalMin -> scheme.primary.copy(alpha = 0.56f)
+            mins < goalMin * 2 -> scheme.primary.copy(alpha = 0.80f)
             else -> scheme.primary
         }
     }
 
-    DashboardCard(modifier = modifier.fillMaxWidth(), cornerDp = 19) {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    DashboardCard(modifier = modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
+                    PixelBitmapText(
+                        text = "KRONIKA 365 DNI",
+                        color = scheme.primary,
+                        pixelSize = 2.dp
+                    )
+                    Spacer(Modifier.height(5.dp))
                     Text(
-                        "Mapa aktywności (365 dni)",
-                        fontFamily = FontFamily.Serif,
-                        fontSize = 21.sp,
+                        text = "Mapa aktywności (365 dni)",
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
                         color = scheme.onSurface
                     )
                     Text(
-                        "$activeDays/365 aktywnych dni · ${totalMinutes / 60} h ${totalMinutes % 60} min w roku",
+                        text = "$activeDays/365 aktywnych dni · ${totalMinutes / 60} h ${totalMinutes % 60} min w roku",
                         fontSize = 11.sp,
                         color = scheme.onSurfaceVariant
                     )
                 }
-                if (isPixelStyled) {
-                    PixelIcon16(PixelIconKind.SPARK, tint = scheme.primary,
-                        secondaryTint = scheme.secondary, modifier = Modifier.size(20.dp))
-                } else {
-                    Icon(Icons.Rounded.Whatshot, null, tint = scheme.primary, modifier = Modifier.size(21.dp))
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .background(scheme.primaryContainer)
+                        .border(2.dp, scheme.outline),
+                    contentAlignment = Alignment.Center
+                ) {
+                    PixelIcon16(
+                        kind = PixelIconKind.SPARK,
+                        tint = scheme.primary,
+                        secondaryTint = scheme.secondary,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
-            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = .7f))
+            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.7f))
             Row(
-                Modifier
+                modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(3.dp)
@@ -295,17 +369,14 @@ internal fun YearlyReadingHeatmap(
                 weeks.forEach { week ->
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         week.forEach { sec ->
-                            val cellModifier = Modifier
+                            val baseCell = Modifier
                                 .size(10.dp)
-                                .then(
-                                    if (isPixelStyled) Modifier else Modifier.clip(RoundedCornerShape(2.5.dp))
-                                )
                                 .background(cellColor(sec))
                             Box(
-                                if (isPixelStyled && sec >= 0L) {
-                                    cellModifier.border(0.5.dp, scheme.outlineVariant.copy(alpha = .45f))
+                                modifier = if (sec >= 0L) {
+                                    baseCell.border(0.75.dp, scheme.outlineVariant.copy(alpha = 0.55f))
                                 } else {
-                                    cellModifier
+                                    baseCell
                                 }
                             )
                         }
@@ -313,7 +384,7 @@ internal fun YearlyReadingHeatmap(
                 }
             }
             Row(
-                Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.End
             ) {
@@ -327,12 +398,9 @@ internal fun YearlyReadingHeatmap(
                     goalMin.toLong() * 2L * 60L
                 ).forEach { sampleSec ->
                     Box(
-                        Modifier
+                        modifier = Modifier
                             .size(10.dp)
-                            .then(
-                                if (isPixelStyled) Modifier.border(0.5.dp, scheme.outlineVariant.copy(alpha = .45f))
-                                else Modifier.clip(RoundedCornerShape(2.5.dp))
-                            )
+                            .border(0.75.dp, scheme.outlineVariant.copy(alpha = 0.55f))
                             .background(cellColor(sampleSec))
                     )
                     Spacer(Modifier.width(3.dp))
@@ -353,62 +421,74 @@ internal fun AnnualReadingChallengeCard(
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
-    val isPixelStyled = LocalUiSkin.current.isPixelStyled
     val safeGoal = annualGoal.coerceIn(1, 365)
     val finished = booksFinishedThisYear.coerceAtLeast(0)
     val fraction = (finished.toFloat() / safeGoal.toFloat()).coerceIn(0f, 1f)
     val remaining = (safeGoal - finished).coerceAtLeast(0)
-    DashboardCard(modifier = modifier.fillMaxWidth(), cornerDp = 19) {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    DashboardCard(modifier = modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
+                    PixelBitmapText(
+                        text = "WYZWANIE ROCZNE",
+                        color = scheme.primary,
+                        pixelSize = 2.dp
+                    )
+                    Spacer(Modifier.height(5.dp))
                     Text(
-                        "Roczne wyzwanie czytelnicze",
-                        fontFamily = FontFamily.Serif,
-                        fontSize = 21.sp,
+                        text = "Roczne wyzwanie czytelnicze",
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
                         color = scheme.onSurface
                     )
                     Text(
-                        if (remaining == 0) "Cel na ten rok osiągnięty!"
+                        text = if (remaining == 0) "Cel na ten rok osiągnięty!"
                         else "Jeszcze $remaining książek do rocznego celu",
                         fontSize = 12.sp,
                         color = scheme.onSurfaceVariant
                     )
                 }
-                if (isPixelStyled) {
-                    PixelIcon16(PixelIconKind.CROWN, tint = scheme.primary,
-                        secondaryTint = scheme.secondary, modifier = Modifier.size(22.dp))
-                } else {
-                    Icon(Icons.Rounded.EmojiEvents, null, tint = scheme.primary, modifier = Modifier.size(22.dp))
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .background(scheme.primaryContainer)
+                        .border(2.dp, scheme.outline),
+                    contentAlignment = Alignment.Center
+                ) {
+                    PixelIcon16(
+                        kind = PixelIconKind.CROWN,
+                        tint = scheme.primary,
+                        secondaryTint = scheme.secondary,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
             Text(
-                "$finished / $safeGoal książek",
-                fontFamily = FontFamily.Serif,
-                fontSize = 28.sp,
+                text = "$finished / $safeGoal książek",
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 26.sp,
                 color = scheme.onSurface
             )
-            if (isPixelStyled) {
-                PixelSegmentedProgress(
-                    fraction = fraction,
-                    modifier = Modifier.fillMaxWidth().height(16.dp),
-                    segments = 16
-                )
-            } else {
-                LinearProgressIndicator(
-                    progress = { fraction },
-                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
-                )
-            }
+            PixelSegmentedProgress(
+                fraction = fraction,
+                modifier = Modifier.fillMaxWidth().height(16.dp),
+                segments = 16
+            )
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 listOf(12, 24, 36, 52).forEach { goalOption ->
-                    FilterChip(
+                    PixelRpgChip(
+                        label = "$goalOption książek",
                         selected = annualGoal == goalOption,
                         onClick = { onSelectGoal(goalOption) },
-                        label = { Text("$goalOption książek") }
+                        leadingIcon = if (annualGoal == goalOption) PixelIconKind.CROWN else null
                     )
                 }
             }

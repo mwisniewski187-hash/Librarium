@@ -42,10 +42,6 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.*
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -55,6 +51,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -70,24 +67,34 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.selection.SelectionContainer
 import kotlinx.coroutines.delay
 import pl.librarium.CompanionPortrait
+import pl.librarium.PixelIcon16
+import pl.librarium.PixelIconKind
+import pl.librarium.PixelPanelSurface
+import pl.librarium.PixelRpgButton
+import pl.librarium.PixelRpgChip
+import pl.librarium.PixelRpgIconButton
+import pl.librarium.PixelRpgSlider
+import pl.librarium.PixelRpgSwitch
+import pl.librarium.PixelRpgTextField
+import pl.librarium.PixelSegmentedProgress
 import pl.librarium.ReadingGame
 import pl.librarium.ReadingRewards
 import pl.librarium.data.Bookmark
 import pl.librarium.data.BuiltinOfflineLexicon
 import pl.librarium.data.LibraryDb
 import pl.librarium.data.LocalBook
-import pl.librarium.data.ReaderNote
 import pl.librarium.data.VocabFlashcard
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -97,8 +104,6 @@ import java.net.URLEncoder
 import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.roundToInt
-
-private val Gold = Color(0xFFC4A46D)
 
 /** Pure helper estimating remaining reading minutes across remaining chapters. */
 fun estimateRemainingMinutes(
@@ -959,258 +964,401 @@ fun ReaderScreen(
     ) {
     Column(Modifier.fillMaxSize().background(background)) {
         if (effectiveBanner.isNotBlank()) {
-            Surface(
-                color = readerAccent.copy(alpha = 0.12f),
-                modifier = Modifier.fillMaxWidth()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.primaryContainer)
             ) {
-                Text(
-                    text = effectiveBanner,
-                    color = readerAccent,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    PixelIcon16(
+                        kind = if (focusTimerRunning) PixelIconKind.HOURGLASS else PixelIconKind.SPARK,
+                        tint = MaterialTheme.colorScheme.primary,
+                        secondaryTint = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = effectiveBanner,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .background(MaterialTheme.colorScheme.outline)
                 )
             }
         }
-        if (!focusMode) Row(
-            Modifier.fillMaxWidth().height(64.dp)
-                .padding(horizontal = if (availableWidthDp >= 980) 12.dp else 3.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = { save(); onClose() }) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Zamknij książkę", tint = foreground)
-            }
-            Box(Modifier.width(3.dp).height(25.dp).background(readerAccent))
-            Spacer(Modifier.width(11.dp))
-            Column(Modifier.weight(1f)) {
-                Text("LIBRARIUM  /  " + book.format.uppercase(),
-                    fontSize = 9.sp, letterSpacing = 1.3.sp,
-                    color = readerAccent, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(2.dp))
-                Text(book.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    fontFamily = FontFamily.Serif, fontSize = 17.sp, color = foreground)
-            }
-            if (book.format == "epub") {
-                if (availableWidthDp >= 980) {
-                    IconButton(onClick = { readAloud() }) {
-                        Icon(if (speaking) Icons.Rounded.StopCircle else Icons.Rounded.RecordVoiceOver,
-                            "Czytaj na głos", tint = foreground)
-                    }
-                    IconButton(onClick = { addCurrentBookmark() }) {
-                        Icon(Icons.Rounded.BookmarkAdd, "Dodaj zakładkę", tint = foreground)
-                    }
-                    IconButton(onClick = { showSearch = true }) {
-                        Icon(Icons.Rounded.Search, "Wyszukaj", tint = foreground)
-                    }
-                    IconButton(onClick = { showToc = true }) {
-                        Icon(Icons.AutoMirrored.Rounded.FormatListBulleted, "Spis treści", tint = foreground)
-                    }
-                    IconButton(onClick = { showNotes = true }) {
-                        Icon(Icons.AutoMirrored.Rounded.Notes, "Notatki", tint = foreground)
-                    }
-                    IconButton(onClick = { showBookmarks = true }) {
-                        Icon(Icons.Rounded.Bookmarks, "Zakładki", tint = foreground)
-                    }
-                    IconButton(onClick = { openInlineDictionary(selectionSnippet) }) {
-                        Icon(Icons.AutoMirrored.Rounded.MenuBook, "Słownik i fiszki", tint = foreground)
-                    }
-                }
-                IconButton(onClick = { showFocusTimerDialog = true }) {
-                    Icon(
-                        Icons.Rounded.Timer,
-                        "Timer skupienia i dźwięki tła",
-                        tint = if (focusTimerRunning || (ambientActive && ambientPreset != AmbientSoundPreset.OFF)) readerAccent else foreground
+        if (!focusMode) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(64.dp)
+                        .padding(horizontal = if (availableWidthDp >= 980) 12.dp else 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    PixelRpgIconButton(
+                        icon = PixelIconKind.CLOSE,
+                        contentDescription = "Zamknij książkę",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        onClick = { save(); onClose() }
                     )
-                }
-                IconButton(onClick = { showAppearance = true }) {
-                    Icon(Icons.Rounded.TextFields, "Typografia i motyw", tint = foreground)
-                }
-            } else if (book.format == "pdf") {
-                IconButton(onClick = { showPdfThumbnails = true }) {
-                    Icon(Icons.Rounded.GridView, "Miniatury PDF", tint = foreground)
-                }
-                if (availableWidthDp >= 980) {
-                    TextButton(onClick = { showPdfCrop = true }) {
-                        Text("Marginesy", fontSize = 12.sp, color = foreground)
-                    }
-                    IconButton(onClick = { requestPdfOcr() }, enabled = !pdfOcrBusy) {
-                        Icon(Icons.Rounded.DocumentScanner, "OCR offline", tint = foreground)
-                    }
-                    IconButton(onClick = { showPdfJump = true }) {
-                        Icon(Icons.Rounded.FindInPage, "Przejdź do strony", tint = foreground)
-                    }
-                    IconButton(onClick = { togglePdfSpread() }) {
-                        Icon(Icons.Rounded.AutoStories, "Rozkładówka PDF", tint = foreground)
-                    }
-                }
-                IconButton(onClick = { showFocusTimerDialog = true }) {
-                    Icon(
-                        Icons.Rounded.Timer,
-                        "Timer skupienia i dźwięki tła",
-                        tint = if (focusTimerRunning || (ambientActive && ambientPreset != AmbientSoundPreset.OFF)) readerAccent else foreground
+                    Box(Modifier.width(3.dp).height(26.dp).background(MaterialTheme.colorScheme.primary))
+                    PixelIcon16(
+                        kind = PixelIconKind.BOOK,
+                        tint = MaterialTheme.colorScheme.primary,
+                        secondaryTint = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.size(18.dp)
                     )
-                }
-            } else if (book.format == "cbz") {
-                if (availableWidthDp >= 980) {
-                    TextButton(onClick = {
-                        mangaRtl = !mangaRtl
-                        prefs.edit { putBoolean("${book.id}.mangaRtl", mangaRtl) }
-                    }) {
+                    Column(Modifier.weight(1f)) {
                         Text(
-                            if (mangaRtl) "Kierunek: RTL (Manga)" else "Kierunek: LTR",
-                            fontSize = 11.sp,
-                            color = if (mangaRtl) readerAccent else foreground
+                            text = "EKWIPUNEK SKRYBY  /  " + book.format.uppercase(),
+                            fontSize = 9.sp,
+                            letterSpacing = 1.1.sp,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(1.dp))
+                        Text(
+                            text = book.title,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontFamily = FontFamily.Serif,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
-                    TextButton(onClick = {
-                        cbzAutoCrop = !cbzAutoCrop
-                        prefs.edit { putBoolean("${book.id}.cbzAutoCrop", cbzAutoCrop) }
-                    }) {
-                        Text(
-                            if (cbzAutoCrop) "Auto-Crop: Wł." else "Auto-Crop",
-                            fontSize = 11.sp,
-                            color = if (cbzAutoCrop) readerAccent else foreground
+                    if (book.format == "epub") {
+                        if (availableWidthDp >= 980) {
+                            PixelRpgIconButton(
+                                icon = PixelIconKind.SOUND,
+                                contentDescription = "Czytaj na głos",
+                                active = speaking,
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                onClick = { readAloud() }
+                            )
+                            PixelRpgIconButton(
+                                icon = PixelIconKind.PLUS,
+                                contentDescription = "Dodaj zakładkę",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                onClick = { addCurrentBookmark() }
+                            )
+                            PixelRpgIconButton(
+                                icon = PixelIconKind.SEARCH,
+                                contentDescription = "Wyszukaj",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                onClick = { showSearch = true }
+                            )
+                            PixelRpgIconButton(
+                                icon = PixelIconKind.LIST,
+                                contentDescription = "Spis treści",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                onClick = { showToc = true }
+                            )
+                            PixelRpgIconButton(
+                                icon = PixelIconKind.EDIT,
+                                contentDescription = "Notatki",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                onClick = { showNotes = true }
+                            )
+                            PixelRpgIconButton(
+                                icon = PixelIconKind.SCROLL,
+                                contentDescription = "Zakładki",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                onClick = { showBookmarks = true }
+                            )
+                            PixelRpgIconButton(
+                                icon = PixelIconKind.DICTIONARY,
+                                contentDescription = "Słownik i fiszki",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                onClick = { openInlineDictionary(selectionSnippet) }
+                            )
+                        }
+                        PixelRpgIconButton(
+                            icon = PixelIconKind.HOURGLASS,
+                            contentDescription = "Timer skupienia i dźwięki tła",
+                            active = focusTimerRunning || (ambientActive && ambientPreset != AmbientSoundPreset.OFF),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            onClick = { showFocusTimerDialog = true }
                         )
-                    }
-                    IconButton(onClick = { showCbzJump = true }) {
-                        Icon(Icons.Rounded.FindInPage, "Przejdź do strony", tint = foreground)
-                    }
-                    IconButton(onClick = { toggleCbzSpread() }) {
-                        Icon(Icons.Rounded.AutoStories, "Rozkładówka CBZ", tint = foreground)
-                    }
-                }
-                IconButton(onClick = { showFocusTimerDialog = true }) {
-                    Icon(
-                        Icons.Rounded.Timer,
-                        "Timer skupienia i dźwięki tła",
-                        tint = if (focusTimerRunning || (ambientActive && ambientPreset != AmbientSoundPreset.OFF)) readerAccent else foreground
-                    )
-                }
-            }
-            if (availableWidthDp >= 720) {
-                if (ambientActive && ambientPreset != AmbientSoundPreset.OFF) {
-                    TextButton(onClick = { showFocusTimerDialog = true }) {
-                        Icon(Icons.Rounded.MusicNote, "Dźwięki tła", tint = readerAccent, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(ambientPreset.label, fontSize = 11.sp, color = readerAccent, maxLines = 1)
-                    }
-                }
-                TextButton(onClick = {
-                    bookmarkCompanion = !bookmarkCompanion
-                    prefs.edit { putBoolean("bookmarkCompanion", bookmarkCompanion) }
-                }) {
-                    Text(
-                        if (bookmarkCompanion) "Tryb 100% Skupienia" else "Pokaż mini-pupila",
-                        fontSize = 11.sp,
-                        color = if (bookmarkCompanion) foreground.copy(alpha = 0.85f) else readerAccent,
-                        maxLines = 1
-                    )
-                }
-            }
-            if (availableWidthDp < 980) {
-                Box {
-                    IconButton(onClick = { showReaderMenu = true }) {
-                        Icon(Icons.Rounded.MoreVert, "Więcej narzędzi", tint = foreground)
-                    }
-                    DropdownMenu(
-                        expanded = showReaderMenu,
-                        onDismissRequest = { showReaderMenu = false }
-                    ) {
-                        if (book.format == "epub") {
-                            DropdownMenuItem(text = { Text(if (speaking) "Zatrzymaj czytanie" else "Czytaj na głos") },
-                                onClick = { showReaderMenu = false; readAloud() })
-                            DropdownMenuItem(text = { Text("Dodaj zakładkę") },
-                                onClick = { showReaderMenu = false; addCurrentBookmark() })
-                            DropdownMenuItem(text = { Text("Wyszukaj w książce") },
-                                onClick = { showReaderMenu = false; showSearch = true })
-                            DropdownMenuItem(text = { Text("Spis treści") },
-                                onClick = { showReaderMenu = false; showToc = true })
-                            DropdownMenuItem(text = { Text("Zakładki") },
-                                onClick = { showReaderMenu = false; showBookmarks = true })
-                            DropdownMenuItem(text = { Text("Notatki i zaznaczenia") },
-                                onClick = { showReaderMenu = false; showNotes = true })
-                            DropdownMenuItem(text = { Text("Słownik i fiszki ($flashcardCount)") },
-                                onClick = { showReaderMenu = false; openInlineDictionary(selectionSnippet) })
-                        } else if (book.format == "cbz") {
-                            DropdownMenuItem(text = { Text("Przejdź do strony") },
-                                onClick = { showReaderMenu = false; showCbzJump = true })
-                            DropdownMenuItem(text = { Text("Jedna / dwie strony") },
-                                onClick = { showReaderMenu = false; toggleCbzSpread() })
-                            DropdownMenuItem(
-                                text = { Text(if (mangaRtl) "Kierunek: RTL (Manga) ✓" else "Kierunek: RTL (Manga)") },
+                        PixelRpgIconButton(
+                            icon = PixelIconKind.PALETTE,
+                            contentDescription = "Typografia i motyw",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            onClick = { showAppearance = true }
+                        )
+                    } else if (book.format == "pdf") {
+                        PixelRpgIconButton(
+                            icon = PixelIconKind.GRID,
+                            contentDescription = "Miniatury PDF",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            onClick = { showPdfThumbnails = true }
+                        )
+                        if (availableWidthDp >= 980) {
+                            PixelRpgButton(
+                                text = "Marginesy",
+                                onClick = { showPdfCrop = true },
+                                primary = false
+                            )
+                            PixelRpgIconButton(
+                                icon = PixelIconKind.DICTIONARY,
+                                contentDescription = "OCR offline",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                enabled = !pdfOcrBusy,
+                                onClick = { requestPdfOcr() }
+                            )
+                            PixelRpgIconButton(
+                                icon = PixelIconKind.SEARCH,
+                                contentDescription = "Przejdź do strony",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                onClick = { showPdfJump = true }
+                            )
+                            PixelRpgIconButton(
+                                icon = PixelIconKind.BOOK,
+                                contentDescription = "Rozkładówka PDF",
+                                active = pdfSpread,
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                onClick = { togglePdfSpread() }
+                            )
+                        }
+                        PixelRpgIconButton(
+                            icon = PixelIconKind.HOURGLASS,
+                            contentDescription = "Timer skupienia i dźwięki tła",
+                            active = focusTimerRunning || (ambientActive && ambientPreset != AmbientSoundPreset.OFF),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            onClick = { showFocusTimerDialog = true }
+                        )
+                    } else if (book.format == "cbz") {
+                        if (availableWidthDp >= 980) {
+                            PixelRpgChip(
+                                label = if (mangaRtl) "Kierunek: RTL (Manga)" else "Kierunek: LTR",
+                                selected = mangaRtl,
                                 onClick = {
-                                    showReaderMenu = false
                                     mangaRtl = !mangaRtl
                                     prefs.edit { putBoolean("${book.id}.mangaRtl", mangaRtl) }
                                 }
                             )
-                            DropdownMenuItem(
-                                text = { Text(if (cbzAutoCrop) "Auto-Crop marginesów ✓" else "Auto-Crop marginesów") },
+                            PixelRpgChip(
+                                label = if (cbzAutoCrop) "Auto-Crop: Wł." else "Auto-Crop",
+                                selected = cbzAutoCrop,
                                 onClick = {
-                                    showReaderMenu = false
                                     cbzAutoCrop = !cbzAutoCrop
                                     prefs.edit { putBoolean("${book.id}.cbzAutoCrop", cbzAutoCrop) }
                                 }
                             )
-                        } else {
-                            DropdownMenuItem(text = { Text("Przytnij marginesy") },
-                                onClick = { showReaderMenu = false; showPdfCrop = true })
-                            DropdownMenuItem(text = { Text("Rozpoznaj tekst (OCR)") },
-                                enabled = !pdfOcrBusy,
-                                onClick = { showReaderMenu = false; requestPdfOcr() })
-                            DropdownMenuItem(text = { Text("Przejdź do strony") },
-                                onClick = { showReaderMenu = false; showPdfJump = true })
-                            DropdownMenuItem(text = { Text("Jedna / dwie strony") },
-                                onClick = { showReaderMenu = false; togglePdfSpread() })
+                            PixelRpgIconButton(
+                                icon = PixelIconKind.SEARCH,
+                                contentDescription = "Przejdź do strony",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                onClick = { showCbzJump = true }
+                            )
+                            PixelRpgIconButton(
+                                icon = PixelIconKind.BOOK,
+                                contentDescription = "Rozkładówka CBZ",
+                                active = cbzSpread,
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                onClick = { toggleCbzSpread() }
+                            )
                         }
-                        DropdownMenuItem(
-                            text = { Text(if (bookmarkCompanion) "Tryb 100% Skupienia" else "Pokaż mini-pupila") },
+                        PixelRpgIconButton(
+                            icon = PixelIconKind.HOURGLASS,
+                            contentDescription = "Timer skupienia i dźwięki tła",
+                            active = focusTimerRunning || (ambientActive && ambientPreset != AmbientSoundPreset.OFF),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            onClick = { showFocusTimerDialog = true }
+                        )
+                    }
+                    if (availableWidthDp >= 720) {
+                        if (ambientActive && ambientPreset != AmbientSoundPreset.OFF) {
+                            PixelRpgChip(
+                                label = ambientPreset.label,
+                                selected = true,
+                                leadingIcon = PixelIconKind.SOUND,
+                                onClick = { showFocusTimerDialog = true }
+                            )
+                        }
+                        PixelRpgChip(
+                            label = if (bookmarkCompanion) "Tryb 100% Skupienia" else "Pokaż mini-pupila",
+                            selected = !bookmarkCompanion,
+                            leadingIcon = PixelIconKind.COMPANION,
                             onClick = {
-                                showReaderMenu = false
                                 bookmarkCompanion = !bookmarkCompanion
                                 prefs.edit { putBoolean("bookmarkCompanion", bookmarkCompanion) }
                             }
                         )
-                        DropdownMenuItem(
-                            text = { Text("Dźwięki tła (${if (ambientActive) ambientPreset.label else "Cisza"})") },
-                            onClick = {
-                                showReaderMenu = false
-                                showFocusTimerDialog = true
+                    }
+                    if (availableWidthDp < 980) {
+                        Box {
+                            PixelRpgIconButton(
+                                icon = PixelIconKind.MORE,
+                                contentDescription = "Więcej narzędzi",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                onClick = { showReaderMenu = true }
+                            )
+                            DropdownMenu(
+                                expanded = showReaderMenu,
+                                onDismissRequest = { showReaderMenu = false },
+                                shape = RectangleShape,
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(2.dp, MaterialTheme.colorScheme.outline)
+                            ) {
+                                if (book.format == "epub") {
+                                    DropdownMenuItem(
+                                        text = { Text(if (speaking) "Zatrzymaj czytanie" else "Czytaj na głos") },
+                                        onClick = { showReaderMenu = false; readAloud() }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Dodaj zakładkę") },
+                                        onClick = { showReaderMenu = false; addCurrentBookmark() }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Wyszukaj w książce") },
+                                        onClick = { showReaderMenu = false; showSearch = true }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Spis treści") },
+                                        onClick = { showReaderMenu = false; showToc = true }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Zakładki") },
+                                        onClick = { showReaderMenu = false; showBookmarks = true }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Notatki i zaznaczenia") },
+                                        onClick = { showReaderMenu = false; showNotes = true }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Słownik i fiszki ($flashcardCount)") },
+                                        onClick = { showReaderMenu = false; openInlineDictionary(selectionSnippet) }
+                                    )
+                                } else if (book.format == "cbz") {
+                                    DropdownMenuItem(
+                                        text = { Text("Przejdź do strony") },
+                                        onClick = { showReaderMenu = false; showCbzJump = true }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Jedna / dwie strony") },
+                                        onClick = { showReaderMenu = false; toggleCbzSpread() }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(if (mangaRtl) "Kierunek: RTL (Manga) ✓" else "Kierunek: RTL (Manga)") },
+                                        onClick = {
+                                            showReaderMenu = false
+                                            mangaRtl = !mangaRtl
+                                            prefs.edit { putBoolean("${book.id}.mangaRtl", mangaRtl) }
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(if (cbzAutoCrop) "Auto-Crop marginesów ✓" else "Auto-Crop marginesów") },
+                                        onClick = {
+                                            showReaderMenu = false
+                                            cbzAutoCrop = !cbzAutoCrop
+                                            prefs.edit { putBoolean("${book.id}.cbzAutoCrop", cbzAutoCrop) }
+                                        }
+                                    )
+                                } else {
+                                    DropdownMenuItem(
+                                        text = { Text("Przytnij marginesy") },
+                                        onClick = { showReaderMenu = false; showPdfCrop = true }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Rozpoznaj tekst (OCR)") },
+                                        enabled = !pdfOcrBusy,
+                                        onClick = { showReaderMenu = false; requestPdfOcr() }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Przejdź do strony") },
+                                        onClick = { showReaderMenu = false; showPdfJump = true }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Jedna / dwie strony") },
+                                        onClick = { showReaderMenu = false; togglePdfSpread() }
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text(if (bookmarkCompanion) "Tryb 100% Skupienia" else "Pokaż mini-pupila") },
+                                    onClick = {
+                                        showReaderMenu = false
+                                        bookmarkCompanion = !bookmarkCompanion
+                                        prefs.edit { putBoolean("bookmarkCompanion", bookmarkCompanion) }
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Dźwięki tła (${if (ambientActive) ambientPreset.label else "Cisza"})") },
+                                    onClick = {
+                                        showReaderMenu = false
+                                        showFocusTimerDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (showTimeline) "Ukryj postęp" else "Pokaż postęp") },
+                                    onClick = {
+                                        showReaderMenu = false
+                                        showTimeline = !showTimeline
+                                        prefs.edit { putBoolean("timeline", showTimeline) }
+                                    }
+                                )
                             }
-                        )
-                        DropdownMenuItem(text = { Text(if (showTimeline) "Ukryj postęp" else "Pokaż postęp") },
+                        }
+                    } else {
+                        PixelRpgIconButton(
+                            icon = PixelIconKind.SCROLL,
+                            contentDescription = if (showTimeline) "Ukryj postęp" else "Pokaż postęp",
+                            active = showTimeline,
+                            tint = MaterialTheme.colorScheme.onSurface,
                             onClick = {
-                                showReaderMenu = false
                                 showTimeline = !showTimeline
                                 prefs.edit { putBoolean("timeline", showTimeline) }
-                            })
+                            }
+                        )
                     }
+                    PixelRpgIconButton(
+                        icon = PixelIconKind.SPARK,
+                        contentDescription = "Tryb skupienia",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        onClick = { focusMode = true }
+                    )
                 }
-            } else {
-                IconButton(onClick = {
-                    showTimeline = !showTimeline
-                    prefs.edit { putBoolean("timeline", showTimeline) }
-                }) {
-                    Icon(Icons.Rounded.Timeline,
-                        if (showTimeline) "Ukryj postęp" else "Pokaż postęp", tint = foreground)
-                }
-            }
-            IconButton(onClick = { focusMode = true }) {
-                Icon(Icons.Rounded.Fullscreen, "Tryb skupienia", tint = foreground)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .background(MaterialTheme.colorScheme.outline)
+                )
             }
         }
         if (focusMode) Row(
-            Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.End
         ) {
-            TextButton(onClick = { focusMode = false }) {
-                Icon(Icons.Rounded.FullscreenExit, "Pokaż sterowanie", tint = foreground)
-                Text("Pokaż menu", fontSize = 11.sp, color = foreground)
-            }
+            PixelRpgButton(
+                text = "Pokaż menu",
+                icon = PixelIconKind.SETTINGS,
+                primary = false,
+                onClick = { focusMode = false }
+            )
         }
-        if (!focusMode) HorizontalDivider(color = foreground.copy(alpha = .09f))
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (book.format) {
                 "epub" -> if (archive != null) {
@@ -1689,7 +1837,7 @@ fun ReaderScreen(
                 )
             }
             if (!focusMode && book.format == "epub" && chapterFootnotes.isNotEmpty() && selectionSnippet.isBlank()) {
-                Surface(
+                PixelPanelSurface(
                     onClick = {
                         noteReaderActivity()
                         activeFootnote = chapterFootnotes.firstOrNull()
@@ -1697,143 +1845,205 @@ fun ReaderScreen(
                         showAllChapterFootnotes = chapterFootnotes.size > 1
                         showFootnote = true
                     },
-                    shape = RoundedCornerShape(0.dp),
-                    color = background.copy(alpha = 0.94f),
-                    border = BorderStroke(1.5.dp, readerAccent.copy(alpha = 0.78f)),
-                    shadowElevation = 2.dp,
+                    containerColor = background.copy(alpha = 0.94f),
+                    borderColor = readerAccent.copy(alpha = 0.85f),
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(start = 12.dp, bottom = 10.dp)
                 ) {
-                    Text(
-                        text = "Przypisy (${chapterFootnotes.size})",
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = readerAccent,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        PixelIcon16(
+                            kind = PixelIconKind.FOOTNOTE,
+                            tint = readerAccent,
+                            secondaryTint = foreground,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "Przypisy (${chapterFootnotes.size})",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = readerAccent
+                        )
+                    }
+                }
+            }
+        }
+        if (!focusMode) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface)
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .background(MaterialTheme.colorScheme.outline)
+                )
+                if (showTimeline && book.format == "epub" && archive != null) {
+                    ReadingTimeline(
+                        progress = ReadingTimelinePosition.progress(chapter, chapterFraction, chapterWords),
+                        subtitle = "Rozdział " + (chapter + 1) + " z " + archive.chapters.size +
+                            "  ·  " + (if (pageMode) "Strona " + (pageIndex + 1) + " z " + pageCount else "Przewijanie"),
+                        foreground = MaterialTheme.colorScheme.onSurface,
+                        accent = MaterialTheme.colorScheme.primary,
+                        onSeek = { seekWholeBook(it) }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
+                if (showTimeline && book.format == "pdf" && pdfCount > 0) {
+                    ReadingTimeline(
+                        progress = if (pdfCount <= 1) 0f else displayedPdfPage.toFloat() / (pdfCount - 1),
+                        subtitle = "PDF  ·  Strona " + (displayedPdfPage + 1) + " z " + pdfCount,
+                        foreground = MaterialTheme.colorScheme.onSurface,
+                        accent = MaterialTheme.colorScheme.primary,
+                        onSeek = { seekWholeBook(it) }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
+                if (showTimeline && book.format == "cbz" && cbzCount > 0) {
+                    ReadingTimeline(
+                        progress = if (cbzCount <= 1) 0f else displayedCbzPage.toFloat() / (cbzCount - 1),
+                        subtitle = if (mangaRtl) "CBZ RTL  ·  Strona " + (displayedCbzPage + 1) + " z " + cbzCount
+                        else "CBZ  ·  Strona " + (displayedCbzPage + 1) + " z " + cbzCount,
+                        foreground = MaterialTheme.colorScheme.onSurface,
+                        accent = MaterialTheme.colorScheme.primary,
+                        onSeek = { seekWholeBook(it) }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
+                if (book.format == "epub" && archive != null) {
+                    val bookProgress = ReadingTimelinePosition.progress(chapter, chapterFraction, chapterWords)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(64.dp)
+                            .padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        PixelRpgButton(
+                            text = if (pageMode) "◀ Strona" else "◀ Poprzedni",
+                            onClick = { turnPage(-1) },
+                            primary = false,
+                            enabled = chapter > 0 || (pageMode && pageIndex > 0)
+                        )
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = if (pageMode) "${pageIndex + 1} / $pageCount · ${(bookProgress * 100).roundToInt()}%"
+                                else "${chapter + 1} / ${archive.chapters.size}",
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            PixelSegmentedProgress(
+                                fraction = bookProgress,
+                                modifier = Modifier
+                                    .widthIn(max = 180.dp)
+                                    .fillMaxWidth()
+                                    .height(10.dp),
+                                segments = 12
+                            )
+                            val totalMinutes = ReadingTime.remainingMinutes(chapterWords, chapter, chapterFraction)
+                                .takeIf { it > 0 } ?: estimateRemainingMinutes(archive.chapters.size, chapter, chapterFraction)
+                            val chapterMinutes = ReadingTime.chapterMinutes(
+                                chapterWords.getOrElse(chapter) { 0 },
+                                chapterFraction
+                            ).takeIf { it > 0 } ?: estimateRemainingMinutes(1, 0, chapterFraction)
+                            if (totalMinutes > 0 || chapterMinutes > 0) {
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = "~${chapterMinutes} min w rozdziale · ~${totalMinutes} min do końca",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        PixelRpgButton(
+                            text = if (pageMode) "Strona ▶" else "Następny ▶",
+                            onClick = { turnPage(1) },
+                            primary = false,
+                            enabled = chapter < archive.chapters.lastIndex || (pageMode && pageIndex < pageCount - 1)
+                        )
+                    }
+                }
+                if (book.format == "pdf") {
+                    SpreadPageFooter(
+                        displayedPage = displayedPdfPage,
+                        totalCount = pdfCount,
+                        twoUp = pdfColumns == 2,
+                        onPrevious = { turnPdf(-1) },
+                        onNext = { turnPdf(1) },
+                        onOpenJump = { showPdfJump = true }
+                    )
+                }
+                if (book.format == "cbz" && cbzCount > 0) {
+                    SpreadPageFooter(
+                        displayedPage = displayedCbzPage,
+                        totalCount = cbzCount,
+                        twoUp = cbzColumns == 2,
+                        onPrevious = { turnCbz(-1) },
+                        onNext = { turnCbz(1) },
+                        onOpenJump = { showCbzJump = true }
                     )
                 }
             }
         }
-        HorizontalDivider(color = foreground.copy(alpha = .09f))
-        if (!focusMode && showTimeline && book.format == "epub" && archive != null) {
-            ReadingTimeline(
-                progress = ReadingTimelinePosition.progress(chapter, chapterFraction, chapterWords),
-                subtitle = "Rozdział " + (chapter + 1) + " z " + archive.chapters.size +
-                    "  ·  " + (if (pageMode) "Strona " + (pageIndex + 1) + " z " + pageCount else "Przewijanie"),
-                foreground = foreground, accent = readerAccent,
-                onSeek = { seekWholeBook(it) }
-            )
-            HorizontalDivider(color = foreground.copy(alpha = .08f))
-        }
-        if (!focusMode && showTimeline && book.format == "pdf" && pdfCount > 0) {
-            ReadingTimeline(
-                progress = if (pdfCount <= 1) 0f else displayedPdfPage.toFloat() / (pdfCount - 1),
-                subtitle = "PDF  ·  Strona " + (displayedPdfPage + 1) + " z " + pdfCount,
-                foreground = foreground, accent = readerAccent,
-                onSeek = { seekWholeBook(it) }
-            )
-            HorizontalDivider(color = foreground.copy(alpha = .08f))
-        }
-        if (!focusMode && showTimeline && book.format == "cbz" && cbzCount > 0) {
-            ReadingTimeline(
-                progress = if (cbzCount <= 1) 0f else displayedCbzPage.toFloat() / (cbzCount - 1),
-                subtitle = if (mangaRtl) "CBZ RTL  ·  Strona " + (displayedCbzPage + 1) + " z " + cbzCount
-                    else "CBZ  ·  Strona " + (displayedCbzPage + 1) + " z " + cbzCount,
-                foreground = foreground, accent = readerAccent,
-                onSeek = { seekWholeBook(it) }
-            )
-            HorizontalDivider(color = foreground.copy(alpha = .08f))
-        }
-        if (!focusMode && book.format == "epub" && archive != null) {
-            Row(
-                Modifier.fillMaxWidth().height(61.dp).padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
-            ) {
-                TextButton(onClick = { turnPage(-1) }, enabled = chapter > 0 || (pageMode && pageIndex > 0)) {
-                    Icon(Icons.Rounded.ChevronLeft, null, tint = readerAccent)
-                    Text(if (pageMode) "Strona" else "Poprzedni", color = readerAccent, fontSize = 12.sp)
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(if (pageMode) "${pageIndex + 1} / $pageCount · ${(ReadingTimelinePosition.progress(chapter, chapterFraction, chapterWords) * 100).roundToInt()}%" else "${chapter + 1} / ${archive.chapters.size}",
-                        color = foreground.copy(alpha = .65f), fontSize = 12.sp)
-                    val totalMinutes = ReadingTime.remainingMinutes(chapterWords, chapter, chapterFraction)
-                        .takeIf { it > 0 } ?: estimateRemainingMinutes(archive.chapters.size, chapter, chapterFraction)
-                    val chapterMinutes = ReadingTime.chapterMinutes(
-                        chapterWords.getOrElse(chapter) { 0 },
-                        chapterFraction
-                    ).takeIf { it > 0 } ?: estimateRemainingMinutes(1, 0, chapterFraction)
-                    if (totalMinutes > 0 || chapterMinutes > 0) {
-                        Text(
-                            "~${chapterMinutes} min w rozdziale · ~${totalMinutes} min do końca",
-                            color = foreground.copy(alpha = .55f),
-                            fontSize = 10.sp
-                        )
-                    }
-                }
-                TextButton(onClick = {
-                    turnPage(1)
-                }, enabled = chapter < archive.chapters.lastIndex || (pageMode && pageIndex < pageCount - 1)) {
-                    Text(if (pageMode) "Strona" else "Następny", color = readerAccent, fontSize = 12.sp)
-                    Icon(Icons.Rounded.ChevronRight, null, tint = readerAccent)
-                }
-            }
-        }
-        if (!focusMode && book.format == "pdf") {
-            SpreadPageFooter(
-                displayedPage = displayedPdfPage,
-                totalCount = pdfCount,
-                twoUp = pdfColumns == 2,
-                foreground = foreground,
-                onPrevious = { turnPdf(-1) },
-                onNext = { turnPdf(1) },
-                onOpenJump = { showPdfJump = true }
-            )
-        }
-        if (!focusMode && book.format == "cbz" && cbzCount > 0) {
-            SpreadPageFooter(
-                displayedPage = displayedCbzPage,
-                totalCount = cbzCount,
-                twoUp = cbzColumns == 2,
-                foreground = foreground,
-                onPrevious = { turnCbz(-1) },
-                onNext = { turnCbz(1) },
-                onOpenJump = { showCbzJump = true }
-            )
-        }
     }
     if (book.format == "epub" && selectionSnippet.isNotBlank() && !showDictionary && !showNoteEditor) {
-        Surface(
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 78.dp, start = 16.dp, end = 16.dp),
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surface,
-            shadowElevation = 6.dp,
-            border = BorderStroke(1.dp, readerAccent.copy(alpha = 0.5f))
+        PixelPanelSurface(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 78.dp, start = 16.dp, end = 16.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            borderColor = MaterialTheme.colorScheme.outline
         ) {
             Row(
-                Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                modifier = Modifier
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                TextButton(onClick = {
-                    val word = selectionSnippet.split(Regex("\\s+")).firstOrNull().orEmpty()
-                    openInlineDictionary(word)
-                }) {
-                    Text("Słownik: ${selectionSnippet.take(18)}", fontSize = 12.sp)
-                }
-                TextButton(onClick = {
-                    selectedQuote = selectionSnippet
-                    noteDraft = ""
-                    noteColor = "yellow"
-                    editingNoteId = null
-                    showNoteEditor = true
-                }) {
-                    Text("Notatka", fontSize = 12.sp)
-                }
-                IconButton(onClick = { selectionSnippet = "" }, modifier = Modifier.size(28.dp)) {
-                    Icon(Icons.Rounded.Close, "Zamknij pasek zaznaczenia", modifier = Modifier.size(16.dp))
-                }
+                PixelRpgButton(
+                    text = "Słownik: ${selectionSnippet.take(18)}",
+                    icon = PixelIconKind.DICTIONARY,
+                    primary = true,
+                    onClick = {
+                        val word = selectionSnippet.split(Regex("\\s+")).firstOrNull().orEmpty()
+                        openInlineDictionary(word)
+                    }
+                )
+                PixelRpgButton(
+                    text = "Notatka",
+                    icon = PixelIconKind.EDIT,
+                    primary = false,
+                    onClick = {
+                        selectedQuote = selectionSnippet
+                        noteDraft = ""
+                        noteColor = "yellow"
+                        editingNoteId = null
+                        showNoteEditor = true
+                    }
+                )
+                PixelRpgIconButton(
+                    icon = PixelIconKind.CLOSE,
+                    contentDescription = "Zamknij pasek zaznaczenia",
+                    onClick = { selectionSnippet = "" }
+                )
             }
         }
     }
@@ -1858,42 +2068,66 @@ fun ReaderScreen(
             onDismiss = { showPdfThumbnails = false }
         )
     }
-    if (showPdfCrop && book.format == "pdf") AlertDialog(
-        onDismissRequest = { showPdfCrop = false },
-        title = { Text("Przycinanie marginesów PDF") },
-        text = {
-            Column {
-                Text("Odetnij puste brzegi stron — przydatne na tablecie 13″. Wartość jest zapisywana tylko dla tej książki.")
-                Spacer(Modifier.height(14.dp))
-                Text("Przycięcie: ${pdfCrop.roundToInt()}% z każdej strony")
-                Slider(value = pdfCrop, onValueChange = {
+    if (showPdfCrop && book.format == "pdf") {
+        ReaderRpgDialog(
+            onDismiss = { showPdfCrop = false },
+            title = "Przycinanie marginesów PDF",
+            icon = PixelIconKind.SETTINGS,
+            actions = {
+                PixelRpgButton(
+                    text = "Reset",
+                    onClick = { pdfCrop = 0f; storeInt("pdfCrop", 0) },
+                    primary = false
+                )
+                PixelRpgButton(
+                    text = "Gotowe",
+                    onClick = { showPdfCrop = false },
+                    primary = true
+                )
+            }
+        ) {
+            Text(
+                text = "Odetnij puste brzegi stron — przydatne na tablecie 13″. Wartość jest zapisywana tylko dla tej książki.",
+                fontSize = 12.sp
+            )
+            Text("Przycięcie: ${pdfCrop.roundToInt()}% z każdej strony", fontSize = 12.sp)
+            PixelRpgSlider(
+                value = pdfCrop,
+                onValueChange = {
                     pdfCrop = it
                     storeInt("pdfCrop", it.roundToInt())
-                }, valueRange = 0f..12f)
-                OutlinedButton(
-                    enabled = !pdfCropBusy,
-                    onClick = {
-                        pdfCropBusy = true
-                        scope.launch {
-                            try {
-                                val suggested = withContext(Dispatchers.IO) {
-                                    val bitmap = PdfTextTools.render(File(book.filePath), displayedPdfPage, 950)
-                                    try { PdfTextTools.suggestedCrop(bitmap) }
-                                    finally { bitmap.recycle() }
-                                }
-                                pdfCrop = suggested
-                                storeInt("pdfCrop", suggested.roundToInt())
-                            } finally { pdfCropBusy = false }
-                        }
+                },
+                valueRange = 0f..12f,
+                segments = 12,
+                modifier = Modifier.fillMaxWidth()
+            )
+            PixelRpgButton(
+                text = if (pdfCropBusy) "Analizuję stronę…" else "Automatycznie dobierz margines",
+                icon = PixelIconKind.SPARK,
+                primary = false,
+                enabled = !pdfCropBusy,
+                onClick = {
+                    pdfCropBusy = true
+                    scope.launch {
+                        try {
+                            val suggested = withContext(Dispatchers.IO) {
+                                val bitmap = PdfTextTools.render(File(book.filePath), displayedPdfPage, 950)
+                                try { PdfTextTools.suggestedCrop(bitmap) }
+                                finally { bitmap.recycle() }
+                            }
+                            pdfCrop = suggested
+                            storeInt("pdfCrop", suggested.roundToInt())
+                        } finally { pdfCropBusy = false }
                     }
-                ) { Text(if (pdfCropBusy) "Analizuję stronę…" else "Automatycznie dobierz margines") }
-                Text("W przypadku ilustracji przy brzegu strony zmniejsz przycięcie.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-            }
-        },
-        confirmButton = { TextButton(onClick = { showPdfCrop = false }) { Text("Gotowe") } },
-        dismissButton = { TextButton(onClick = { pdfCrop = 0f; storeInt("pdfCrop", 0) }) { Text("Reset") } }
-    )
+                }
+            )
+            Text(
+                text = "W przypadku ilustracji przy brzegu strony zmniejsz przycięcie.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 11.sp
+            )
+        }
+    }
 
     if (showPdfOcr && book.format == "pdf") ReaderSidePanel(
         title = "Tekst ze strony PDF (OCR offline)",
@@ -1907,62 +2141,94 @@ fun ReaderScreen(
             Text(pdfOcrText, color = foreground, fontSize = 15.sp, lineHeight = 23.sp)
         }
         Spacer(Modifier.height(15.dp))
-        OutlinedButton(onClick = {
-            val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
-                as android.content.ClipboardManager
-            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Librarium OCR", pdfOcrText))
-        }) { Text("Kopiuj rozpoznany tekst") }
-    }
-    if (showDictionary) AlertDialog(
-        onDismissRequest = { showDictionary = false },
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Słownik i fiszki", modifier = Modifier.weight(1f))
-                Text("${flashcardCount} fiszek", fontSize = 11.sp, color = readerAccent)
+        PixelRpgButton(
+            text = "Kopiuj rozpoznany tekst",
+            icon = PixelIconKind.SCROLL,
+            primary = false,
+            onClick = {
+                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                    as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Librarium OCR", pdfOcrText))
             }
-        },
-        text = {
-            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                OutlinedTextField(
+        )
+    }
+    if (showDictionary) {
+        ReaderRpgDialog(
+            onDismiss = { showDictionary = false },
+            title = "Słownik i fiszki",
+            subtitle = "${flashcardCount} fiszek",
+            icon = PixelIconKind.DICTIONARY,
+            actions = {
+                PixelRpgButton(
+                    text = "Zamknij",
+                    onClick = { showDictionary = false },
+                    primary = true
+                )
+            }
+        ) {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PixelRpgTextField(
                     value = dictionaryWord,
                     onValueChange = { dictionaryWord = it.take(120) },
-                    label = { Text("Słowo / pojęcie") },
-                    singleLine = true,
+                    label = "Słowo / pojęcie",
                     modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    PixelRpgButton(
+                        text = "Szukaj",
+                        icon = PixelIconKind.SEARCH,
+                        primary = false,
                         enabled = dictionaryWord.isNotBlank(),
                         onClick = { openInlineDictionary(dictionaryWord) }
-                    ) { Text("Szukaj") }
+                    )
                     if (flashcardCount > 0) {
-                        OutlinedButton(onClick = {
-                            showDictionary = false
-                            startFlashcardQuiz()
-                        }) { Text("Quiz fiszek (+5 min XP)") }
+                        PixelRpgButton(
+                            text = "Quiz fiszek (+5 min XP)",
+                            icon = PixelIconKind.SPARK,
+                            primary = false,
+                            onClick = {
+                                showDictionary = false
+                                startFlashcardQuiz()
+                            }
+                        )
                     }
                 }
-                Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
+                PixelRpgTextField(
                     value = dictionaryDefinition,
                     onValueChange = { dictionaryDefinition = it.take(800) },
-                    label = { Text("Definicja / notatka do fiszki") },
-                    placeholder = {
-                        Text("Brak hasła w słowniku offline — wpisz własną definicję lub sprawdź Wikisłownik.")
-                    },
-                    minLines = 2,
+                    label = "Definicja / notatka do fiszki",
+                    singleLine = false,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(Modifier.height(10.dp))
+                if (dictionaryDefinition.isBlank()) {
+                    Text(
+                        text = "Brak hasła w słowniku offline — wpisz własną definicję lub sprawdź Wikisłownik.",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 Text(
-                    "Leksykon wbudowany: ${BuiltinOfflineLexicon.size} haseł · Słownik własny: ${db.dictionarySize()}",
+                    text = "Leksykon wbudowany: ${BuiltinOfflineLexicon.size} haseł · Słownik własny: ${db.dictionarySize()}",
                     fontSize = 10.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Button(
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    PixelRpgButton(
+                        text = if (dictionaryFlashcardSaved) "Zapisano fiszkę ✓" else "Dodaj do fiszek",
+                        icon = PixelIconKind.PLUS,
+                        primary = true,
                         enabled = dictionaryWord.isNotBlank(),
                         onClick = {
                             val def = dictionaryDefinition.ifBlank {
@@ -1973,60 +2239,109 @@ fun ReaderScreen(
                             flashcardCount = db.flashcardCount()
                             dictionaryFlashcardSaved = true
                         }
-                    ) { Text(if (dictionaryFlashcardSaved) "Zapisano fiszkę ✓" else "Dodaj do fiszek") }
-                    TextButton(
+                    )
+                    PixelRpgButton(
+                        text = "Wikisłownik",
+                        icon = PixelIconKind.DISCOVER,
+                        primary = false,
                         enabled = dictionaryWord.isNotBlank(),
                         onClick = {
                             runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW,
-                                    ("https://pl.wiktionary.org/wiki/" + Uri.encode(dictionaryWord.take(100))).toUri()))
+                                context.startActivity(
+                                    Intent(
+                                        Intent.ACTION_VIEW,
+                                        ("https://pl.wiktionary.org/wiki/" + Uri.encode(dictionaryWord.take(100))).toUri()
+                                    )
+                                )
                             }
                         }
-                    ) { Text("Wikisłownik") }
+                    )
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = { showDictionary = false }) { Text("Zamknij") } }
-    )
+        }
+    }
     if (showFlashcardQuiz) {
         val currentCard = quizCards.getOrNull(quizIndex)
-        AlertDialog(
-            onDismissRequest = { showFlashcardQuiz = false },
-            title = {
-                Text(
-                    if (currentCard != null) "Quiz fiszek (${quizIndex + 1}/${quizCards.size})"
-                    else "Quiz fiszek ukończony"
+        ReaderRpgDialog(
+            onDismiss = { showFlashcardQuiz = false },
+            title = if (currentCard != null) "Quiz fiszek (${quizIndex + 1}/${quizCards.size})"
+            else "Quiz fiszek ukończony",
+            icon = PixelIconKind.SPARK,
+            actions = {
+                PixelRpgButton(
+                    text = "Zamknij",
+                    onClick = { showFlashcardQuiz = false },
+                    primary = false
                 )
-            },
-            text = {
-                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                    if (currentCard == null) {
+            }
+        ) {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (quizCards.isNotEmpty()) {
+                    val quizFraction = ((quizIndex.coerceAtMost(quizCards.size)).toFloat() / quizCards.size.toFloat())
+                    PixelSegmentedProgress(
+                        fraction = quizFraction,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(12.dp),
+                        segments = quizCards.size.coerceIn(4, 14)
+                    )
+                }
+                if (currentCard == null) {
+                    Text(
+                        text = if (quizCards.isEmpty()) "Brak zapisanych fiszek. Dodaj słówka ze słownika w czytniku."
+                        else "Powtórzono $quizReviewedCount fiszek! Zdobyto +5 min XP."
+                    )
+                } else {
+                    Text(
+                        text = currentCard.term,
+                        fontFamily = FontFamily.Serif,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    if (currentCard.bookTitle.isNotBlank()) {
                         Text(
-                            if (quizCards.isEmpty()) "Brak zapisanych fiszek. Dodaj słówka ze słownika w czytniku."
-                            else "Powtórzono $quizReviewedCount fiszek! Zdobyto +5 min XP."
+                            text = "Z: ${currentCard.bookTitle}",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.primary
                         )
-                    } else {
-                        Text(
-                            currentCard.term,
-                            fontFamily = FontFamily.Serif,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        if (currentCard.bookTitle.isNotBlank()) {
-                            Text("Z: ${currentCard.bookTitle}", fontSize = 11.sp, color = readerAccent)
+                    }
+                    if (quizShowAnswer) {
+                        PixelPanelSurface(
+                            modifier = Modifier.fillMaxWidth(),
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            borderColor = MaterialTheme.colorScheme.outlineVariant
+                        ) {
+                            Text(
+                                text = currentCard.definition,
+                                fontSize = 15.sp,
+                                lineHeight = 22.sp,
+                                modifier = Modifier.padding(12.dp)
+                            )
                         }
-                        Spacer(Modifier.height(12.dp))
-                        if (quizShowAnswer) {
-                            Text(currentCard.definition, fontSize = 15.sp, lineHeight = 22.sp)
-                            Spacer(Modifier.height(12.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(onClick = {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            PixelRpgButton(
+                                text = "Powtórzę",
+                                primary = false,
+                                onClick = {
                                     db.reviewFlashcard(currentCard.id, remembered = false)
                                     quizReviewedCount++
                                     quizShowAnswer = false
                                     quizIndex++
-                                }) { Text("Powtórzę") }
-                                Button(onClick = {
+                                }
+                            )
+                            PixelRpgButton(
+                                text = "Pamiętam",
+                                icon = PixelIconKind.SPARK,
+                                primary = true,
+                                onClick = {
                                     db.reviewFlashcard(currentCard.id, remembered = true)
                                     quizReviewedCount++
                                     quizShowAnswer = false
@@ -2036,43 +2351,85 @@ fun ReaderScreen(
                                         localRpgBanner = "✦ Quiz fiszek ukończony! +5 min XP"
                                     }
                                     quizIndex++
-                                }) { Text("Pamiętam") }
-                            }
-                        } else {
-                            Button(onClick = { quizShowAnswer = true }) { Text("Pokaż definicję") }
+                                }
+                            )
                         }
+                    } else {
+                        PixelRpgButton(
+                            text = "Pokaż definicję",
+                            icon = PixelIconKind.DICTIONARY,
+                            primary = true,
+                            onClick = { quizShowAnswer = true }
+                        )
                     }
                 }
-            },
-            confirmButton = { TextButton(onClick = { showFlashcardQuiz = false }) { Text("Zamknij") } }
-        )
+            }
+        }
     }
-    if (showFocusTimerDialog) AlertDialog(
-        onDismissRequest = { showFocusTimerDialog = false },
-        title = { Text("Minutnik skupienia i dźwięki tła") },
-        text = {
-            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+    if (showFocusTimerDialog) {
+        ReaderRpgDialog(
+            onDismiss = { showFocusTimerDialog = false },
+            title = "Minutnik skupienia i dźwięki tła",
+            icon = PixelIconKind.HOURGLASS,
+            actions = {
+                PixelRpgButton(
+                    text = "Anuluj",
+                    onClick = { showFocusTimerDialog = false },
+                    primary = false
+                )
+                if (focusTimerRunning) {
+                    PixelRpgButton(
+                        text = "Zatrzymaj",
+                        icon = PixelIconKind.CLOSE,
+                        primary = true,
+                        onClick = {
+                            focusTimerRunning = false
+                            focusSecondsRemaining = 0
+                            showFocusTimerDialog = false
+                        }
+                    )
+                } else {
+                    PixelRpgButton(
+                        text = "Start",
+                        icon = PixelIconKind.HOURGLASS,
+                        primary = true,
+                        onClick = {
+                            focusSecondsRemaining = focusTimerMinutes * 60
+                            focusTimerRunning = true
+                            showFocusTimerDialog = false
+                        }
+                    )
+                }
+            }
+        ) {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 460.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(
-                    if (focusTimerRunning) {
+                    text = if (focusTimerRunning) {
                         "Pozostało: %02d:%02d".format(focusSecondsRemaining / 60, focusSecondsRemaining % 60)
                     } else {
                         "Wybierz czas sesji skupienia. Po ukończeniu sesji otrzymasz bonus XP."
                     },
                     fontSize = 13.sp
                 )
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     listOf(15, 25, 45).forEach { mins ->
-                        FilterChip(
+                        PixelRpgChip(
+                            label = "$mins min",
                             selected = focusTimerMinutes == mins,
                             onClick = { focusTimerMinutes = mins },
-                            label = { Text("$mins min") }
+                            leadingIcon = PixelIconKind.HOURGLASS
                         )
                     }
                 }
-                Spacer(Modifier.height(14.dp))
-                HorizontalDivider()
-                Spacer(Modifier.height(12.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 AmbientSoundscapeControls(
                     selectedPreset = ambientPreset,
                     isPlaying = ambientActive,
@@ -2081,149 +2438,127 @@ fun ReaderScreen(
                     onVolumeChange = ::updateAmbientVolume
                 )
             }
-        },
-        confirmButton = {
-            if (focusTimerRunning) {
-                TextButton(onClick = {
-                    focusTimerRunning = false
-                    focusSecondsRemaining = 0
-                    showFocusTimerDialog = false
-                }) { Text("Zatrzymaj") }
-            } else {
-                TextButton(onClick = {
-                    focusSecondsRemaining = focusTimerMinutes * 60
-                    focusTimerRunning = true
-                    showFocusTimerDialog = false
-                }) { Text("Start") }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = { showFocusTimerDialog = false }) { Text("Anuluj") }
         }
-    )
+    }
     if (showFootnote) {
         val currentNote = activeFootnote
-        AlertDialog(
-            onDismissRequest = { showFootnote = false },
-            shape = RoundedCornerShape(0.dp),
+        ReaderRpgDialog(
+            onDismiss = { showFootnote = false },
+            title = if (showAllChapterFootnotes) "PRZYPISY ROZDZIAŁU (${chapterFootnotes.size})" else "PRZYPIS",
+            icon = PixelIconKind.FOOTNOTE,
             containerColor = background,
-            titleContentColor = foreground,
-            textContentColor = foreground,
-            title = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+            borderColor = readerAccent,
+            titleColor = readerAccent,
+            subtitleColor = foreground.copy(alpha = 0.78f),
+            badge = if (!showAllChapterFootnotes && currentNote != null && currentNote.label.isNotBlank()) {
+                {
+                    Box(
+                        modifier = Modifier
+                            .background(readerAccent.copy(alpha = 0.16f))
+                            .border(1.dp, readerAccent)
+                            .padding(horizontal = 7.dp, vertical = 3.dp)
                     ) {
                         Text(
-                            text = if (showAllChapterFootnotes) "PRZYPISY ROZDZIAŁU (${chapterFootnotes.size})"
-                            else "PRZYPIS",
+                            text = "[${currentNote.label}]",
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 13.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = readerAccent,
-                            letterSpacing = 1.1.sp
+                            color = readerAccent
                         )
-                        if (!showAllChapterFootnotes && currentNote != null && currentNote.label.isNotBlank()) {
-                            Surface(
-                                shape = RoundedCornerShape(0.dp),
-                                color = readerAccent.copy(alpha = 0.16f),
-                                border = BorderStroke(1.dp, readerAccent)
-                            ) {
-                                Text(
-                                    text = "[${currentNote.label}]",
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = readerAccent,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
                     }
-                    HorizontalDivider(color = readerAccent.copy(alpha = 0.45f), thickness = 1.dp)
                 }
-            },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .heightIn(max = 380.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (showAllChapterFootnotes && chapterFootnotes.isNotEmpty()) {
-                        chapterFootnotes.forEachIndexed { idx, item ->
-                            if (idx > 0) {
-                                HorizontalDivider(color = foreground.copy(alpha = 0.14f))
-                            }
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    text = "[${item.label}]",
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = readerAccent
-                                )
-                                Text(
-                                    text = item.text,
-                                    color = foreground,
-                                    fontFamily = FontFamily.Serif,
-                                    fontSize = 15.sp,
-                                    lineHeight = 22.sp
-                                )
-                            }
+            } else null,
+            actions = {
+                if (!showAllChapterFootnotes && chapterFootnotes.size > 1) {
+                    PixelRpgButton(
+                        text = "Wszystkie (${chapterFootnotes.size})",
+                        onClick = { showAllChapterFootnotes = true },
+                        primary = false
+                    )
+                }
+                PixelRpgButton(
+                    text = "Zamknij",
+                    onClick = { showFootnote = false },
+                    primary = true
+                )
+            }
+        ) {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 380.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (showAllChapterFootnotes && chapterFootnotes.isNotEmpty()) {
+                    chapterFootnotes.forEachIndexed { idx, item ->
+                        if (idx > 0) {
+                            HorizontalDivider(color = foreground.copy(alpha = 0.14f))
                         }
-                    } else {
-                        SelectionContainer {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                text = footnoteText.ifBlank { currentNote?.text.orEmpty() },
+                                text = "[${item.label}]",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = readerAccent
+                            )
+                            Text(
+                                text = item.text,
                                 color = foreground,
                                 fontFamily = FontFamily.Serif,
-                                fontSize = 16.sp,
-                                lineHeight = 24.sp
+                                fontSize = 15.sp,
+                                lineHeight = 22.sp
                             )
                         }
                     }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showFootnote = false }) {
-                    Text("Zamknij", color = readerAccent, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                if (!showAllChapterFootnotes && chapterFootnotes.size > 1) {
-                    TextButton(onClick = { showAllChapterFootnotes = true }) {
-                        Text("Wszystkie (${chapterFootnotes.size})", color = foreground.copy(alpha = 0.85f))
+                } else {
+                    SelectionContainer {
+                        Text(
+                            text = footnoteText.ifBlank { currentNote?.text.orEmpty() },
+                            color = foreground,
+                            fontFamily = FontFamily.Serif,
+                            fontSize = 16.sp,
+                            lineHeight = 24.sp
+                        )
                     }
                 }
             }
-        )
+        }
     }
     if (showNotes && archive != null) ReaderSidePanel(
         title = "Notatki na marginesie", background = background, foreground = foreground,
         onDismiss = { showNotes = false }
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = {
-                showNotes = false
-                selectedQuote = ""
-                noteDraft = ""
-                noteColor = "yellow"
-                editingNoteId = null
-                showNoteEditor = true
-                webView?.evaluateJavascript("window.getSelection().toString().slice(0,2000)") { raw ->
-                    selectedQuote = runCatching { org.json.JSONArray("[$raw]").optString(0) }.getOrDefault("").trim()
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            PixelRpgButton(
+                text = "Dodaj notatkę",
+                icon = PixelIconKind.PLUS,
+                primary = true,
+                onClick = {
+                    showNotes = false
+                    selectedQuote = ""
+                    noteDraft = ""
+                    noteColor = "yellow"
+                    editingNoteId = null
+                    showNoteEditor = true
+                    webView?.evaluateJavascript("window.getSelection().toString().slice(0,2000)") { raw ->
+                        selectedQuote = runCatching { org.json.JSONArray("[$raw]").optString(0) }.getOrDefault("").trim()
+                    }
                 }
-            }) { Text("Dodaj notatkę") }
-            OutlinedButton(
+            )
+            PixelRpgButton(
+                text = "Eksportuj notatki (.md)",
+                icon = PixelIconKind.SCROLL,
+                primary = false,
                 enabled = notes.isNotEmpty(),
                 onClick = {
                     val safeName = book.title.replace(Regex("[^\\p{L}\\p{N}._-]+"), "_").trim('_').ifBlank { "notatki" }
                     exportNotesLauncher.launch("${safeName}_notatki.md")
                 }
-            ) { Text("Eksportuj notatki (.md)") }
+            )
         }
         if (notesExportFeedback.isNotBlank()) {
             Spacer(Modifier.height(6.dp))
@@ -2243,98 +2578,166 @@ fun ReaderScreen(
             if (note.quote.isNotBlank()) Text("„${note.quote}”", color = foreground,
                 fontFamily = FontFamily.Serif, fontSize = 15.sp, lineHeight = 22.sp)
             if (note.comment.isNotBlank()) Text(note.comment, color = foreground, fontSize = 14.sp)
-            Row {
-                TextButton(onClick = {
-                    showNotes = false
-                    if (note.chapter != chapter) changeChapter(note.chapter)
-                    chapterFraction = note.fraction.coerceIn(0f, 1f)
-                    persistFraction()
-                    if (pageMode) {
-                        pageIndex = ReadingPosition.page(chapterFraction, pageCount)
-                        webView?.postDelayed({
-                            webView?.evaluateJavascript("window.scrollTo($pageIndex * window.innerWidth,0)",null)
-                        }, 220)
-                    } else {
-                        val f = chapterFraction
-                        webView?.postDelayed({
-                            webView?.evaluateJavascript("(function(){var d=document.scrollingElement||document.documentElement;window.scrollTo(0,Math.round($f*Math.max(0,d.scrollHeight-window.innerHeight)));})()",null)
-                        }, 220)
+            Spacer(Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                PixelRpgButton(
+                    text = "Przejdź",
+                    primary = false,
+                    onClick = {
+                        showNotes = false
+                        if (note.chapter != chapter) changeChapter(note.chapter)
+                        chapterFraction = note.fraction.coerceIn(0f, 1f)
+                        persistFraction()
+                        if (pageMode) {
+                            pageIndex = ReadingPosition.page(chapterFraction, pageCount)
+                            webView?.postDelayed({
+                                webView?.evaluateJavascript("window.scrollTo($pageIndex * window.innerWidth,0)", null)
+                            }, 220)
+                        } else {
+                            val f = chapterFraction
+                            webView?.postDelayed({
+                                webView?.evaluateJavascript("(function(){var d=document.scrollingElement||document.documentElement;window.scrollTo(0,Math.round($f*Math.max(0,d.scrollHeight-window.innerHeight)));})()", null)
+                            }, 220)
+                        }
                     }
-                }) { Text("Przejdź") }
-                TextButton(onClick = {
-                    showNotes = false
-                    editingNoteId = note.id
-                    selectedQuote = note.quote
-                    noteDraft = note.comment
-                    noteColor = note.highlightColor
-                    showNoteEditor = true
-                }) { Text("Edytuj") }
-                TextButton(onClick = {
-                    db.deleteReaderNote(note.id)
-                    notes = db.readerNotes(book.id)
-                    webView?.evaluateJavascript(ReadingHighlights.script(notes, chapter), null)
-                }) { Text("Usuń") }
+                )
+                PixelRpgButton(
+                    text = "Edytuj",
+                    icon = PixelIconKind.EDIT,
+                    primary = false,
+                    onClick = {
+                        showNotes = false
+                        editingNoteId = note.id
+                        selectedQuote = note.quote
+                        noteDraft = note.comment
+                        noteColor = note.highlightColor
+                        showNoteEditor = true
+                    }
+                )
+                PixelRpgButton(
+                    text = "Usuń",
+                    icon = PixelIconKind.TRASH,
+                    primary = false,
+                    onClick = {
+                        db.deleteReaderNote(note.id)
+                        notes = db.readerNotes(book.id)
+                        webView?.evaluateJavascript(ReadingHighlights.script(notes, chapter), null)
+                    }
+                )
             }
             Spacer(Modifier.height(9.dp))
         }
     }
-    if (showNoteEditor && archive != null) AlertDialog(
-        onDismissRequest = { showNoteEditor = false },
-        title = { Text(if (editingNoteId == null) "Zaznaczenie i komentarz" else "Edytuj notatkę") },
-        text = {
-            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                if (selectedQuote.isBlank()) Text(
-                    "Zaznacz fragment w książce przed otwarciem panelu lub dodaj notatkę do bieżącej strony.",
-                    fontSize = 12.sp
-                ) else Text("„$selectedQuote”", fontFamily = FontFamily.Serif, fontSize = 14.sp)
-                Spacer(Modifier.height(12.dp))
+    if (showNoteEditor && archive != null) {
+        ReaderRpgDialog(
+            onDismiss = { showNoteEditor = false },
+            title = if (editingNoteId == null) "Zaznaczenie i komentarz" else "Edytuj notatkę",
+            icon = PixelIconKind.EDIT,
+            actions = {
+                PixelRpgButton(
+                    text = "Anuluj",
+                    onClick = { showNoteEditor = false; showNotes = true },
+                    primary = false
+                )
+                PixelRpgButton(
+                    text = "Zapisz",
+                    enabled = noteDraft.isNotBlank() || selectedQuote.isNotBlank(),
+                    primary = true,
+                    onClick = {
+                        val toUpdate = editingNoteId
+                        if (toUpdate == null) db.addReaderNote(
+                            book.id, chapter, chapterFraction, selectedQuote, noteDraft, noteColor
+                        ) else {
+                            db.updateReaderNote(toUpdate, book.id, noteDraft)
+                            db.setNoteColor(toUpdate, book.id, noteColor)
+                        }
+                        editingNoteId = null
+                        notes = db.readerNotes(book.id)
+                        webView?.evaluateJavascript(ReadingHighlights.script(notes, chapter), null)
+                        showNoteEditor = false
+                        showNotes = true
+                    }
+                )
+            }
+        ) {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (selectedQuote.isBlank()) {
+                    Text(
+                        text = "Zaznacz fragment w książce przed otwarciem panelu lub dodaj notatkę do bieżącej strony.",
+                        fontSize = 12.sp
+                    )
+                } else {
+                    Text("„$selectedQuote”", fontFamily = FontFamily.Serif, fontSize = 14.sp)
+                }
                 Text("Kolor podkreślenia", fontSize = 12.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    listOf("yellow" to "Żółty", "mint" to "Miętowy",
-                        "rose" to "Różowy", "blue" to "Niebieski").forEach { (code, label) ->
-                        FilterChip(selected = noteColor == code, onClick = { noteColor = code },
-                            label = { Text(label, fontSize = 10.sp) })
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        "yellow" to "Żółty",
+                        "mint" to "Miętowy",
+                        "rose" to "Różowy",
+                        "blue" to "Niebieski"
+                    ).forEach { (code, label) ->
+                        PixelRpgChip(
+                            label = label,
+                            selected = noteColor == code,
+                            onClick = { noteColor = code }
+                        )
                     }
                 }
-                OutlinedTextField(value = noteDraft, onValueChange = { noteDraft = it.take(4000) },
-                    label = { Text("Twoja notatka") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+                PixelRpgTextField(
+                    value = noteDraft,
+                    onValueChange = { noteDraft = it.take(4000) },
+                    label = "Twoja notatka",
+                    singleLine = false,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 if (selectedQuote.isNotBlank()) {
-                    Spacer(Modifier.height(12.dp))
                     Text("Zewnętrzne źródła — otwierają przeglądarkę", fontSize = 11.sp)
-                    Row {
-                        TextButton(onClick = {
-                            val word = selectedQuote.split(Regex("\\s+")).firstOrNull().orEmpty()
-                            openInlineDictionary(word)
-                        }) { Text("Słownik offline") }
-                        TextButton(onClick = {
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW,
-                                    ("https://translate.google.com/?sl=auto&tl=pl&text=" +
-                                        Uri.encode(selectedQuote.take(1200)) + "&op=translate").toUri()))
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        PixelRpgButton(
+                            text = "Słownik offline",
+                            icon = PixelIconKind.DICTIONARY,
+                            primary = false,
+                            onClick = {
+                                val word = selectedQuote.split(Regex("\\s+")).firstOrNull().orEmpty()
+                                openInlineDictionary(word)
                             }
-                        }) { Text("Tłumacz") }
+                        )
+                        PixelRpgButton(
+                            text = "Tłumacz",
+                            icon = PixelIconKind.DISCOVER,
+                            primary = false,
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(
+                                            Intent.ACTION_VIEW,
+                                            ("https://translate.google.com/?sl=auto&tl=pl&text=" +
+                                                Uri.encode(selectedQuote.take(1200)) + "&op=translate").toUri()
+                                        )
+                                    )
+                                }
+                            }
+                        )
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(enabled = noteDraft.isNotBlank() || selectedQuote.isNotBlank(), onClick = {
-                val toUpdate = editingNoteId
-                if (toUpdate == null) db.addReaderNote(book.id, chapter, chapterFraction,
-                    selectedQuote, noteDraft, noteColor)
-                else {
-                    db.updateReaderNote(toUpdate, book.id, noteDraft)
-                    db.setNoteColor(toUpdate, book.id, noteColor)
-                }
-                editingNoteId = null
-                notes = db.readerNotes(book.id)
-                webView?.evaluateJavascript(ReadingHighlights.script(notes, chapter), null)
-                showNoteEditor = false
-                showNotes = true
-            }) { Text("Zapisz") }
-        },
-        dismissButton = { TextButton(onClick = { showNoteEditor = false; showNotes = true }) { Text("Anuluj") } }
-    )
+        }
+    }
 
     if (showPdfJump && pdfCount > 0) {
         PageJumpDialog(
@@ -2362,24 +2765,40 @@ fun ReaderScreen(
             onDismiss = { showCbzJump = false }
         )
     }
-    if (showAppearance) AlertDialog(
-        onDismissRequest = { showAppearance = false },
-        title = {
-            Column {
-                Text("Twoja idealna strona", fontFamily = FontFamily.Serif,
-                    fontSize = 25.sp, color = MaterialTheme.colorScheme.onSurface)
-                Text("TYPOGRAFIA I UKŁAD", fontSize = 10.sp, color = Gold, letterSpacing = 1.5.sp)
+    if (showAppearance) {
+        ReaderRpgDialog(
+            onDismiss = { showAppearance = false },
+            title = "Twoja idealna strona",
+            subtitle = "TYPOGRAFIA I UKŁAD",
+            icon = PixelIconKind.PALETTE,
+            maxWidth = 600.dp,
+            actions = {
+                PixelRpgButton(
+                    text = "Gotowe",
+                    onClick = { showAppearance = false },
+                    primary = true
+                )
             }
-        },
-        text = {
-            Column(Modifier.heightIn(max = 540.dp).verticalScroll(rememberScrollState())) {
+        ) {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 500.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text("Szybkie profile czytania", fontWeight = FontWeight.SemiBold)
-                Text("Dopasowane do 13-calowego tabletu; zmiany zapisują się osobno dla książki.",
-                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    text = "Dopasowane do 13-calowego tabletu; zmiany zapisują się osobno dla książki.",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 ReadingPresets.presets.chunked(2).forEach { pair ->
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                         pair.forEach { preset ->
-                            OutlinedButton(
+                            PixelRpgButton(
+                                text = preset.title,
+                                primary = false,
+                                modifier = Modifier.weight(1f),
                                 onClick = {
                                     fontSize = preset.fontPercent.toFloat()
                                     textWidth = preset.textWidthDp.toFloat()
@@ -2393,234 +2812,356 @@ fun ReaderScreen(
                                     storeInt("lineHeight", preset.lineHeightPercent)
                                     storeInt("mode", preset.theme)
                                     storeInt("fontChoice", preset.fontFamily)
-                                }, modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
-                            ) { Text(preset.title, fontSize = 10.sp, maxLines = 2) }
+                                }
+                            )
                         }
+                        if (pair.size < 2) Spacer(Modifier.weight(1f))
                     }
                 }
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick = {
-                        prefs.edit {
-                            putInt("custom.font", fontSize.roundToInt())
-                                .putInt("custom.width", textWidth.roundToInt())
-                                .putInt("custom.margin", innerPadding.roundToInt())
-                                .putInt("custom.line", (lineHeight * 100).roundToInt())
-                                .putInt("custom.family", fontChoice)
-                                .putInt("custom.theme", mode)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    PixelRpgButton(
+                        text = "Zapisz mój profil",
+                        primary = false,
+                        onClick = {
+                            prefs.edit {
+                                putInt("custom.font", fontSize.roundToInt())
+                                    .putInt("custom.width", textWidth.roundToInt())
+                                    .putInt("custom.margin", innerPadding.roundToInt())
+                                    .putInt("custom.line", (lineHeight * 100).roundToInt())
+                                    .putInt("custom.family", fontChoice)
+                                    .putInt("custom.theme", mode)
+                            }
+                            savedPersonalProfile = true
                         }
-                        savedPersonalProfile = true
-                    }) { Text("Zapisz mój profil", fontSize = 11.sp) }
-                    if (savedPersonalProfile) OutlinedButton(onClick = {
-                        fontSize = prefs.getInt("custom.font", 110).toFloat()
-                        textWidth = prefs.getInt("custom.width", 720).toFloat()
-                        innerPadding = prefs.getInt("custom.margin", 28).toFloat()
-                        lineHeight = prefs.getInt("custom.line", 172) / 100f
-                        fontChoice = prefs.getInt("custom.family", 0)
-                        mode = prefs.getInt("custom.theme", 0)
-                        storeInt("font", fontSize.roundToInt())
-                        storeInt("textWidth", textWidth.roundToInt())
-                        storeInt("innerPadding", innerPadding.roundToInt())
-                        storeInt("lineHeight", (lineHeight * 100).roundToInt())
-                        storeInt("fontChoice", fontChoice)
-                        storeInt("mode", mode)
-                    }) { Text("Wczytaj profil", fontSize = 11.sp) }
+                    )
+                    if (savedPersonalProfile) {
+                        PixelRpgButton(
+                            text = "Wczytaj profil",
+                            primary = false,
+                            onClick = {
+                                fontSize = prefs.getInt("custom.font", 110).toFloat()
+                                textWidth = prefs.getInt("custom.width", 720).toFloat()
+                                innerPadding = prefs.getInt("custom.margin", 28).toFloat()
+                                lineHeight = prefs.getInt("custom.line", 172) / 100f
+                                fontChoice = prefs.getInt("custom.family", 0)
+                                mode = prefs.getInt("custom.theme", 0)
+                                storeInt("font", fontSize.roundToInt())
+                                storeInt("textWidth", textWidth.roundToInt())
+                                storeInt("innerPadding", innerPadding.roundToInt())
+                                storeInt("lineHeight", (lineHeight * 100).roundToInt())
+                                storeInt("fontChoice", fontChoice)
+                                storeInt("mode", mode)
+                            }
+                        )
+                    }
                 }
-                Spacer(Modifier.height(12.dp))
                 Text("Tryb czytania", fontWeight = FontWeight.SemiBold)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selected = pageMode, onClick = {
-                        pageMode = true
-                        prefs.edit { putBoolean("pageMode", true) }
-                    }, label = { Text("Strony") })
-                    FilterChip(selected = !pageMode, onClick = {
-                        pageMode = false; prefs.edit { putBoolean("pageMode", false) }
-                    }, label = { Text("Przewijanie") })
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    PixelRpgChip(
+                        label = "Strony",
+                        selected = pageMode,
+                        onClick = {
+                            pageMode = true
+                            prefs.edit { putBoolean("pageMode", true) }
+                        }
+                    )
+                    PixelRpgChip(
+                        label = "Przewijanie",
+                        selected = !pageMode,
+                        onClick = {
+                            pageMode = false
+                            prefs.edit { putBoolean("pageMode", false) }
+                        }
+                    )
                 }
                 if (pageMode) {
-                    Text("Układ książki: ${if (columnCount == 2) "dwie strony" else "jedna strona"}", fontSize = 13.sp)
-                    FilterChip(selected = adaptiveSpread, onClick = {
-                        adaptiveSpread = true
-                        prefs.edit { putBoolean("adaptiveSpread", true) }
-                    }, label = { Text("Automatyczny · szerokość okna") })
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(selected = !adaptiveSpread && requestedSpread, onClick = {
-                            adaptiveSpread = false; requestedSpread = true
-                            prefs.edit {
-                                putBoolean("adaptiveSpread", false)
-                                    .putBoolean("twoPages", true)
+                    Text(
+                        text = "Układ książki: ${if (columnCount == 2) "dwie strony" else "jedna strona"}",
+                        fontSize = 13.sp
+                    )
+                    PixelRpgChip(
+                        label = "Automatyczny · szerokość okna",
+                        selected = adaptiveSpread,
+                        onClick = {
+                            adaptiveSpread = true
+                            prefs.edit { putBoolean("adaptiveSpread", true) }
+                        }
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        PixelRpgChip(
+                            label = "Dwie strony",
+                            selected = !adaptiveSpread && requestedSpread,
+                            onClick = {
+                                adaptiveSpread = false
+                                requestedSpread = true
+                                prefs.edit {
+                                    putBoolean("adaptiveSpread", false)
+                                        .putBoolean("twoPages", true)
+                                }
                             }
-                        }, label = { Text("Dwie strony") })
-                        FilterChip(selected = !adaptiveSpread && !requestedSpread, onClick = {
-                            adaptiveSpread = false; requestedSpread = false
-                            prefs.edit {
-                                putBoolean("adaptiveSpread", false)
-                                    .putBoolean("twoPages", false)
+                        )
+                        PixelRpgChip(
+                            label = "Jedna strona",
+                            selected = !adaptiveSpread && !requestedSpread,
+                            onClick = {
+                                adaptiveSpread = false
+                                requestedSpread = false
+                                prefs.edit {
+                                    putBoolean("adaptiveSpread", false)
+                                        .putBoolean("twoPages", false)
+                                }
                             }
-                        }, label = { Text("Jedna strona") })
+                        )
                     }
-                    if (availableWidthDp < 840) Text("Przy wąskim oknie czytnik chroni czytelność i pokazuje jedną stronę.", fontSize = 11.sp)
+                    if (availableWidthDp < 840) {
+                        Text(
+                            text = "Przy wąskim oknie czytnik chroni czytelność i pokazuje jedną stronę.",
+                            fontSize = 11.sp
+                        )
+                    }
                 }
-                Spacer(Modifier.height(12.dp))
                 Text("Rozmiar czcionki: ${fontSize.roundToInt()}%")
-                Slider(value = fontSize, onValueChange = {
-                    restoreScroll = webView?.scrollY ?: scroll
-                    fontSize = it
-                    storeInt("font", fontSize.toInt())
-                }, valueRange = 80f..180f)
-                Spacer(Modifier.height(12.dp))
+                PixelRpgSlider(
+                    value = fontSize,
+                    onValueChange = {
+                        restoreScroll = webView?.scrollY ?: scroll
+                        fontSize = it
+                        storeInt("font", fontSize.toInt())
+                    },
+                    valueRange = 80f..180f,
+                    segments = 16,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 Text("Szerokość tekstu: ${textWidth.roundToInt()} dp", fontSize = 13.sp)
-                Slider(value = textWidth, onValueChange = {
-                    restoreScroll = webView?.scrollY ?: scroll
-                    textWidth = it
-                    storeInt("textWidth", it.toInt())
-                }, valueRange = 480f..1000f)
+                PixelRpgSlider(
+                    value = textWidth,
+                    onValueChange = {
+                        restoreScroll = webView?.scrollY ?: scroll
+                        textWidth = it
+                        storeInt("textWidth", it.toInt())
+                    },
+                    valueRange = 480f..1000f,
+                    segments = 14,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 Text("Marginesy wewnętrzne: ${innerPadding.roundToInt()} dp", fontSize = 13.sp)
-                Slider(value = innerPadding, onValueChange = {
-                    restoreScroll = webView?.scrollY ?: scroll
-                    innerPadding = it
-                    storeInt("innerPadding", it.toInt())
-                }, valueRange = 12f..64f)
+                PixelRpgSlider(
+                    value = innerPadding,
+                    onValueChange = {
+                        restoreScroll = webView?.scrollY ?: scroll
+                        innerPadding = it
+                        storeInt("innerPadding", it.toInt())
+                    },
+                    valueRange = 12f..64f,
+                    segments = 14,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 Text("Interlinia: ${(lineHeight * 100).roundToInt()}%", fontSize = 13.sp)
-                Slider(value = lineHeight, onValueChange = {
-                    restoreScroll = webView?.scrollY ?: scroll
-                    lineHeight = it
-                    storeInt("lineHeight", (it * 100).roundToInt())
-                }, valueRange = 1.3f..2.1f)
-                Spacer(Modifier.height(8.dp))
+                PixelRpgSlider(
+                    value = lineHeight,
+                    onValueChange = {
+                        restoreScroll = webView?.scrollY ?: scroll
+                        lineHeight = it
+                        storeInt("lineHeight", (it * 100).roundToInt())
+                    },
+                    valueRange = 1.3f..2.1f,
+                    segments = 16,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 Text("Krój czcionki", fontSize = 13.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     listOf("Georgia", "Serif", "Sans").forEachIndexed { index, label ->
-                        FilterChip(selected = fontChoice == index, onClick = {
-                            restoreScroll = webView?.scrollY ?: scroll
-                            fontChoice = index
-                            storeInt("fontChoice", index)
-                        }, label = { Text(label, fontSize = 11.sp) })
+                        PixelRpgChip(
+                            label = label,
+                            selected = fontChoice == index,
+                            onClick = {
+                                restoreScroll = webView?.scrollY ?: scroll
+                                fontChoice = index
+                                storeInt("fontChoice", index)
+                            }
+                        )
                     }
                 }
                 if (availableCustomFonts.isNotEmpty()) {
-                    Spacer(Modifier.height(6.dp))
                     Text("Własna czcionka (files/fonts)", fontSize = 12.sp)
                     Row(
-                        Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        FilterChip(
+                        PixelRpgChip(
+                            label = "Domyślna",
                             selected = customFontPath.isBlank(),
                             onClick = {
                                 restoreScroll = webView?.scrollY ?: scroll
                                 customFontPath = ""
                                 prefs.edit { putString("customFontPath", "") }
-                            },
-                            label = { Text("Domyślna", fontSize = 10.sp) }
+                            }
                         )
                         availableCustomFonts.forEach { file ->
-                            FilterChip(
+                            PixelRpgChip(
+                                label = file.nameWithoutExtension,
                                 selected = customFontPath == file.name || customFontPath == file.absolutePath,
                                 onClick = {
                                     restoreScroll = webView?.scrollY ?: scroll
                                     customFontPath = file.name
                                     prefs.edit { putString("customFontPath", file.name) }
-                                },
-                                label = { Text(file.nameWithoutExtension, fontSize = 10.sp) }
+                                }
                             )
                         }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
                 Text("Jasność ekranu tabletu", fontWeight = FontWeight.SemiBold)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Własna jasność w czytniku", fontSize = 12.sp,
-                        modifier = Modifier.weight(1f))
-                    Switch(checked = brightnessPercent >= 0f, onCheckedChange = { enabled ->
-                        brightnessPercent = if (enabled) 45f else -1f
-                        storeInt("brightness", brightnessPercent.toInt())
-                    })
+                    Text("Własna jasność w czytniku", fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    PixelRpgSwitch(
+                        checked = brightnessPercent >= 0f,
+                        onCheckedChange = { enabled ->
+                            brightnessPercent = if (enabled) 45f else -1f
+                            storeInt("brightness", brightnessPercent.toInt())
+                        }
+                    )
                 }
                 if (brightnessPercent >= 0f) {
                     Text("${brightnessPercent.roundToInt()}%", fontSize = 11.sp)
-                    Slider(value = brightnessPercent.coerceIn(5f, 100f),
+                    PixelRpgSlider(
+                        value = brightnessPercent.coerceIn(5f, 100f),
                         onValueChange = { brightnessPercent = it; storeInt("brightness", it.roundToInt()) },
-                        valueRange = 5f..100f)
-                } else Text("Jasność sterowana przez system Android", fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(8.dp))
-                Text("Ciepłe światło wieczorne (filtr bursztynowy): ${(amberTint * 100).roundToInt()}%",
-                    fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Slider(
+                        valueRange = 5f..100f,
+                        segments = 16,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    Text(
+                        text = "Jasność sterowana przez system Android",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    text = "Ciepłe światło wieczorne (filtr bursztynowy): ${(amberTint * 100).roundToInt()}%",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                PixelRpgSlider(
                     value = amberTint.coerceIn(0f, 0.60f),
                     onValueChange = { next ->
                         val clamped = next.coerceIn(0f, 0.60f)
                         amberTint = clamped
                         prefs.edit { putFloat("amberTint", clamped) }
                     },
-                    valueRange = 0f..0.60f
+                    valueRange = 0f..0.60f,
+                    segments = 14,
+                    modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(Modifier.height(12.dp))
                 Text("Kolor papieru i tekstu")
                 ReadingPalettes.choices.chunked(3).forEachIndexed { rowIndex, choices ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                         choices.forEachIndexed { column, p ->
                             val index = rowIndex * 3 + column
-                            FilterChip(
+                            PixelRpgChip(
+                                label = p.name,
                                 selected = mode == index,
                                 onClick = { mode = index; storeInt("mode", mode) },
-                                label = { Text(p.name, fontSize = 10.sp) },
                                 modifier = Modifier.weight(1f)
                             )
                         }
                     }
                 }
-                FilterChip(selected = mode == 6,
-                    onClick = { mode = 6; storeInt("mode", 6) },
-                    label = { Text("Mój papier", fontSize = 11.sp) })
-                Text("Kolory własnego papieru edytujesz w Reader Studio → Wygląd. Tekst zawsze zachowuje wysoki kontrast.",
-                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("Kontrast tekstu automatycznie dopasowany do wybranego tła.",
-                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(10.dp))
+                PixelRpgChip(
+                    label = "Mój papier",
+                    selected = mode == 6,
+                    onClick = { mode = 6; storeInt("mode", 6) }
+                )
+                Text(
+                    text = "Kolory własnego papieru edytujesz w Reader Studio → Wygląd. Tekst zawsze zachowuje wysoki kontrast.",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "Kontrast tekstu automatycznie dopasowany do wybranego tła.",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Oś postępu całej książki", modifier = Modifier.weight(1f), fontSize = 12.sp)
-                    Switch(checked = showTimeline, onCheckedChange = {
-                        showTimeline = it
-                        prefs.edit { putBoolean("timeline", it) }
-                    })
+                    PixelRpgSwitch(
+                        checked = showTimeline,
+                        onCheckedChange = {
+                            showTimeline = it
+                            prefs.edit { putBoolean("timeline", it) }
+                        }
+                    )
                 }
-                Text("Przesuń suwak i puść, aby przejść do wybranego miejsca. " +
-                    "Rozdziały EPUB są ważone długością tekstu.",
-                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "Przesuń suwak i puść, aby przejść do wybranego miejsca. " +
+                        "Rozdziały EPUB są ważone długością tekstu.",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Text("Strefy dotykowe zmiany strony", fontWeight = FontWeight.SemiBold)
-                Row(Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     listOf(0 to "Wyłączone", 13 to "Standardowe", 22 to "Duże").forEach { (percent, label) ->
-                        FilterChip(selected = tapZonePercent == percent,
-                            onClick = { tapZonePercent = percent; storeInt("tapZone", percent) },
-                            label = { Text(label, fontSize = 10.sp) })
+                        PixelRpgChip(
+                            label = label,
+                            selected = tapZonePercent == percent,
+                            onClick = { tapZonePercent = percent; storeInt("tapZone", percent) }
+                        )
                     }
                 }
-                Spacer(Modifier.height(6.dp))
-                Text("Układ stref dotykowych 3×3 (dotknij, aby zmienić)", fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium)
+                Text(
+                    text = "Układ stref dotykowych 3×3 (dotknij, aby zmienić)",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
                 key(tapZonesRevision) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         for (row in 0..2) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                                 for (col in 0..2) {
                                     val action = ReaderTapZones.actionForCell(prefs, row, col)
                                     val cellLabel = ReaderTapZones.gridLabels[row][col]
-                                    OutlinedButton(
+                                    PixelPanelSurface(
+                                        modifier = Modifier.weight(1f),
+                                        containerColor = if (action == TapAction.NONE) {
+                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                                        } else {
+                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
+                                        },
+                                        borderColor = if (action == TapAction.NONE) {
+                                            MaterialTheme.colorScheme.outlineVariant
+                                        } else {
+                                            MaterialTheme.colorScheme.outline
+                                        },
                                         onClick = {
                                             val all = TapAction.entries
                                             val next = all[(all.indexOf(action) + 1) % all.size]
                                             prefs.edit { putString(ReaderTapZones.gridKeys[row][col], next.key) }
                                             tapZonesRevision++
-                                        },
-                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
-                                        modifier = Modifier.weight(1f)
+                                        }
                                     ) {
-                                        Text("$cellLabel\n${action.label}", fontSize = 9.sp, lineHeight = 11.sp)
+                                        Text(
+                                            text = "$cellLabel\n${action.label}",
+                                            fontSize = 9.sp,
+                                            lineHeight = 11.sp,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 6.dp, vertical = 6.dp)
+                                        )
                                     }
                                 }
                             }
@@ -2629,79 +3170,104 @@ fun ReaderScreen(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Przewracanie stron klawiszami głośności", modifier = Modifier.weight(1f), fontSize = 12.sp)
-                    Switch(checked = volumeKeysTurnPages, onCheckedChange = {
-                        volumeKeysTurnPages = it
-                        prefs.edit { putBoolean("volumeKeysTurnPages", it) }
-                    })
+                    PixelRpgSwitch(
+                        checked = volumeKeysTurnPages,
+                        onCheckedChange = {
+                            volumeKeysTurnPages = it
+                            prefs.edit { putBoolean("volumeKeysTurnPages", it) }
+                        }
+                    )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Ogranicz animacje", modifier = Modifier.weight(1f), fontSize = 12.sp)
-                    Switch(checked = reducedMotion, onCheckedChange = {
-                        reducedMotion = it
-                        prefs.edit { putBoolean("reduceMotion", it) }
-                    })
+                    PixelRpgSwitch(
+                        checked = reducedMotion,
+                        onCheckedChange = {
+                            reducedMotion = it
+                            prefs.edit { putBoolean("reduceMotion", it) }
+                        }
+                    )
                 }
-                Spacer(Modifier.height(10.dp))
-                Text("Czytanie na głos — tempo: " +
-                    ((ttsSpeed * 100).roundToInt()) + "%", fontWeight = FontWeight.SemiBold)
-                Slider(
-                    value = ttsSpeed, onValueChange = {
+                Text(
+                    text = "Czytanie na głos — tempo: " + ((ttsSpeed * 100).roundToInt()) + "%",
+                    fontWeight = FontWeight.SemiBold
+                )
+                PixelRpgSlider(
+                    value = ttsSpeed,
+                    onValueChange = {
                         ttsSpeed = it
                         prefs.edit { putFloat("ttsSpeed", it) }
                         tts?.setSpeechRate(it)
-                    }, valueRange = .6f..1.8f
+                    },
+                    valueRange = .6f..1.8f,
+                    segments = 14,
+                    modifier = Modifier.fillMaxWidth()
                 )
-                Text("Odtwarzanie tekstu używa zainstalowanego silnika Android TTS.",
-                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    text = "Odtwarzanie tekstu używa zainstalowanego silnika Android TTS.",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Text("Animacja przewracania stron", fontWeight = FontWeight.SemiBold)
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     listOf("Bez animacji", "Przesuwanie", "Kartka").forEachIndexed { index, label ->
-                        FilterChip(selected = turnAnimation == index,
-                            onClick = { turnAnimation = index; storeInt("turnAnimation", index) },
-                            label = { Text(label, fontSize = 10.sp) })
+                        PixelRpgChip(
+                            label = label,
+                            selected = turnAnimation == index,
+                            onClick = { turnAnimation = index; storeInt("turnAnimation", index) }
+                        )
                     }
                 }
                 if (!reducedMotion && turnAnimation != 0) {
-                    Text("Czas przewracania: " + turnDuration.roundToInt() + " ms",
-                        fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Slider(value = turnDuration,
+                    Text(
+                        text = "Czas przewracania: " + turnDuration.roundToInt() + " ms",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    PixelRpgSlider(
+                        value = turnDuration,
                         onValueChange = {
                             turnDuration = it
                             storeInt("turnDuration", it.roundToInt())
-                        }, valueRange = 120f..850f)
+                        },
+                        valueRange = 120f..850f,
+                        segments = 14,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
-                Spacer(Modifier.height(12.dp))
                 Text("Obramowanie strony", fontWeight = FontWeight.SemiBold)
                 Row(
-                    Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     listOf(
                         0 to "Czysta Strona",
                         1 to "Ornamenty Grimuaru",
                         2 to "Retro E-Ink"
                     ).forEach { (frameId, frameLabel) ->
-                        FilterChip(
+                        PixelRpgChip(
+                            label = frameLabel,
                             selected = pageFrameMode == frameId,
                             onClick = {
                                 pageFrameMode = frameId
                                 prefs.edit { putInt("pageFrameMode", frameId) }
-                            },
-                            label = { Text(frameLabel, fontSize = 10.sp) }
+                            }
                         )
                     }
                 }
-                Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Mini-pupil na zakładce", fontSize = 12.sp, fontWeight = FontWeight.Medium)
                         Text(
-                            if (bookmarkCompanion) "Widoczny w rogu strony" else "Tryb 100% Skupienia aktywny",
+                            text = if (bookmarkCompanion) "Widoczny w rogu strony" else "Tryb 100% Skupienia aktywny",
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Switch(
+                    PixelRpgSwitch(
                         checked = bookmarkCompanion,
                         onCheckedChange = { enabled ->
                             bookmarkCompanion = enabled
@@ -2709,9 +3275,7 @@ fun ReaderScreen(
                         }
                     )
                 }
-                Spacer(Modifier.height(12.dp))
-                HorizontalDivider()
-                Spacer(Modifier.height(10.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 AmbientSoundscapeControls(
                     selectedPreset = ambientPreset,
                     isPlaying = ambientActive,
@@ -2720,171 +3284,282 @@ fun ReaderScreen(
                     onVolumeChange = ::updateAmbientVolume
                 )
             }
-        },
-        confirmButton = { TextButton(onClick = { showAppearance = false }) { Text("Gotowe") } }
-    )
+        }
+    }
     if (showSearch && archive != null) {
         val hits by produceState(initialValue = emptyList<EpubSearchHit>(), searchText, archive) {
             value = if (searchText.trim().length < 2) emptyList()
-                else withContext(Dispatchers.IO) { archive.searchText(searchText) }
+            else withContext(Dispatchers.IO) { archive.searchText(searchText) }
         }
-        AlertDialog(
-            onDismissRequest = { showSearch = false; webView?.clearMatches() },
-            title = { Text("Szukaj w całej książce") },
-            text = {
-                Column {
-                    OutlinedTextField(
-                        value = searchText,
-                        onValueChange = { searchText = it; webView?.findAllAsync(it) },
-                        label = { Text("Słowo lub fragment") },
-                        singleLine = true, modifier = Modifier.fillMaxWidth()
-                    )
-                    Text("${hits.size} wyników (maks. 60)", fontSize = 11.sp,
-                        modifier = Modifier.padding(top = 8.dp, bottom = 6.dp))
-                    Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
-                        hits.forEach { hit ->
-                            TextButton(onClick = {
-                                navigateToJump(ReaderJump.search(
-                                    hit.chapterIndex, hit.approximateFraction, searchText
-                                ))
-                                showSearch = false
-                            }, modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.fillMaxWidth()) {
-                                    Text("Rozdział ${hit.chapterIndex + 1}", fontSize = 11.sp, color = Gold)
-                                    Text(hit.excerpt, fontSize = 12.sp, lineHeight = 17.sp)
-                                }
-                            }
-                            HorizontalDivider()
+        ReaderRpgDialog(
+            onDismiss = { showSearch = false; webView?.clearMatches() },
+            title = "Szukaj w całej książce",
+            icon = PixelIconKind.SEARCH,
+            actions = {
+                PixelRpgButton(
+                    text = "Zamknij",
+                    onClick = { showSearch = false; webView?.clearMatches() },
+                    primary = false
+                )
+            }
+        ) {
+            PixelRpgTextField(
+                value = searchText,
+                onValueChange = { searchText = it; webView?.findAllAsync(it) },
+                label = "Słowo lub fragment",
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(
+                text = "${hits.size} wyników (maks. 60)",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 320.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                hits.forEach { hit ->
+                    PixelPanelSurface(
+                        modifier = Modifier.fillMaxWidth(),
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                        borderColor = MaterialTheme.colorScheme.outlineVariant,
+                        onClick = {
+                            navigateToJump(
+                                ReaderJump.search(hit.chapterIndex, hit.approximateFraction, searchText)
+                            )
+                            showSearch = false
                         }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showSearch = false; webView?.clearMatches() }) { Text("Zamknij") } }
-        )
-    }
-    if (showToc && archive != null) AlertDialog(
-        onDismissRequest = { showToc = false },
-        title = { Text("Spis treści") },
-        text = {
-            Column(Modifier.heightIn(max = 490.dp).verticalScroll(rememberScrollState())) {
-                archive.tableOfContents().forEach { entry ->
-                    TextButton(onClick = {
-                        if (entry.chapterIndex != chapter) changeChapter(entry.chapterIndex)
-                        else {
-                            pageIndex = 0; restoreScroll = 0
-                            webView?.evaluateJavascript("window.scrollTo(0,0)", null)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = "Rozdział ${hit.chapterIndex + 1}",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(hit.excerpt, fontSize = 12.sp, lineHeight = 17.sp)
                         }
-                        showToc = false
-                    }, modifier = Modifier.fillMaxWidth()) {
-                        Text(entry.title, modifier = Modifier.fillMaxWidth(), color = if (entry.chapterIndex == chapter) Gold else MaterialTheme.colorScheme.onSurface)
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = { showToc = false }) { Text("Zamknij") } }
-    )
-    if (showBookmarks) AlertDialog(
-        onDismissRequest = { showBookmarks = false },
-        title = { Text("Twoje zakładki") },
-        text = {
-            Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text("Wróć do zapisanego miejsca albo uporządkuj zakładki.",
-                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(5.dp))
+        }
+    }
+    if (showToc && archive != null) {
+        ReaderRpgDialog(
+            onDismiss = { showToc = false },
+            title = "Spis treści",
+            icon = PixelIconKind.LIST,
+            actions = {
+                PixelRpgButton(
+                    text = "Zamknij",
+                    onClick = { showToc = false },
+                    primary = false
+                )
+            }
+        ) {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 460.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                archive.tableOfContents().forEach { entry ->
+                    val current = entry.chapterIndex == chapter
+                    PixelPanelSurface(
+                        modifier = Modifier.fillMaxWidth(),
+                        containerColor = if (current) MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        borderColor = if (current) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.outlineVariant,
+                        onClick = {
+                            if (entry.chapterIndex != chapter) changeChapter(entry.chapterIndex)
+                            else {
+                                pageIndex = 0
+                                restoreScroll = 0
+                                webView?.evaluateJavascript("window.scrollTo(0,0)", null)
+                            }
+                            showToc = false
+                        }
+                    ) {
+                        Text(
+                            text = entry.title,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            fontSize = 13.sp,
+                            fontWeight = if (current) FontWeight.Bold else FontWeight.Normal,
+                            color = if (current) MaterialTheme.colorScheme.onPrimaryContainer
+                            else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+        }
+    }
+    if (showBookmarks) {
+        ReaderRpgDialog(
+            onDismiss = { showBookmarks = false },
+            title = "Twoje zakładki",
+            subtitle = "Wróć do zapisanego miejsca albo uporządkuj zakładki.",
+            icon = PixelIconKind.SCROLL,
+            actions = {
+                PixelRpgButton(
+                    text = "Dodaj bieżącą",
+                    icon = PixelIconKind.PLUS,
+                    primary = false,
+                    onClick = { addCurrentBookmark() }
+                )
+                PixelRpgButton(
+                    text = "Gotowe",
+                    onClick = { showBookmarks = false },
+                    primary = true
+                )
+            }
+        ) {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
                 if (bookmarks.isEmpty()) Text("Brak zapisanych zakładek", fontSize = 13.sp)
                 bookmarks.forEach { mark ->
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(
-                            onClick = {
-                                val paged = mark.scrollY < 0
-                                val modeChange = pageMode != paged
-                                if (modeChange) {
-                                    pageMode = paged
-                                    prefs.edit { putBoolean("pageMode", paged) }
-                                }
-                                navigateToJump(ReaderJump.bookmark(mark), reloadLayout = modeChange)
-                                showBookmarks = false
-                            },
-                            modifier = Modifier.weight(1f)
+                    PixelPanelSurface(
+                        modifier = Modifier.fillMaxWidth(),
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                        borderColor = MaterialTheme.colorScheme.outlineVariant
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Column(Modifier.fillMaxWidth()) {
-                                Text(mark.label, maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
-                                Text("Rozdział " + (mark.chapter + 1),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable {
+                                        val paged = mark.scrollY < 0
+                                        val modeChange = pageMode != paged
+                                        if (modeChange) {
+                                            pageMode = paged
+                                            prefs.edit { putBoolean("pageMode", paged) }
+                                        }
+                                        navigateToJump(ReaderJump.bookmark(mark), reloadLayout = modeChange)
+                                        showBookmarks = false
+                                    }
+                            ) {
+                                Text(
+                                    text = mark.label,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = "Rozdział " + (mark.chapter + 1),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 10.sp
+                                )
                             }
-                        }
-                        IconButton(onClick = {
-                            bookmarkToRename = mark
-                            bookmarkLabelDraft = mark.label
-                        }) {
-                            Icon(Icons.Rounded.Edit, "Zmień nazwę zakładki",
-                                modifier = Modifier.size(19.dp))
-                        }
-                        IconButton(onClick = { bookmarkToDelete = mark }) {
-                            Icon(Icons.Rounded.DeleteOutline, "Usuń zakładkę",
-                                modifier = Modifier.size(19.dp))
+                            PixelRpgIconButton(
+                                icon = PixelIconKind.EDIT,
+                                contentDescription = "Zmień nazwę zakładki",
+                                onClick = {
+                                    bookmarkToRename = mark
+                                    bookmarkLabelDraft = mark.label
+                                }
+                            )
+                            PixelRpgIconButton(
+                                icon = PixelIconKind.TRASH,
+                                contentDescription = "Usuń zakładkę",
+                                tint = MaterialTheme.colorScheme.error,
+                                onClick = { bookmarkToDelete = mark }
+                            )
                         }
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
-            }
-        },
-        confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                TextButton(onClick = { addCurrentBookmark() }) {
-                    Text("Dodaj bieżącą")
-                }
-                TextButton(onClick = { showBookmarks = false }) { Text("Gotowe") }
             }
         }
-    )
+    }
     val renameTarget = bookmarkToRename
-    if (renameTarget != null) AlertDialog(
-        onDismissRequest = { bookmarkToRename = null },
-        title = { Text("Zmień nazwę zakładki") },
-        text = {
-            OutlinedTextField(
+    if (renameTarget != null) {
+        ReaderRpgDialog(
+            onDismiss = { bookmarkToRename = null },
+            title = "Zmień nazwę zakładki",
+            icon = PixelIconKind.EDIT,
+            maxWidth = 440.dp,
+            actions = {
+                PixelRpgButton(
+                    text = "Anuluj",
+                    onClick = { bookmarkToRename = null },
+                    primary = false
+                )
+                PixelRpgButton(
+                    text = "Zapisz",
+                    enabled = bookmarkLabelDraft.trim().isNotEmpty(),
+                    primary = true,
+                    onClick = {
+                        if (db.renameBookmark(renameTarget.id, book.id, bookmarkLabelDraft)) {
+                            bookmarks = db.bookmarks(book.id)
+                            bookmarkToRename = null
+                        }
+                    }
+                )
+            }
+        ) {
+            PixelRpgTextField(
                 value = bookmarkLabelDraft,
                 onValueChange = { bookmarkLabelDraft = it.take(120) },
-                label = { Text("Nazwa zakładki") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-                supportingText = { Text("Maksymalnie 120 znaków") }
+                label = "Nazwa zakładki",
+                modifier = Modifier.fillMaxWidth()
             )
-        },
-        confirmButton = {
-            TextButton(
-                enabled = bookmarkLabelDraft.trim().isNotEmpty(),
-                onClick = {
-                    if (db.renameBookmark(renameTarget.id, book.id, bookmarkLabelDraft)) {
-                        bookmarks = db.bookmarks(book.id)
-                        bookmarkToRename = null
-                    }
-                }
-            ) { Text("Zapisz") }
-        },
-        dismissButton = {
-            TextButton(onClick = { bookmarkToRename = null }) { Text("Anuluj") }
+            Text(
+                text = "Maksymalnie 120 znaków",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
-    )
+    }
     val deleteTarget = bookmarkToDelete
-    if (deleteTarget != null) AlertDialog(
-        onDismissRequest = { bookmarkToDelete = null },
-        title = { Text("Usunąć zakładkę?") },
-        text = { Text("„" + deleteTarget.label + "” zostanie usunięta. Tekst książki pozostanie bez zmian.") },
-        confirmButton = {
-            TextButton(onClick = {
-                db.deleteBookmark(deleteTarget.id, book.id)
-                bookmarks = db.bookmarks(book.id)
-                bookmarkToDelete = null
-            }) { Text("Usuń", color = MaterialTheme.colorScheme.error) }
-        },
-        dismissButton = {
-            TextButton(onClick = { bookmarkToDelete = null }) { Text("Anuluj") }
+    if (deleteTarget != null) {
+        ReaderRpgDialog(
+            onDismiss = { bookmarkToDelete = null },
+            title = "Usunąć zakładkę?",
+            icon = PixelIconKind.TRASH,
+            maxWidth = 440.dp,
+            actions = {
+                PixelRpgButton(
+                    text = "Anuluj",
+                    onClick = { bookmarkToDelete = null },
+                    primary = false
+                )
+                PixelRpgButton(
+                    text = "Usuń",
+                    icon = PixelIconKind.TRASH,
+                    primary = true,
+                    onClick = {
+                        db.deleteBookmark(deleteTarget.id, book.id)
+                        bookmarks = db.bookmarks(book.id)
+                        bookmarkToDelete = null
+                    }
+                )
+            }
+        ) {
+            Text(
+                text = "„" + deleteTarget.label + "” zostanie usunięta. Tekst książki pozostanie bez zmian.",
+                fontSize = 13.sp
+            )
         }
-    )
+    }
 }
 
 private fun pdfPages(file: File): Int = runCatching {
@@ -2898,30 +3573,56 @@ private fun SpreadPageFooter(
     displayedPage: Int,
     totalCount: Int,
     twoUp: Boolean,
-    foreground: Color,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onOpenJump: () -> Unit
 ) {
+    val pageText = if (twoUp && displayedPage == 0) "Okładka · 1 / $totalCount"
+    else if (twoUp && displayedPage + 1 < totalCount) "${displayedPage + 1}–${displayedPage + 2} / $totalCount"
+    else "${displayedPage + 1} / $totalCount"
+    val fraction = if (totalCount <= 1) 0f else (displayedPage.toFloat() / (totalCount - 1)).coerceIn(0f, 1f)
+
     Row(
-        Modifier.fillMaxWidth().height(61.dp).padding(horizontal = 15.dp),
-        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(64.dp)
+            .padding(horizontal = 15.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        TextButton(onClick = onPrevious, enabled = displayedPage > 0) {
-            Icon(Icons.Rounded.ChevronLeft, null); Text("Poprzednia")
-        }
-        TextButton(onClick = onOpenJump) {
-            Text(
-                if (twoUp && displayedPage == 0) "Okładka · 1 / $totalCount"
-                else if (twoUp && displayedPage + 1 < totalCount)
-                    "${displayedPage + 1}–${displayedPage + 2} / $totalCount"
-                else "${displayedPage + 1} / $totalCount",
-                color = foreground, fontSize = 12.sp
+        PixelRpgButton(
+            text = "◀ Poprzednia",
+            onClick = onPrevious,
+            primary = false,
+            enabled = displayedPage > 0
+        )
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            PixelRpgButton(
+                text = pageText,
+                onClick = onOpenJump,
+                primary = false
+            )
+            Spacer(Modifier.height(3.dp))
+            PixelSegmentedProgress(
+                fraction = fraction,
+                modifier = Modifier
+                    .widthIn(max = 160.dp)
+                    .fillMaxWidth()
+                    .height(8.dp),
+                segments = 12
             )
         }
-        TextButton(onClick = onNext, enabled = PdfSpread.next(displayedPage, totalCount, twoUp) > displayedPage) {
-            Text("Następna"); Icon(Icons.Rounded.ChevronRight, null)
-        }
+        PixelRpgButton(
+            text = "Następna ▶",
+            onClick = onNext,
+            primary = false,
+            enabled = PdfSpread.next(displayedPage, totalCount, twoUp) > displayedPage
+        )
     }
 }
 
@@ -2937,47 +3638,56 @@ private fun PageJumpDialog(
         mutableStateOf((currentPage + 1).toString())
     }
     val validPage = PdfPageJump.pageIndex(pageInput, count)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Dokument ma $count stron. Możesz wpisać dokładny numer.",
-                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedTextField(
-                    value = pageInput,
-                    onValueChange = { raw ->
-                        if (raw.length <= 9) pageInput = raw.filter { it in '0'..'9' }
-                    },
-                    label = { Text("Numer strony (1–$count)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    isError = validPage == null,
-                    supportingText = {
-                        if (validPage == null) Text("Wpisz numer od 1 do $count")
-                        else Text("Przejdziesz na stronę ${validPage + 1}")
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (count > 1) {
-                    Slider(
-                        value = (validPage?.plus(1) ?: (currentPage + 1)).toFloat()
-                            .coerceIn(1f, count.toFloat()),
-                        onValueChange = { pageInput = it.roundToInt().toString() },
-                        valueRange = 1f..count.toFloat()
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = validPage != null, onClick = {
-                validPage?.let(onSelect)
-            }) { Text("Przejdź") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Anuluj") }
+    ReaderRpgDialog(
+        onDismiss = onDismiss,
+        title = title,
+        icon = PixelIconKind.SEARCH,
+        maxWidth = 460.dp,
+        actions = {
+            PixelRpgButton(
+                text = "Anuluj",
+                onClick = onDismiss,
+                primary = false
+            )
+            PixelRpgButton(
+                text = "Przejdź",
+                enabled = validPage != null,
+                primary = true,
+                onClick = { validPage?.let(onSelect) }
+            )
         }
-    )
+    ) {
+        Text(
+            text = "Dokument ma $count stron. Możesz wpisać dokładny numer.",
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        PixelRpgTextField(
+            value = pageInput,
+            onValueChange = { raw ->
+                if (raw.length <= 9) pageInput = raw.filter { it in '0'..'9' }
+            },
+            label = "Numer strony (1–$count)",
+            modifier = Modifier.fillMaxWidth()
+        )
+        Text(
+            text = if (validPage == null) "Wpisz numer od 1 do $count"
+            else "Przejdziesz na stronę ${validPage + 1}",
+            fontSize = 11.sp,
+            color = if (validPage == null) MaterialTheme.colorScheme.error
+            else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (count > 1) {
+            PixelRpgSlider(
+                value = (validPage?.plus(1) ?: (currentPage + 1)).toFloat()
+                    .coerceIn(1f, count.toFloat()),
+                onValueChange = { pageInput = it.roundToInt().toString() },
+                valueRange = 1f..count.toFloat(),
+                segments = 14,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
 }
 
 @Composable
@@ -3060,8 +3770,30 @@ private fun ZoomablePageCanvas(
     var scale by remember(page) { mutableFloatStateOf(1f) }
     var offset by remember(page) { mutableStateOf(Offset.Zero) }
     Box(Modifier.fillMaxSize().background(background), contentAlignment = Alignment.Center) {
-        if (bitmap == null) CircularProgressIndicator()
-        else {
+        if (bitmap == null) {
+            PixelPanelSurface(
+                containerColor = MaterialTheme.colorScheme.surface,
+                borderColor = MaterialTheme.colorScheme.outline
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    PixelIcon16(
+                        kind = PixelIconKind.HOURGLASS,
+                        tint = MaterialTheme.colorScheme.primary,
+                        secondaryTint = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Ładowanie strony…",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        } else {
             DisposableEffect(bitmap) {
                 onDispose {
                     if (!bitmap.isRecycled) bitmap.recycle()
@@ -3234,12 +3966,10 @@ private fun BookmarkMiniPetRibbon(
     onTap: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    PixelPanelSurface(
         onClick = onTap,
-        shape = RoundedCornerShape(0.dp),
-        color = background.copy(alpha = 0.92f),
-        border = BorderStroke(1.5.dp, if (sparkling) Color(0xFFE5BC54) else accent.copy(alpha = 0.78f)),
-        shadowElevation = 3.dp,
+        containerColor = background.copy(alpha = 0.94f),
+        borderColor = if (sparkling) Color(0xFFE5BC54) else accent.copy(alpha = 0.85f),
         modifier = modifier
     ) {
         Column(
@@ -3290,23 +4020,24 @@ private fun AmbientSoundscapeControls(
     onSelectPreset: (AmbientSoundPreset) -> Unit,
     onVolumeChange: (Float) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Icon(
-                Icons.Rounded.MusicNote,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-                tint = Gold
+            PixelIcon16(
+                kind = PixelIconKind.SOUND,
+                tint = MaterialTheme.colorScheme.primary,
+                secondaryTint = MaterialTheme.colorScheme.tertiary,
+                modifier = Modifier.size(16.dp)
             )
             Text("Dźwięki tła", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
             if (isPlaying && selectedPreset != AmbientSoundPreset.OFF) {
                 Text(
-                    "· ${selectedPreset.label}",
+                    text = "· ${selectedPreset.label}",
                     fontSize = 11.sp,
-                    color = Gold
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
         }
@@ -3317,20 +4048,21 @@ private fun AmbientSoundscapeControls(
             AmbientSoundPreset.entries.forEach { preset ->
                 val active = (preset == AmbientSoundPreset.OFF && !isPlaying) ||
                     (isPlaying && selectedPreset == preset)
-                FilterChip(
+                PixelRpgChip(
+                    label = preset.label,
                     selected = active,
-                    onClick = { onSelectPreset(preset) },
-                    label = { Text(preset.label, fontSize = 10.sp) }
+                    leadingIcon = if (preset != AmbientSoundPreset.OFF) PixelIconKind.SOUND else null,
+                    onClick = { onSelectPreset(preset) }
                 )
             }
         }
         if (!isPlaying && selectedPreset != AmbientSoundPreset.OFF) {
-            OutlinedButton(
-                onClick = { onSelectPreset(selectedPreset) },
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-            ) {
-                Text("Wznów: ${selectedPreset.label}", fontSize = 11.sp)
-            }
+            PixelRpgButton(
+                text = "Wznów: ${selectedPreset.label}",
+                icon = PixelIconKind.SOUND,
+                primary = false,
+                onClick = { onSelectPreset(selectedPreset) }
+            )
         }
         Text(
             text = if (isPlaying) selectedPreset.description else AmbientSoundPreset.OFF.description,
@@ -3342,11 +4074,112 @@ private fun AmbientSoundscapeControls(
                 text = "Głośność tła: ${(volume * 100).roundToInt()}%",
                 fontSize = 11.sp
             )
-            Slider(
+            PixelRpgSlider(
                 value = volume.coerceIn(0f, 1f),
                 onValueChange = onVolumeChange,
-                valueRange = 0f..1f
+                valueRange = 0f..1f,
+                segments = 14,
+                modifier = Modifier.fillMaxWidth()
             )
+        }
+    }
+}
+
+@Composable
+private fun ReaderRpgDialog(
+    onDismiss: () -> Unit,
+    title: String,
+    subtitle: String? = null,
+    icon: PixelIconKind? = null,
+    maxWidth: Dp = 560.dp,
+    containerColor: Color = MaterialTheme.colorScheme.surface,
+    borderColor: Color = MaterialTheme.colorScheme.outline,
+    titleColor: Color = MaterialTheme.colorScheme.onSurface,
+    subtitleColor: Color = MaterialTheme.colorScheme.secondary,
+    badge: (@Composable () -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            PixelPanelSurface(
+                modifier = Modifier
+                    .widthIn(max = maxWidth)
+                    .fillMaxWidth(),
+                containerColor = containerColor,
+                borderColor = borderColor
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (icon != null) {
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .background(borderColor.copy(alpha = 0.16f))
+                                    .border(1.5.dp, borderColor),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                PixelIcon16(
+                                    kind = icon,
+                                    tint = titleColor,
+                                    secondaryTint = borderColor,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = title,
+                                fontFamily = FontFamily.Serif,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = titleColor,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (!subtitle.isNullOrBlank()) {
+                                Text(
+                                    text = subtitle,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.2.sp,
+                                    color = subtitleColor
+                                )
+                            }
+                        }
+                        if (badge != null) badge()
+                    }
+                    HorizontalDivider(color = borderColor.copy(alpha = 0.45f))
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        content = content
+                    )
+                    HorizontalDivider(color = borderColor.copy(alpha = 0.45f))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
+                        content = actions
+                    )
+                }
+            }
         }
     }
 }

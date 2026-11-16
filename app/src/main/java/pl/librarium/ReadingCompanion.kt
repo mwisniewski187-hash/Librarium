@@ -3,17 +3,13 @@ package pl.librarium
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material3.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -21,6 +17,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlin.math.roundToInt
 
 private val hexColorCache = HashMap<String, Color>()
@@ -198,7 +196,7 @@ internal fun CompanionPortrait(
     }
 }
 
-/** Cozy retro-RPG home companion card, responsive on phones and large landscape tablets. */
+/** Cozy 16-bit Pixel-Art RPG home companion card, responsive on phones and large landscape tablets. */
 @Composable
 internal fun ReadingCompanionCard(
     level: ReaderLevel,
@@ -221,38 +219,46 @@ internal fun ReadingCompanionCard(
     var petReaction by remember { mutableIntStateOf(0) }
     var sleeping by remember { mutableStateOf(false) }
 
-    val frameBg = listOf(Color(0xFF241D35), Color(0xFF392B4E))
-
-    Surface(
+    PixelPanelSurface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = scheme.primaryContainer.copy(alpha = .78f),
-        border = BorderStroke(2.dp, scheme.primary.copy(alpha = .32f)),
-        shadowElevation = 3.dp
+        containerColor = scheme.primaryContainer,
+        borderColor = Color(0xFFE5BC54),
+        shadowColor = scheme.onBackground.copy(alpha = 0.34f)
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = if (wide) 22.dp else 14.dp, vertical = 14.dp),
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = if (wide) 20.dp else 12.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(16.dp), tint = scheme.primary)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    PixelIcon16(
+                        kind = PixelIconKind.SPARK,
+                        tint = scheme.primary,
+                        secondaryTint = Color(0xFFFFE594),
+                        modifier = Modifier.size(16.dp)
+                    )
                     Text(
                         "TOWARZYSZ LEKTURY",
+                        fontFamily = FontFamily.Monospace,
                         fontSize = 10.sp,
                         letterSpacing = 1.sp,
                         fontWeight = FontWeight.Bold,
                         color = scheme.onPrimaryContainer
                     )
-                    Surface(
-                        color = Color(0xFF2C223E),
-                        shape = RoundedCornerShape(6.dp),
-                        border = BorderStroke(1.dp, Color(0xFFE5BC54))
+                    Box(
+                        modifier = Modifier
+                            .background(Color(0xFF2C223E))
+                            .border(1.5.dp, Color(0xFFE5BC54))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
                             "LVL ${level.level}",
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             fontFamily = FontFamily.Monospace,
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
@@ -263,41 +269,35 @@ internal fun ReadingCompanionCard(
                 Spacer(Modifier.height(7.dp))
                 Text(
                     current.name,
-                    fontSize = if (wide) 23.sp else 19.sp,
-                    fontFamily = FontFamily.Serif,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = if (wide) 22.sp else 18.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
                     color = scheme.onPrimaryContainer
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "Poziom " + level.level + "  ·  " + level.totalMinutes + " min czytania",
                     fontSize = 11.sp,
-                    color = scheme.onPrimaryContainer.copy(alpha = .78f)
+                    color = scheme.onPrimaryContainer.copy(alpha = 0.82f)
                 )
                 Spacer(Modifier.height(10.dp))
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(10.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .border(1.dp, scheme.onPrimaryContainer.copy(alpha = .24f), RoundedCornerShape(4.dp))
-                ) {
-                    LinearProgressIndicator(
-                        progress = { level.fraction },
-                        modifier = Modifier.fillMaxSize(),
-                        color = scheme.primary,
-                        trackColor = scheme.onPrimaryContainer.copy(alpha = .12f)
-                    )
-                }
+                PixelSegmentedProgress(
+                    fraction = level.fraction,
+                    segments = 14,
+                    activeColor = scheme.primary,
+                    trackColor = scheme.surfaceVariant,
+                    borderColor = scheme.outline,
+                    modifier = Modifier.fillMaxWidth().height(14.dp)
+                )
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "Jeszcze " + level.remainingMinutes + " min do kolejnego pupila",
                     fontSize = 10.sp,
-                    color = scheme.onPrimaryContainer.copy(alpha = .85f)
+                    color = scheme.onPrimaryContainer.copy(alpha = 0.88f)
                 )
                 if (petReaction > 0) {
                     val reactions = when (current.species) {
-                        0 -> listOf("Mrrr! ♥", "Koko mruczy.", "Jeszcze jeden rozdział?")
+                        0 -> listOf("Mrrr!", "Koko mruczy.", "Jeszcze jeden rozdział?")
                         1 -> listOf("Figa merda ogonem!", "Czas na przygodę!", "Lisek się cieszy.")
                         2 -> listOf("Hu-huu!", "Luna czuwa.", "Mądra decyzja: czytać dalej.")
                         3 -> listOf("Hop, hop!", "Puszek nadstawia uszy.", "Marchewka po rozdziale?")
@@ -306,82 +306,144 @@ internal fun ReadingCompanionCard(
                         6 -> listOf("Momo macha łapką.", "Bambusowa przerwa?", "Panda się uśmiecha.")
                         else -> listOf("Bul, bul!", "Bąbel tańczy.", "Aksolotl pozdrawia!")
                     }
-                    Text(
-                        reactions[(petReaction - 1) % reactions.size],
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = scheme.primary
-                    )
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        PixelIcon16(
+                            kind = PixelIconKind.HEART,
+                            tint = Color(0xFFE8608A),
+                            secondaryTint = Color(0xFFFFC8DA),
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            reactions[(petReaction - 1) % reactions.size],
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = scheme.primary
+                        )
+                    }
                 }
-                Spacer(Modifier.height(6.dp))
-                TextButton(
+                Spacer(Modifier.height(9.dp))
+                PixelRpgChip(
+                    label = "Kolekcja pupili · $unlockedCount odblokowanych",
+                    selected = collectionVisible,
                     onClick = { collectionVisible = true },
-                    contentPadding = PaddingValues(0.dp)
-                ) {
-                    Text("Kolekcja pupili · $unlockedCount odblokowanych", fontSize = 11.sp)
-                }
+                    leadingIcon = PixelIconKind.COMPANION
+                )
             }
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = Color.Transparent,
-                border = BorderStroke(2.dp, Color(0xFFE5BC54).copy(alpha = .55f))
+
+            PixelPanelSurface(
+                containerColor = Color(0xFF241D35),
+                borderColor = Color(0xFFE5BC54),
+                shadowColor = Color(0xFF130D1E)
             ) {
                 Column(
-                    modifier = Modifier
-                        .background(Brush.verticalGradient(frameBg))
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    PremiumCompanionPortrait(
-                        current,
-                        modifier = Modifier.size(if (wide) 168.dp else 118.dp),
-                        reducedMotion = reducedMotion,
-                        reactionKey = petReaction,
-                        sleeping = sleeping,
-                        onTap = {
-                            sleeping = false
-                            petReaction++
-                        }
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(if (wide) 168.dp else 118.dp)
+                            .background(Color(0xFF1A1428))
+                            .border(1.dp, Color(0xFF6A5291)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        PixelDitherBackdrop(
+                            modifier = Modifier.matchParentSize(),
+                            tint = Color(0xFF7B63A8).copy(alpha = 0.22f)
+                        )
+                        PremiumCompanionPortrait(
+                            current,
+                            modifier = Modifier.fillMaxSize(),
+                            reducedMotion = reducedMotion,
+                            reactionKey = petReaction,
+                            sleeping = sleeping,
+                            onTap = {
+                                sleeping = false
+                                petReaction++
+                            }
+                        )
+                    }
                     Text(
                         "Dotknij, aby pogłaskać",
                         fontSize = 9.sp,
+                        fontFamily = FontFamily.Monospace,
                         color = Color(0xFFE7DAF8)
                     )
-                    TextButton(
+                    PixelRpgChip(
+                        label = if (sleeping) "Obudź" else "Uśpij",
+                        selected = sleeping,
                         onClick = { sleeping = !sleeping },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                    ) {
-                        Text(
-                            if (sleeping) "Obudź" else "Uśpij",
-                            fontSize = 10.sp,
-                            color = Color(0xFFFFE594)
-                        )
-                    }
+                        leadingIcon = PixelIconKind.CANDLE
+                    )
                 }
             }
         }
     }
 
     if (collectionVisible) {
-        AlertDialog(
+        Dialog(
             onDismissRequest = { collectionVisible = false },
-            title = { Text("Twoja kolekcja", fontFamily = FontFamily.Serif) },
-            text = {
-                Column {
-                    CompanionGallery(
-                        readerLevel = level.level,
-                        selectedPetLevel = current.unlockLevel,
-                        onChoose = { unlock ->
-                            onChoosePet(unlock)
-                            collectionVisible = false
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            PixelPanelSurface(
+                modifier = Modifier
+                    .fillMaxWidth(0.92f)
+                    .widthIn(max = 780.dp)
+                    .fillMaxHeight(0.86f),
+                containerColor = scheme.surface,
+                borderColor = Color(0xFFE5BC54),
+                shadowColor = Color(0xFF140D06)
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            PixelIcon16(
+                                kind = PixelIconKind.COMPANION,
+                                tint = scheme.primary,
+                                secondaryTint = Color(0xFFE5BC54),
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                "Twoja kolekcja",
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 20.sp,
+                                color = scheme.onSurface
+                            )
                         }
-                    )
+                        PixelRpgButton(
+                            text = "Zamknij",
+                            onClick = { collectionVisible = false },
+                            icon = PixelIconKind.CLOSE,
+                            primary = false
+                        )
+                    }
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        CompanionGallery(
+                            readerLevel = level.level,
+                            selectedPetLevel = current.unlockLevel,
+                            onChoose = { unlock ->
+                                onChoosePet(unlock)
+                                collectionVisible = false
+                            }
+                        )
+                    }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { collectionVisible = false }) { Text("Zamknij") }
             }
-        )
+        }
     }
 }
