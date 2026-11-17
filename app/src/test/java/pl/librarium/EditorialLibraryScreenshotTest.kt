@@ -116,7 +116,8 @@ class EditorialLibraryScreenshotTest {
                         LibraryScreen(
                             books = books, db = db, todaySeconds = 540,
                             recentDailySeconds = listOf(0L, 1200L, 1800L, 2400L, 0L, 1900L, 700L),
-                            dailyGoalMinutes = 30, onOpen = {}, onImport = {},
+                            dailyGoalMinutes = 30, reducedMotion = true,
+                            onOpen = {}, onImport = {},
                             remove = {}, onMetadataUpdated = {}
                         )
                     }
@@ -145,7 +146,8 @@ class EditorialLibraryScreenshotTest {
                         LibraryScreen(
                             books = books, db = db, todaySeconds = 1480,
                             recentDailySeconds = listOf(0L, 1200L, 1800L, 2400L, 0L, 1900L, 700L),
-                            dailyGoalMinutes = 30, onOpen = {}, onImport = {},
+                            dailyGoalMinutes = 30, reducedMotion = true,
+                            onOpen = {}, onImport = {},
                             remove = {}, onMetadataUpdated = {}
                         )
                     }
@@ -173,7 +175,8 @@ class EditorialLibraryScreenshotTest {
                         LibraryScreen(
                             books = books, db = db, todaySeconds = 1480,
                             recentDailySeconds = listOf(0L, 1200L, 1800L, 2400L, 0L, 1900L, 700L),
-                            dailyGoalMinutes = 30, onOpen = {}, onImport = {},
+                            dailyGoalMinutes = 30, reducedMotion = true,
+                            onOpen = {}, onImport = {},
                             remove = {}, onMetadataUpdated = {}
                         )
                     }
