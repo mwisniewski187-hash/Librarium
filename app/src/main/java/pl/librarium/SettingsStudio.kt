@@ -2072,13 +2072,48 @@ internal fun SettingsStudio(
                                     }
                                 }
                             }
+                            val dashboardStats = remember(rewardLevel, readingSeconds, dailySeconds, booksFinishedThisYear, flashcardCount, unlockedRevision) {
+                                GameStats(
+                                    lifetimeMinutes = maxOf(rewardLevel.totalMinutes, readingSeconds / 60L),
+                                    dailySeconds = dailySeconds,
+                                    totalBooks = maxOf(booksFinishedThisYear, 1),
+                                    finishedBooks = booksFinishedThisYear,
+                                    notes = flashcardCount,
+                                    level = rewardLevel.level,
+                                    chaptersCompleted = ReadingGame.chaptersCompletedTotal(ctx),
+                                    todayChapters = ReadingGame.todayChaptersCount(ctx),
+                                    dictionaryLookups = ReadingGame.dictionaryLookupsTotal(ctx),
+                                    formatsCount = ReadingGame.formatsReadCount(ctx).coerceAtLeast(1)
+                                )
+                            }
+                            HeroAndWorldMapDashboardSection(
+                                stats = dashboardStats,
+                                selectedPetLevel = ReadingRewards.selectedPet(ctx, rewardLevel.level),
+                                focusSessions = focusSessions,
+                                onStateChanged = {
+                                    unlockedRevision++
+                                    onThemeUnlocked()
+                                }
+                            )
                         }
                     }
-                    Text(
-                        text = "Librarium 0.45 · Pixel Grimoire",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Librarium 0.47 · Companion Sanctuary",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "Librarium 0.45 · Pixel Grimoire",
+                            fontSize = 9.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                        )
+                    }
                 }
             }
         }

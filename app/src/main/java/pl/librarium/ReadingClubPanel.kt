@@ -9,6 +9,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -57,6 +58,14 @@ internal fun ReadingClubPanel(
     }
     val pet = ReadingRewards.petForLevel(safePetLevel)
     val rewardProgress = remember(stats.lifetimeMinutes) { ReadingRewards.progress(stats.lifetimeMinutes * 60L) }
+    val giftReady = remember(revision) { ReadingGame.canClaimDailyPetGift(context, today) }
+    val claimedChests = remember(revision) { ReadingGame.claimedWorldChests(context) }
+    val focusSessions = remember(revision) { ReadingGame.focusSessionsTotal(context) }
+    val claimGift: () -> Unit = {
+        val gift = ReadingGame.claimDailyPetGift(context, today)
+        revision++
+        if (gift.claimed) toast = "Dar Chowańca: +${gift.sparksAwarded} ✦ i +${gift.xpMinutesAwarded} min XP!"
+    }
 
     PixelPanelSurface(
         modifier = modifier.fillMaxWidth(),
@@ -129,7 +138,7 @@ internal fun ReadingClubPanel(
                 pet = pet,
                 decorationId = equipped,
                 reducedMotion = reducedMotion,
-                modifier = Modifier.fillMaxWidth().height(152.dp),
+                modifier = Modifier.fillMaxWidth().height(215.dp),
                 equippedDecorations = equippedSet,
                 moodLabel = "${careState.mood}% · ${careState.moodLabel}",
                 atmosphere = atmosphere,
@@ -137,7 +146,12 @@ internal fun ReadingClubPanel(
                 remainingMinutesToNextLevel = rewardProgress.remainingMinutes,
                 latestBookTitle = latestBookTitle,
                 equippedRelics = equippedRelics,
-                auraId = equippedAura.id
+                auraId = equippedAura.id,
+                rewardLevel = stats.level,
+                mood = careState.mood,
+                streak = stats.streak,
+                giftAvailable = giftReady,
+                onClaimGift = claimGift
             )
             PixelRpgButton(
                 text = "Otwórz pokoik, zadania i osiągnięcia",
@@ -279,12 +293,13 @@ internal fun ReadingClubPanel(
                         0 -> {
                             var petReaction by remember { mutableIntStateOf(0) }
                             var sleeping by remember { mutableStateOf(false) }
+                            var zoomed by remember { mutableStateOf(false) }
                             ReadingHabitatPreview(
                                 pet = pet,
                                 decorationId = equipped,
                                 reducedMotion = reducedMotion,
                                 modifier = Modifier.fillMaxWidth().height(
-                                    if (LocalConfiguration.current.screenWidthDp >= 720) 285.dp else 205.dp
+                                    if (LocalConfiguration.current.screenWidthDp >= 720) 320.dp else 240.dp
                                 ),
                                 animated = !reducedMotion,
                                 equippedDecorations = equippedSet,
@@ -297,6 +312,12 @@ internal fun ReadingClubPanel(
                                 latestBookTitle = latestBookTitle,
                                 equippedRelics = equippedRelics,
                                 auraId = equippedAura.id,
+                                rewardLevel = stats.level,
+                                mood = careState.mood,
+                                streak = stats.streak,
+                                zoomed = zoomed,
+                                giftAvailable = giftReady,
+                                onClaimGift = claimGift,
                                 onPetTap = {
                                     sleeping = false
                                     petReaction++
@@ -308,6 +329,20 @@ internal fun ReadingClubPanel(
                                         "Pupil mruczy z radości!"
                                     }
                                 }
+                            )
+                            PetTryOnStrip(
+                                zoomed = zoomed,
+                                onChangeAccessory = {
+                                    val next = ReadingGame.cycleEquippedAccessory(context)
+                                    revision++
+                                    toast = "Założono: ${next.name}"
+                                },
+                                onChangeAura = {
+                                    val next = ReadingGame.cycleEquippedAura(context)
+                                    revision++
+                                    toast = if (next == PetAura.NONE) "Wyłączono aurę pupila" else "Aktywowano aurę: ${next.label}"
+                                },
+                                onToggleZoom = { zoomed = !zoomed }
                             )
                             PetCareActionRow(
                                 careState = careState,
@@ -439,6 +474,21 @@ internal fun ReadingClubPanel(
                             )
                         }
                         1 -> {
+                            ReadingWorldMapCard(
+                                stats = stats,
+                                pet = pet,
+                                accessoryId = equippedAccessory,
+                                auraId = equippedAura.id,
+                                claimedChests = claimedChests,
+                                onClaimChest = { region ->
+                                    val awarded = ReadingGame.claimWorldMapChest(context, region.id, stats)
+                                    if (awarded > 0) {
+                                        revision++
+                                        toast = "Skrzynia: ${region.name} · +$awarded ✦"
+                                    }
+                                }
+                            )
+                            HeroAttributesCard(stats = stats, focusSessions = focusSessions)
                             QuestsList(
                                 stats = stats,
                                 today = today,
@@ -518,6 +568,10 @@ internal fun ReadingClubScreen(
         selectedPetLevel.coerceIn(1, rewardLevel.level)
     }
     val currentPet = ReadingRewards.petForLevel(safePetLevel)
+    var zoomed by remember { mutableStateOf(false) }
+    val giftReady = remember(revision) { ReadingGame.canClaimDailyPetGift(context, today) }
+    val claimedChests = remember(revision) { ReadingGame.claimedWorldChests(context) }
+    val focusSessions = remember(revision) { ReadingGame.focusSessionsTotal(context) }
 
     Column(
         modifier = modifier
@@ -620,7 +674,7 @@ internal fun ReadingClubScreen(
                     reducedMotion = reducedMotion,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(if (wide) 295.dp else 220.dp),
+                        .height(if (wide) 330.dp else 250.dp),
                     animated = !reducedMotion,
                     equippedDecorations = equippedSet,
                     moodLabel = "${careState.mood}% · ${careState.moodLabel}",
@@ -632,6 +686,19 @@ internal fun ReadingClubScreen(
                     latestBookTitle = latestBookTitle,
                     equippedRelics = equippedRelics,
                     auraId = equippedAura.id,
+                    rewardLevel = rewardLevel.level,
+                    mood = careState.mood,
+                    streak = stats.streak,
+                    zoomed = zoomed,
+                    giftAvailable = giftReady,
+                    onClaimGift = {
+                        val gift = ReadingGame.claimDailyPetGift(context, today)
+                        revision++
+                        onStateChanged()
+                        if (gift.claimed) {
+                            toast = "Dar Chowańca: +${gift.sparksAwarded} ✦ i +${gift.xpMinutesAwarded} min XP!"
+                        }
+                    },
                     onPetTap = {
                         sleeping = false
                         petReaction++
@@ -644,6 +711,23 @@ internal fun ReadingClubScreen(
                             "${currentPet.name} merda z radości! Humor ${res.state.mood}%"
                         }
                     }
+                )
+
+                PetTryOnStrip(
+                    zoomed = zoomed,
+                    onChangeAccessory = {
+                        val next = ReadingGame.cycleEquippedAccessory(context)
+                        revision++
+                        onStateChanged()
+                        toast = "Założono: ${next.name}"
+                    },
+                    onChangeAura = {
+                        val next = ReadingGame.cycleEquippedAura(context)
+                        revision++
+                        onStateChanged()
+                        toast = if (next == PetAura.NONE) "Wyłączono aurę pupila" else "Aktywowano aurę: ${next.label}"
+                    },
+                    onToggleZoom = { zoomed = !zoomed }
                 )
 
                 PetCareActionRow(
@@ -875,6 +959,22 @@ internal fun ReadingClubScreen(
                 )
             }
             1 -> {
+                ReadingWorldMapCard(
+                    stats = stats,
+                    pet = currentPet,
+                    accessoryId = equippedAccessory,
+                    auraId = equippedAura.id,
+                    claimedChests = claimedChests,
+                    onClaimChest = { region ->
+                        val awarded = ReadingGame.claimWorldMapChest(context, region.id, stats)
+                        if (awarded > 0) {
+                            revision++
+                            onStateChanged()
+                            toast = "Skrzynia: ${region.name} · +$awarded ✦"
+                        }
+                    }
+                )
+                HeroAttributesCard(stats = stats, focusSessions = focusSessions)
                 QuestsList(
                     stats = stats,
                     today = today,
@@ -1518,7 +1618,7 @@ private fun RoomRelicsSection(
 }
 
 @Composable
-private fun PixelAuraCanvas(
+internal fun PixelAuraCanvas(
     auraId: String,
     animated: Boolean,
     modifier: Modifier = Modifier
@@ -2369,10 +2469,20 @@ internal fun ReadingHabitatPreview(
     remainingMinutesToNextLevel: Long? = null,
     latestBookTitle: String = "",
     equippedRelics: Set<String> = emptySet(),
-    auraId: String = "none"
+    auraId: String = "none",
+    rewardLevel: Int = pet.unlockLevel,
+    mood: Int = 72,
+    streak: Int = 0,
+    zoomed: Boolean = false,
+    giftAvailable: Boolean = false,
+    onClaimGift: (() -> Unit)? = null
 ) {
     val activeSet = remember(equippedDecorations, decorationId) {
         equippedDecorations.ifEmpty { setOf(decorationId) }
+    }
+    val stage = ReadingGame.petEvolutionStage(rewardLevel)
+    val speech = remember(pet.name, latestBookTitle, mood, streak) {
+        ReadingGame.petDialogueLine(pet.name, latestBookTitle, mood, streak)
     }
     val resolvedAtm = remember(atmosphere) {
         RoomAtmosphere.resolveForHour(atmosphere, LocalTime.now().hour)
@@ -2403,13 +2513,20 @@ internal fun ReadingHabitatPreview(
         modifier
             .border(2.dp, Color(0xFF1F182C))
             .padding(2.dp)
-            .border(2.dp, Color(0xFFE5BC54)),
+            .border(2.dp, Color(0xFFE5BC54))
+            .clipToBounds(),
         contentAlignment = Alignment.Center
     ) {
-        val portraitSize = when {
+        val baseSize = when {
             maxHeight < 180.dp -> 108.dp
             maxHeight < 240.dp -> 150.dp
             else -> 196.dp
+        }
+        // ~1.65x enlarged companion, or a 2x close-up that may crop the room edges.
+        val portraitSize = if (zoomed) {
+            (baseSize * 2f).coerceAtMost(maxHeight * 1.1f)
+        } else {
+            (baseSize * 1.65f).coerceAtMost(maxHeight * 0.84f)
         }
 
         // Crisp 64x36 virtual pixel-art library scene
@@ -2787,6 +2904,23 @@ internal fun ReadingHabitatPreview(
                     }
                 }
             )
+            PixelPetActivityProps(
+                showCrystal = stage >= 2,
+                modifier = Modifier.fillMaxSize(),
+                steamFrame = frameTick
+            )
+        }
+
+        if (roomDialogue.isBlank()) {
+            val sideRoom = (maxWidth - portraitSize) / 2 - 14.dp
+            val bubbleWidth = if (sideRoom >= 150.dp) sideRoom.coerceAtMost(230.dp) else maxWidth * 0.46f
+            PixelSpeechBubble(
+                speech,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 10.dp, top = 10.dp)
+                    .width(bubbleWidth)
+            )
         }
 
         if (roomDialogue.isNotBlank()) {
@@ -2814,11 +2948,18 @@ internal fun ReadingHabitatPreview(
             }
         }
 
-        // Bottom-left RPG habitat badge
+        // Bottom row: RPG habitat badge + daily familiar gift button
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(10.dp),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
         Box(
             modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(10.dp)
+                .weight(1f, fill = false)
                 .background(Color(0xFF1F182C).copy(alpha = 0.84f))
                 .border(1.5.dp, Color(0xFFE5BC54).copy(alpha = 0.72f))
         ) {
@@ -2852,6 +2993,16 @@ internal fun ReadingHabitatPreview(
                 overflow = TextOverflow.Ellipsis
             )
         }
+        if (giftAvailable && onClaimGift != null) {
+            Spacer(Modifier.width(8.dp))
+            PixelRpgButton(
+                text = "[!] Dar Chowańca",
+                onClick = onClaimGift,
+                icon = PixelIconKind.SPARK,
+                primary = true
+            )
+        }
+        }
 
         if (moodLabel.isNotBlank()) {
             Row(
@@ -2877,6 +3028,310 @@ internal fun ReadingHabitatPreview(
                     fontWeight = FontWeight.Bold,
                     color = Color(0xFFFFD8E6)
                 )
+            }
+        }
+    }
+}
+
+/** Quick accessory & aura try-on strip placed directly under the enlarged companion portrait. */
+@Composable
+internal fun PetTryOnStrip(
+    zoomed: Boolean,
+    onChangeAccessory: () -> Unit,
+    onChangeAura: () -> Unit,
+    onToggleZoom: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        PixelRpgButton(
+            text = "Zmień kapelusz",
+            onClick = onChangeAccessory,
+            icon = PixelIconKind.CROWN,
+            primary = false
+        )
+        PixelRpgButton(
+            text = "Zmień aurę",
+            onClick = onChangeAura,
+            icon = PixelIconKind.SPARK,
+            primary = false
+        )
+        PixelRpgChip(
+            label = "Zbliżenie 2×",
+            selected = zoomed,
+            onClick = onToggleZoom,
+            leadingIcon = PixelIconKind.SEARCH
+        )
+    }
+}
+
+/** Four 1..99 RPG hero attribute bars derived from the reader's real history. */
+@Composable
+internal fun HeroAttributesCard(
+    stats: GameStats,
+    focusSessions: Int,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
+    val attrs = remember(stats, focusSessions) { ReadingGame.computeHeroAttributes(stats, focusSessions) }
+    val rows = listOf(
+        Triple("Mądrość (WIS)", attrs.wisdom, Color(0xFF7AB8F5)),
+        Triple("Wytrwałość (STA)", attrs.stamina, Color(0xFFE87038)),
+        Triple("Skupienie (FOC)", attrs.focus, Color(0xFFB486F4)),
+        Triple("Erudycja (ERU)", attrs.erudition, Color(0xFF58C88C))
+    )
+    PixelPanelSurface(
+        modifier = modifier.fillMaxWidth(),
+        containerColor = colors.surface,
+        borderColor = Color(0xFFE5BC54),
+        shadowColor = colors.onBackground.copy(alpha = 0.30f)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PixelIcon16(
+                    kind = PixelIconKind.SWORD,
+                    tint = Color(0xFFE5BC54),
+                    secondaryTint = colors.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Atrybuty bohatera",
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp
+                    )
+                    Text(
+                        "Rosną razem z Twoją historią czytania.",
+                        fontSize = 11.sp,
+                        color = colors.onSurfaceVariant
+                    )
+                }
+                PixelPanelSurface(containerColor = colors.primaryContainer, borderColor = Color(0xFFE5BC54)) {
+                    Text(
+                        "+${attrs.sparkBonusPercent}% Iskier",
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        color = colors.onPrimaryContainer
+                    )
+                }
+            }
+            rows.forEach { (label, value, tint) ->
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            label,
+                            modifier = Modifier.weight(1f),
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
+                        Text(
+                            "Lv $value",
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            color = tint
+                        )
+                    }
+                    PixelSegmentedProgress(
+                        fraction = value / 99f,
+                        segments = 20,
+                        activeColor = tint,
+                        trackColor = colors.surfaceVariant,
+                        borderColor = Color(0xFF7B4F30),
+                        modifier = Modifier.fillMaxWidth().height(12.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+private val WORLD_MAP_NODES = listOf(
+    0.09f to 0.70f,
+    0.27f to 0.36f,
+    0.45f to 0.68f,
+    0.63f to 0.34f,
+    0.80f to 0.66f,
+    0.92f to 0.30f
+)
+
+/**
+ * Pixel-art map of six reader-world regions. Regions open with lifetime minutes or chapters,
+ * each hides a chest, and the user's companion stands at the current frontier.
+ */
+@Composable
+internal fun ReadingWorldMapCard(
+    stats: GameStats,
+    pet: CompanionPet,
+    accessoryId: String,
+    auraId: String,
+    claimedChests: Set<String>,
+    onClaimChest: (WorldMapRegion) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
+    val regions = ReadingGame.worldRegions
+    val current = ReadingGame.currentWorldRegion(stats)
+    val currentIndex = regions.indexOf(current).coerceAtLeast(0)
+    PixelPanelSurface(
+        modifier = modifier.fillMaxWidth(),
+        containerColor = colors.surface,
+        borderColor = Color(0xFFE5BC54),
+        shadowColor = colors.onBackground.copy(alpha = 0.30f)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PixelIcon16(
+                    kind = PixelIconKind.DISCOVER,
+                    tint = Color(0xFFE5BC54),
+                    secondaryTint = colors.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Mapa Świata Czytelnika",
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp
+                    )
+                    Text(
+                        "Jesteś w: ${current.name} · ${currentIndex + 1}/${regions.size}",
+                        fontSize = 11.sp,
+                        color = colors.onSurfaceVariant
+                    )
+                }
+            }
+            BoxWithConstraints(
+                Modifier
+                    .fillMaxWidth()
+                    .height(210.dp)
+                    .background(Color(0xFF1E2A3A))
+                    .border(2.dp, Color(0xFFE5BC54))
+                    .clipToBounds()
+            ) {
+                PixelDitherBackdrop(
+                    modifier = Modifier.matchParentSize(),
+                    tint = Color(0xFF58A26E).copy(alpha = 0.22f)
+                )
+                Canvas(Modifier.matchParentSize()) {
+                    val u = 4.dp.toPx()
+                    fun px(x: Float, y: Float, w: Float, h: Float, c: Color) {
+                        val sx = (x / u).toInt() * u
+                        val sy = (y / u).toInt() * u
+                        drawRect(c, Offset(sx, sy), Size(w * u, h * u))
+                    }
+                    val points = WORLD_MAP_NODES.map { (fx, fy) -> Offset(fx * size.width, fy * size.height) }
+                    // Winding pixel road between regions
+                    for (i in 0 until points.lastIndex) {
+                        val a = points[i]
+                        val b = points[i + 1]
+                        val open = ReadingGame.isWorldRegionUnlocked(regions[i + 1], stats)
+                        val steps = (maxOf(kotlin.math.abs(b.x - a.x), kotlin.math.abs(b.y - a.y)) / u).toInt().coerceAtLeast(1)
+                        for (s in 0..steps) {
+                            val t = s / steps.toFloat()
+                            val x = a.x + (b.x - a.x) * t
+                            val y = a.y + (b.y - a.y) * t
+                            px(x, y, 1f, 1f, if (open) Color(0xFFD6A856) else Color(0xFF5A5470))
+                            if (s % 2 == 0) px(x, y + u, 1f, 1f, if (open) Color(0xFF8C5E22) else Color(0xFF3A3650))
+                        }
+                    }
+                    points.forEachIndexed { i, p ->
+                        val open = ReadingGame.isWorldRegionUnlocked(regions[i], stats)
+                        val isCurrent = i == currentIndex
+                        // Region landmark: stepped pixel hill/tower with gold or stone fill
+                        px(p.x - 2 * u, p.y - u, 5f, 3f, if (open) Color(0xFF8C5E22) else Color(0xFF3A3650))
+                        px(p.x - u, p.y - 2 * u, 3f, 1f, if (open) Color(0xFFE5BC54) else Color(0xFF5A5470))
+                        if (isCurrent) {
+                            px(p.x - 3 * u, p.y - 3 * u, 1f, 1f, Color(0xFFFFF3BE))
+                            px(p.x + 3 * u, p.y - 3 * u, 1f, 1f, Color(0xFFFFF3BE))
+                        }
+                        // Chest sprite just below the landmark
+                        val claimed = regions[i].id in claimedChests
+                        val cx = p.x - 2 * u
+                        val cy = p.y + 2 * u
+                        val body = when {
+                            claimed -> Color(0xFF4A6A52)
+                            open -> Color(0xFFC8864A)
+                            else -> Color(0xFF3A3650)
+                        }
+                        px(cx, cy, 5f, 3f, body)
+                        px(cx, cy - (if (claimed) 2 * u else u), 5f, 1f, if (open) Color(0xFFE5BC54) else Color(0xFF5A5470))
+                        px(cx + 2 * u, cy + u, 1f, 1f, if (open) Color(0xFFFFF3BE) else Color(0xFF1E1A2C))
+                        if (open && !claimed) px(cx + 4 * u, cy - 2 * u, 1f, 1f, Color(0xFFFFF3BE))
+                    }
+                }
+                // The companion stands at the highest unlocked region
+                val petSize = 64.dp
+                val node = WORLD_MAP_NODES[currentIndex]
+                Box(
+                    Modifier
+                        .offset(
+                            x = maxWidth * node.first - petSize / 2,
+                            y = (maxHeight * node.second - petSize - 4.dp).coerceAtLeast(0.dp)
+                        )
+                        .size(petSize),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (auraId.isNotBlank() && auraId != "none") {
+                        PixelAuraCanvas(auraId = auraId, animated = false, modifier = Modifier.fillMaxSize())
+                    }
+                    CompanionPortrait(
+                        pet = pet,
+                        modifier = Modifier.fillMaxSize(),
+                        animated = false,
+                        reducedMotion = true,
+                        accessoryId = accessoryId
+                    )
+                }
+            }
+            regions.forEachIndexed { index, region ->
+                val open = ReadingGame.isWorldRegionUnlocked(region, stats)
+                val claimed = region.id in claimedChests
+                PixelPanelSurface(
+                    modifier = Modifier.fillMaxWidth(),
+                    containerColor = if (open) colors.primaryContainer else colors.surfaceVariant,
+                    borderColor = if (open && !claimed) Color(0xFFE5BC54) else colors.outline
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        PixelIcon16(
+                            kind = if (open) PixelIconKind.SHIELD else PixelIconKind.LOCK,
+                            tint = if (open) Color(0xFFE5BC54) else colors.onSurfaceVariant,
+                            secondaryTint = colors.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text("${index + 1}. ${region.name}", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text(
+                                if (open) region.subtitle
+                                else "${region.requiredMinutes} min lub ${region.requiredChapters} rozdz.",
+                                fontSize = 11.sp,
+                                color = colors.onSurfaceVariant
+                            )
+                        }
+                        PixelRpgButton(
+                            text = when {
+                                claimed -> "[Skrzynia] ✓"
+                                open -> "[Skrzynia] +${region.chestSparks} ✦"
+                                else -> "[Skrzynia]"
+                            },
+                            onClick = { onClaimChest(region) },
+                            icon = if (open && !claimed) PixelIconKind.SPARK else if (claimed) PixelIconKind.CHECKLIST else PixelIconKind.LOCK,
+                            primary = open && !claimed,
+                            enabled = open && !claimed
+                        )
+                    }
+                }
             }
         }
     }

@@ -1,6 +1,7 @@
 package pl.librarium
 
 import android.annotation.SuppressLint
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,9 +18,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -28,8 +32,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -158,17 +164,23 @@ internal fun PixelRpgPartyHudBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // 32x32 pet portrait inside golden pixel frame
+                // 32x32 pet portrait inside a larger golden pixel frame with aura corner glints
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(54.dp)
                         .background(rail.bottom)
-                        .border(2.dp, goldAccent),
+                        .border(2.dp, goldAccent)
+                        .drawBehind {
+                            val g = 3.dp.toPx()
+                            val glint = Color(0xFFFFF3BE).copy(alpha = 0.85f)
+                            drawRect(glint, Offset(3.dp.toPx(), 3.dp.toPx()), Size(g, g))
+                            drawRect(glint.copy(alpha = 0.55f), Offset(size.width - 6.dp.toPx(), size.height - 6.dp.toPx()), Size(g, g))
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     CompanionPortrait(
                         pet = pet,
-                        modifier = Modifier.size(32.dp),
+                        modifier = Modifier.size(46.dp),
                         animated = false,
                         reducedMotion = true
                     )
@@ -402,7 +414,13 @@ internal fun EditorialNavigationFrame(
                         .padding(horizontal = 16.dp, vertical = 22.dp)
                 ) {
                     EditorialBrand(inverse = true)
-                    Spacer(Modifier.height(28.dp))
+                    Spacer(Modifier.height(18.dp))
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                    ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -522,41 +540,15 @@ internal fun EditorialNavigationFrame(
                         }
                         Spacer(Modifier.height(6.dp))
                     }
-                    Spacer(Modifier.weight(1f))
-                    PixelPanelSurface(
-                        modifier = Modifier.fillMaxWidth(),
-                        skin = skin,
-                        containerColor = rail.plankShade.copy(alpha = 0.65f),
-                        borderColor = goldTrim,
-                        shadowColor = Color.Black.copy(alpha = 0.45f)
-                    ) {
-                        Column(Modifier.padding(12.dp)) {
-                            PixelIcon16(
-                                kind = PixelIconKind.CANDLE,
-                                tint = goldTrim,
-                                secondaryTint = Color(0xFFFFF0BE),
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                "Znajdź chwilę\nna dobrą książkę.",
-                                fontSize = 14.sp,
-                                lineHeight = 19.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                                color = parchmentText
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                "LIBRARIUM • v0.46",
-                                fontFamily = FontFamily.Monospace,
-                                color = rail.accent.copy(alpha = 0.88f),
-                                letterSpacing = 0.8.sp,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
                     }
+                    Spacer(Modifier.height(8.dp))
+                    SidebarCompanionShowcase(
+                        selected = selected,
+                        skin = skin,
+                        rail = rail,
+                        goldTrim = goldTrim,
+                        parchmentText = parchmentText
+                    )
                 }
                 // Carved brass right divider
                 Box(
@@ -833,6 +825,139 @@ internal fun EditorialSectionHeading(
             Box(Modifier.width(32.dp).height(2.dp).background(scheme.primary))
             Box(Modifier.weight(1f).height(2.dp).background(scheme.outlineVariant))
             Box(Modifier.size(6.dp).background(goldOrnament))
+        }
+    }
+}
+
+private data class ShowcaseSnapshot(
+    val readerLevel: Int,
+    val pet: ReaderPet,
+    val accessoryId: String,
+    val auraId: String,
+    val mood: Int
+)
+
+/**
+ * "Strażnik Czytelni" – large golden-framed companion showcase pinned at the bottom of the
+ * wide-screen sidebar. State is read-only (no migrations) and refreshed on every tab change.
+ */
+@Composable
+private fun SidebarCompanionShowcase(
+    selected: Int,
+    skin: AppUiSkin,
+    rail: WoodRailPalette,
+    goldTrim: Color,
+    parchmentText: Color
+) {
+    val context = LocalContext.current
+    val snapshot = remember(selected) {
+        val rewards = context.getSharedPreferences("reading_rewards", Context.MODE_PRIVATE)
+        val seconds = ReadingRewards.totalEffectiveSeconds(
+            context, rewards.getLong("lifetime_credited_seconds", 0L)
+        )
+        val level = ReadingRewards.progress(seconds).level
+        ShowcaseSnapshot(
+            readerLevel = level,
+            pet = ReadingRewards.petForLevel(ReadingRewards.selectedPet(context, level)),
+            accessoryId = ReadingGame.equippedAccessory(context),
+            auraId = ReadingGame.equippedAura(context).id,
+            mood = ReadingGame.petCareState(context).mood
+        )
+    }
+    val hearts = when {
+        snapshot.mood >= 80 -> 3
+        snapshot.mood >= 45 -> 2
+        else -> 1
+    }
+    PixelPanelSurface(
+        modifier = Modifier.fillMaxWidth(),
+        skin = skin,
+        containerColor = rail.plankShade.copy(alpha = 0.65f),
+        borderColor = goldTrim,
+        shadowColor = Color.Black.copy(alpha = 0.45f)
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                "STRAŻNIK CZYTELNI",
+                fontFamily = FontFamily.Monospace,
+                fontSize = 9.sp,
+                letterSpacing = 1.sp,
+                fontWeight = FontWeight.Bold,
+                color = rail.accent.copy(alpha = 0.9f)
+            )
+            Spacer(Modifier.height(6.dp))
+            Box(
+                modifier = Modifier
+                    .size(92.dp)
+                    .background(rail.bottom)
+                    .border(3.dp, goldTrim)
+                    .drawBehind {
+                        val g = 4.dp.toPx()
+                        val glint = Color(0xFFFFF3BE).copy(alpha = 0.8f)
+                        drawRect(glint, Offset(4.dp.toPx(), 4.dp.toPx()), Size(g, g))
+                        drawRect(glint.copy(alpha = 0.5f), Offset(size.width - 8.dp.toPx(), size.height - 8.dp.toPx()), Size(g, g))
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                if (snapshot.auraId != "none") {
+                    PixelAuraCanvas(
+                        auraId = snapshot.auraId,
+                        animated = false,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                CompanionPortrait(
+                    pet = snapshot.pet,
+                    modifier = Modifier.size(84.dp),
+                    animated = false,
+                    reducedMotion = true,
+                    accessoryId = snapshot.accessoryId
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                for (i in 0 until 3) {
+                    PixelIcon16(
+                        kind = if (i < hearts) PixelIconKind.HEART else PixelIconKind.HEART_OUTLINE,
+                        tint = if (i < hearts) Color(0xFFE85A5A) else Color(0xFFB9A68B),
+                        secondaryTint = Color(0xFFFFD8D8),
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                ReadingGame.petEvolutionTitle(snapshot.readerLevel),
+                fontFamily = FontFamily.Monospace,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                color = goldTrim
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Znajdź chwilę\nna dobrą książkę.",
+                fontSize = 13.sp,
+                lineHeight = 17.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                color = parchmentText
+            )
+            Spacer(Modifier.height(5.dp))
+            Text(
+                "LIBRARIUM • v0.47",
+                fontFamily = FontFamily.Monospace,
+                color = rail.accent.copy(alpha = 0.88f),
+                letterSpacing = 0.8.sp,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold
+            )
         }
     }
 }

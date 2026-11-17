@@ -180,8 +180,41 @@ internal data class PetCareResult(
     val state: PetCareState
 )
 
+/** Alias kept for callers that refer to [ReaderPet] as `CompanionPet`. */
+internal typealias CompanionPet = ReaderPet
+
+/** Result of the once-per-day familiar gift (`[!] Dar Chowańca`). */
+internal data class DailyPetGiftResult(
+    val claimed: Boolean,
+    val sparksAwarded: Int,
+    val xpMinutesAwarded: Int
+)
+
+/** One of six reader-world regions unlocked by lifetime reading minutes or completed chapters. */
+internal data class WorldMapRegion(
+    val id: String,
+    val name: String,
+    val subtitle: String,
+    val requiredMinutes: Long,
+    val requiredChapters: Int,
+    val chestSparks: Int
+)
+
+/** Four 1..99 RPG hero attributes derived from real reading history. */
+internal data class HeroAttributes(
+    val wisdom: Int,
+    val stamina: Int,
+    val focus: Int,
+    val erudition: Int,
+    val sparkBonusPercent: Int
+)
+
 internal object ReadingGame {
     private const val PREFS = "reading_rewards"
+    private const val DAILY_PET_GIFT_DATE = "daily_pet_gift_date"
+    private const val CLAIMED_WORLD_CHESTS = "claimed_world_chests"
+    const val DAILY_PET_GIFT_SPARKS = 10
+    const val DAILY_PET_GIFT_XP_MINUTES = 10
     private const val SPARKS = "spark_balance"
     private const val DECOR = "room_owned"
     private const val EQUIPPED = "room_equipped"
@@ -1062,6 +1095,147 @@ internal object ReadingGame {
         )
     }
 
+    // ───────────────────────── Daily familiar gift ─────────────────────────
+
+    fun canClaimDailyPetGift(context: Context, date: LocalDate = LocalDate.now()): Boolean =
+        prefs(context).getString(DAILY_PET_GIFT_DATE, "").orEmpty() != date.toString()
+
+    /** Once per calendar day: +10 Sparks and +10 min bonus XP (no reading time is fabricated). */
+    @Synchronized
+    fun claimDailyPetGift(context: Context, date: LocalDate = LocalDate.now()): DailyPetGiftResult {
+        if (!canClaimDailyPetGift(context, date)) return DailyPetGiftResult(false, 0, 0)
+        val next = (sparks(context).toLong() + DAILY_PET_GIFT_SPARKS)
+            .coerceAtMost(MAX_SPARKS.toLong()).toInt()
+        prefs(context).edit(commit = true) {
+            putString(DAILY_PET_GIFT_DATE, date.toString())
+            putInt(SPARKS, next)
+        }
+        ReadingRewards.addBonusXpMinutes(context, DAILY_PET_GIFT_XP_MINUTES)
+        return DailyPetGiftResult(true, DAILY_PET_GIFT_SPARKS, DAILY_PET_GIFT_XP_MINUTES)
+    }
+
+    // ───────────────────────── Evolution & dialogue ─────────────────────────
+
+    fun petEvolutionStage(level: Int): Int = when {
+        level >= 12 -> 3
+        level >= 6 -> 2
+        else -> 1
+    }
+
+    fun petEvolutionTitle(level: Int): String = when (petEvolutionStage(level)) {
+        3 -> "III · Astralny Mistrz"
+        2 -> "II · Strażnik Ksiąg"
+        else -> "I · Młody Chowaniec"
+    }
+
+    fun petDialogueLine(
+        petName: String,
+        bookTitle: String,
+        mood: Int,
+        streak: Int,
+        hourOfDay: Int = LocalTime.now().hour
+    ): String {
+        val hour = hourOfDay.coerceIn(0, 23)
+        val name = petName.trim().ifBlank { "Chowaniec" }
+        val book = bookTitle.trim()
+        val night = hour == 23 || hour in 0..4
+        val morning = hour in 5..10
+        return when {
+            mood < 45 -> "$name ziewa: „Przysmak lub głaskanie dodadzą mi sił. Potem wrócimy do lektury!”"
+            night && book.isNotBlank() -> "$name szepcze: „Nocna straż przy „$book”. Jeszcze rozdział?”"
+            night -> "$name szepcze: „Cicho, gwiazdy czuwają. Czas na nocną lekturę.”"
+            morning && book.isNotBlank() -> "$name: „Dzień dobry! Poranny rozdział „$book” czeka na Ciebie.”"
+            morning -> "$name: „Dzień dobry, czytelniku! Poranek to dobry czas na książkę.”"
+            streak >= 7 -> "$name: „Seria $streak dni! Jesteś legendą Librarium!”"
+            streak >= 3 -> "$name: „Seria $streak dni – tak trzymać, skrybo!”"
+            book.isNotBlank() -> "$name: „Wróćmy do „$book”. Strony same się nie przewrócą!”"
+            else -> "$name: „Wybierz książkę, a ja zaparzę zioła do czytania.”"
+        }
+    }
+
+    /** Equips the next owned accessory (owned order follows [accessories]) and returns it. */
+    @Synchronized
+    fun cycleEquippedAccessory(context: Context): PetAccessory {
+        val owned = ownedAccessories(context)
+        val cycle = accessories.filter { it.id in owned }
+        val current = equippedAccessory(context)
+        val index = cycle.indexOfFirst { it.id == current }
+        val next = cycle[(index + 1).mod(cycle.size)]
+        prefs(context).edit(commit = true) { putString(EQUIPPED_ACCESSORY, next.id) }
+        return next
+    }
+
+    /** Equips the next owned aura (order follows [PetAura.entries]) and returns it. */
+    @Synchronized
+    fun cycleEquippedAura(context: Context): PetAura {
+        val owned = ownedAuras(context)
+        val cycle = PetAura.entries.filter { it.id in owned }
+        val current = equippedAura(context)
+        val index = cycle.indexOf(current)
+        val next = cycle[(index + 1).mod(cycle.size)]
+        prefs(context).edit(commit = true) { putString(EQUIPPED_AURA, next.id) }
+        return next
+    }
+
+    // ───────────────────────── Reader world map ─────────────────────────
+
+    val worldRegions = listOf(
+        WorldMapRegion("novice_haven", "Przystań Nowicjusza", "Pierwsze kroki skryby", 0L, 0, 10),
+        WorldMapRegion("whispering_woods", "Las Szeptów", "Szelest kartek wśród drzew", 60L, 5, 15),
+        WorldMapRegion("mist_library", "Biblioteka Mgły", "Regały zagubione we mgle", 180L, 15, 20),
+        WorldMapRegion("alchemist_tower", "Wieża Alchemika", "Eliksiry i zwoje na szczycie", 360L, 30, 30),
+        WorldMapRegion("grimoire_citadel", "Cytadela Grimuarów", "Twierdza zaklętych ksiąg", 720L, 60, 40),
+        WorldMapRegion("astral_archive", "Gwiezdne Archiwum", "Archiwum pod kopułą gwiazd", 1500L, 120, 60)
+    )
+
+    /** A region opens once lifetime reading minutes OR completed chapters reach its requirement. */
+    fun isWorldRegionUnlocked(region: WorldMapRegion, stats: GameStats): Boolean =
+        stats.lifetimeMinutes >= region.requiredMinutes ||
+            stats.chaptersCompleted >= region.requiredChapters
+
+    fun currentWorldRegion(stats: GameStats): WorldMapRegion =
+        worldRegions.lastOrNull { isWorldRegionUnlocked(it, stats) } ?: worldRegions.first()
+
+    fun claimedWorldChests(context: Context): Set<String> {
+        val valid = worldRegions.map { it.id }.toSet()
+        return prefs(context).getStringSet(CLAIMED_WORLD_CHESTS, emptySet())
+            .orEmpty()
+            .filterTo(linkedSetOf()) { it in valid }
+    }
+
+    /** Returns Sparks awarded, or 0 if the region is unknown, still locked or already claimed. */
+    @Synchronized
+    fun claimWorldMapChest(context: Context, regionId: String, stats: GameStats): Int {
+        val region = worldRegions.firstOrNull { it.id == regionId } ?: return 0
+        if (!isWorldRegionUnlocked(region, stats)) return 0
+        val claimed = claimedWorldChests(context)
+        if (region.id in claimed) return 0
+        val next = (sparks(context).toLong() + region.chestSparks)
+            .coerceAtMost(MAX_SPARKS.toLong()).toInt()
+        prefs(context).edit(commit = true) {
+            putStringSet(CLAIMED_WORLD_CHESTS, (claimed + region.id).toSet())
+            putInt(SPARKS, next)
+        }
+        return region.chestSparks
+    }
+
+    // ───────────────────────── Hero attributes ─────────────────────────
+
+    fun focusSessionsTotal(context: Context): Int = focusSessionsCompleted(context)
+
+    private fun attributeLevel(points: Long): Int = (points.coerceAtLeast(0L) + 1L).coerceIn(1L, 99L).toInt()
+
+    fun computeHeroAttributes(stats: GameStats, focusSessions: Int = 0): HeroAttributes {
+        val wisdom = attributeLevel((stats.notes + stats.dictionaryLookups).toLong())
+        val stamina = attributeLevel(stats.streak * 4L + stats.lifetimeMinutes / 45L)
+        val focus = attributeLevel(focusSessions.coerceAtLeast(0) * 5L + stats.chaptersCompleted / 2L)
+        val erudition = attributeLevel(
+            stats.finishedBooks * 8L + stats.totalBooks + stats.formatsCount * 4L
+        )
+        val bonus = ((wisdom + stamina + focus + erudition - 4) / 16).coerceIn(0, 25)
+        return HeroAttributes(wisdom, stamina, focus, erudition, bonus)
+    }
+
     /**
      * Merges backed-up ReadingGame state stored under `reading_rewards` preferences.
      * Each backed-up entry uses `LibraryBackup`'s `{"kind": ..., "value": ...}` envelope.
@@ -1270,6 +1444,16 @@ internal object ReadingGame {
         }
         val mergedDamageJson = encodeBossDamageJson(mergedDamageMap)
 
+        val mergedGiftDate = maxDateString(
+            p.getString(DAILY_PET_GIFT_DATE, "").orEmpty(),
+            readString(source, DAILY_PET_GIFT_DATE)
+        )
+        val validRegions = worldRegions.map { it.id }.toSet()
+        val mergedWorldChests = (
+            p.getStringSet(CLAIMED_WORLD_CHESTS, emptySet()).orEmpty() +
+                readStringSet(source, CLAIMED_WORLD_CHESTS)
+            ).filterTo(linkedSetOf()) { it in validRegions }
+
         // Ensure lifetime_credited_seconds already covers postMergeTotalSeconds so re-reading cannot replay milestones.
         val currentCredited = p.getLong("lifetime_credited_seconds", 0L).coerceAtLeast(0L)
         val floorCredited = maxOf(currentCredited, postMergeTotalSeconds.coerceAtLeast(0L))
@@ -1296,6 +1480,8 @@ internal object ReadingGame {
             putInt(CHAPTERS_TOTAL, mergedChaptersTotal)
             putInt(DICT_LOOKUPS, mergedDictLookups)
             if (mergedStreakDate.isNotEmpty()) putString(STREAK_XP_DATE, mergedStreakDate)
+            if (mergedGiftDate.isNotEmpty()) putString(DAILY_PET_GIFT_DATE, mergedGiftDate)
+            if (mergedWorldChests.isNotEmpty()) putStringSet(CLAIMED_WORLD_CHESTS, mergedWorldChests)
             putLong("lifetime_credited_seconds", floorCredited)
             putBoolean("imported_v1", true)
             putStringSet(OWNED_ACCESSORIES, mergedOwnedAcc)

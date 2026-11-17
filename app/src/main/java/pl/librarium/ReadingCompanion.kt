@@ -196,6 +196,93 @@ internal fun CompanionPortrait(
     }
 }
 
+
+/**
+ * 32x32-grid pixel-art props drawn beside the companion's paws: an open book on the left,
+ * a steaming herb cup on the right and (from evolution stage II) a floating evolution crystal.
+ * Overlay it on the portrait frame; it never intercepts touches.
+ */
+@Composable
+internal fun PixelPetActivityProps(
+    showCrystal: Boolean,
+    modifier: Modifier = Modifier,
+    steamFrame: Int = 0
+) {
+    Canvas(modifier) {
+        val cell = size.minDimension / 32f
+        val ox = (size.width - cell * 32f) / 2f
+        val oy = (size.height - cell * 32f) / 2f
+        fun p(x: Int, y: Int, w: Int, h: Int, color: Color) {
+            drawRect(
+                color = color,
+                topLeft = Offset(ox + x * cell, oy + y * cell),
+                size = Size(w * cell + 0.4f, h * cell + 0.4f)
+            )
+        }
+
+        // Open pixel book (left of the paws)
+        p(0, 29, 10, 1, Color(0xFF4A2A1A))
+        p(1, 26, 4, 3, Color(0xFFF6EAD0))
+        p(5, 26, 1, 3, Color(0xFF8C5E22))
+        p(6, 26, 4, 3, Color(0xFFEADBB8))
+        p(2, 27, 2, 1, Color(0xFFB9A07A))
+        p(7, 27, 2, 1, Color(0xFFB9A07A))
+        p(1, 25, 4, 1, Color(0xFFD6A856))
+        p(6, 25, 4, 1, Color(0xFFD6A856))
+
+        // Steaming herb cup (right of the paws)
+        p(22, 30, 8, 1, Color(0xFF6E4A22))
+        p(23, 27, 5, 3, Color(0xFFC8864A))
+        p(23, 27, 5, 1, Color(0xFFE5A867))
+        p(24, 27, 3, 1, Color(0xFF58A26E))
+        p(28, 28, 1, 2, Color(0xFFC8864A))
+        val lift = steamFrame % 2
+        p(24, 25 - lift, 1, 1, Color.White.copy(alpha = 0.72f))
+        p(26, 24 + lift, 1, 1, Color.White.copy(alpha = 0.55f))
+
+        // Evolution crystal floating above the left shoulder (stage II and III)
+        if (showCrystal) {
+            p(3, 3, 2, 1, Color(0xFFE6D6FF))
+            p(2, 4, 4, 4, Color(0xFFB486F4))
+            p(3, 4, 1, 2, Color.White)
+            p(2, 7, 4, 1, Color(0xFF6CC8F2))
+            p(3, 8, 2, 1, Color(0xFF6A4FB0))
+        }
+    }
+}
+
+/** Compact pixel speech bubble with a stepped tail, used for contextual familiar dialogue. */
+@Composable
+internal fun PixelSpeechBubble(text: String, modifier: Modifier = Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .background(Color(0xFF1F182C).copy(alpha = 0.94f))
+                .border(1.5.dp, Color(0xFFE5BC54))
+        ) {
+            Text(
+                text,
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                fontFamily = FontFamily.Monospace,
+                fontSize = 9.sp,
+                lineHeight = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFFFFEEBD),
+                maxLines = 3,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            )
+        }
+        Canvas(Modifier.size(width = 12.dp, height = 6.dp)) {
+            val u = size.height / 3f
+            drawRect(Color(0xFFE5BC54), Offset(0f, 0f), Size(size.width, u))
+            drawRect(Color(0xFF1F182C), Offset(u, 0f), Size(size.width - 2 * u, u))
+            drawRect(Color(0xFFE5BC54), Offset(u, u), Size(size.width - 2 * u, u))
+            drawRect(Color(0xFFE5BC54), Offset(2 * u, 2 * u), Size(size.width - 4 * u, u))
+        }
+    }
+}
+
 /** Cozy 16-bit Pixel-Art RPG home companion card, responsive on phones and large landscape tablets. */
 @Composable
 internal fun ReadingCompanionCard(
@@ -203,7 +290,9 @@ internal fun ReadingCompanionCard(
     selectedPetLevel: Int,
     onChoosePet: (Int) -> Unit,
     reducedMotion: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    latestBookTitle: String = "",
+    streakDays: Int = 0
 ) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
@@ -218,6 +307,186 @@ internal fun ReadingCompanionCard(
     var collectionVisible by remember { mutableStateOf(false) }
     var petReaction by remember { mutableIntStateOf(0) }
     var sleeping by remember { mutableStateOf(false) }
+    val mood = remember(petReaction) { ReadingGame.petCareState(context).mood }
+    val dialogue = remember(current.name, latestBookTitle, mood, streakDays) {
+        ReadingGame.petDialogueLine(current.name, latestBookTitle, mood, streakDays)
+    }
+    val stage = ReadingGame.petEvolutionStage(level.level)
+    val auraId = remember(petReaction) { ReadingGame.equippedAura(context).id }
+
+    val info: @Composable (Modifier) -> Unit = { infoModifier ->
+        Column(infoModifier) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                PixelIcon16(
+                    kind = PixelIconKind.SPARK,
+                    tint = scheme.primary,
+                    secondaryTint = Color(0xFFFFE594),
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    "TOWARZYSZ LEKTURY",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    letterSpacing = 1.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = scheme.onPrimaryContainer
+                )
+                Box(
+                    modifier = Modifier
+                        .background(Color(0xFF2C223E))
+                        .border(1.5.dp, Color(0xFFE5BC54))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        "LVL ${level.level}",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFFFE594)
+                    )
+                }
+            }
+            Spacer(Modifier.height(7.dp))
+            Text(
+                current.name,
+                fontSize = if (wide) 22.sp else 18.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                color = scheme.onPrimaryContainer
+            )
+            Text(
+                ReadingGame.petEvolutionTitle(level.level),
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                color = scheme.primary
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Poziom " + level.level + "  ·  " + level.totalMinutes + " min czytania",
+                fontSize = 11.sp,
+                color = scheme.onPrimaryContainer.copy(alpha = 0.82f)
+            )
+            Spacer(Modifier.height(10.dp))
+            PixelSegmentedProgress(
+                fraction = level.fraction,
+                segments = 14,
+                activeColor = scheme.primary,
+                trackColor = scheme.surfaceVariant,
+                borderColor = scheme.outline,
+                modifier = Modifier.fillMaxWidth().height(14.dp)
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Jeszcze " + level.remainingMinutes + " min do kolejnego pupila",
+                fontSize = 10.sp,
+                color = scheme.onPrimaryContainer.copy(alpha = 0.88f)
+            )
+            if (petReaction > 0) {
+                val reactions = when (current.species) {
+                    0 -> listOf("Mrrr!", "Koko mruczy.", "Jeszcze jeden rozdział?")
+                    1 -> listOf("Figa merda ogonem!", "Czas na przygodę!", "Lisek się cieszy.")
+                    2 -> listOf("Hu-huu!", "Luna czuwa.", "Mądra decyzja: czytać dalej.")
+                    3 -> listOf("Hop, hop!", "Puszek nadstawia uszy.", "Marchewka po rozdziale?")
+                    4 -> listOf("Bruno przytula.", "Miś odpoczywa.", "Ciepła herbatka?")
+                    5 -> listOf("Iskra błyszczy!", "Mały smoczy ogień!", "Smok pilnuje książek.")
+                    6 -> listOf("Momo macha łapką.", "Bambusowa przerwa?", "Panda się uśmiecha.")
+                    else -> listOf("Bul, bul!", "Bąbel tańczy.", "Aksolotl pozdrawia!")
+                }
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    PixelIcon16(
+                        kind = PixelIconKind.HEART,
+                        tint = Color(0xFFE8608A),
+                        secondaryTint = Color(0xFFFFC8DA),
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        reactions[(petReaction - 1) % reactions.size],
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = scheme.primary
+                    )
+                }
+            }
+            Spacer(Modifier.height(9.dp))
+            PixelRpgChip(
+                label = "Kolekcja pupili · $unlockedCount odblokowanych",
+                selected = collectionVisible,
+                onClick = { collectionVisible = true },
+                leadingIcon = PixelIconKind.COMPANION
+            )
+        }
+    }
+
+    val portraitPanel: @Composable () -> Unit = {
+        PixelPanelSurface(
+            containerColor = Color(0xFF241D35),
+            borderColor = Color(0xFFE5BC54),
+            shadowColor = Color(0xFF130D1E)
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                PixelSpeechBubble(dialogue, Modifier.width(152.dp))
+                Box(
+                    modifier = Modifier
+                        .size(152.dp)
+                        .background(Color(0xFF1A1428))
+                        .border(1.dp, Color(0xFF6A5291)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    PixelDitherBackdrop(
+                        modifier = Modifier.matchParentSize(),
+                        tint = Color(0xFF7B63A8).copy(alpha = 0.22f)
+                    )
+                    if (auraId != "none") {
+                        PixelAuraCanvas(
+                            auraId = auraId,
+                            animated = !reducedMotion,
+                            modifier = Modifier.matchParentSize()
+                        )
+                    }
+                    PremiumCompanionPortrait(
+                        current,
+                        modifier = Modifier.fillMaxSize(),
+                        reducedMotion = reducedMotion,
+                        reactionKey = petReaction,
+                        sleeping = sleeping,
+                        onTap = {
+                            sleeping = false
+                            petReaction++
+                        }
+                    )
+                    PixelPetActivityProps(
+                        showCrystal = stage >= 2,
+                        modifier = Modifier.matchParentSize(),
+                        steamFrame = petReaction
+                    )
+                }
+                Text(
+                    "Dotknij, aby pogłaskać",
+                    fontSize = 9.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = Color(0xFFE7DAF8)
+                )
+                PixelRpgChip(
+                    label = if (sleeping) "Obudź" else "Uśpij",
+                    selected = sleeping,
+                    onClick = { sleeping = !sleeping },
+                    leadingIcon = PixelIconKind.CANDLE
+                )
+            }
+        }
+    }
 
     PixelPanelSurface(
         modifier = modifier.fillMaxWidth(),
@@ -225,161 +494,27 @@ internal fun ReadingCompanionCard(
         borderColor = Color(0xFFE5BC54),
         shadowColor = scheme.onBackground.copy(alpha = 0.34f)
     ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = if (wide) 20.dp else 12.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Column(Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    PixelIcon16(
-                        kind = PixelIconKind.SPARK,
-                        tint = scheme.primary,
-                        secondaryTint = Color(0xFFFFE594),
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        "TOWARZYSZ LEKTURY",
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
-                        letterSpacing = 1.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = scheme.onPrimaryContainer
-                    )
-                    Box(
-                        modifier = Modifier
-                            .background(Color(0xFF2C223E))
-                            .border(1.5.dp, Color(0xFFE5BC54))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            "LVL ${level.level}",
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFFFFE594)
-                        )
-                    }
-                }
-                Spacer(Modifier.height(7.dp))
-                Text(
-                    current.name,
-                    fontSize = if (wide) 22.sp else 18.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    color = scheme.onPrimaryContainer
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Poziom " + level.level + "  ·  " + level.totalMinutes + " min czytania",
-                    fontSize = 11.sp,
-                    color = scheme.onPrimaryContainer.copy(alpha = 0.82f)
-                )
-                Spacer(Modifier.height(10.dp))
-                PixelSegmentedProgress(
-                    fraction = level.fraction,
-                    segments = 14,
-                    activeColor = scheme.primary,
-                    trackColor = scheme.surfaceVariant,
-                    borderColor = scheme.outline,
-                    modifier = Modifier.fillMaxWidth().height(14.dp)
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "Jeszcze " + level.remainingMinutes + " min do kolejnego pupila",
-                    fontSize = 10.sp,
-                    color = scheme.onPrimaryContainer.copy(alpha = 0.88f)
-                )
-                if (petReaction > 0) {
-                    val reactions = when (current.species) {
-                        0 -> listOf("Mrrr!", "Koko mruczy.", "Jeszcze jeden rozdział?")
-                        1 -> listOf("Figa merda ogonem!", "Czas na przygodę!", "Lisek się cieszy.")
-                        2 -> listOf("Hu-huu!", "Luna czuwa.", "Mądra decyzja: czytać dalej.")
-                        3 -> listOf("Hop, hop!", "Puszek nadstawia uszy.", "Marchewka po rozdziale?")
-                        4 -> listOf("Bruno przytula.", "Miś odpoczywa.", "Ciepła herbatka?")
-                        5 -> listOf("Iskra błyszczy!", "Mały smoczy ogień!", "Smok pilnuje książek.")
-                        6 -> listOf("Momo macha łapką.", "Bambusowa przerwa?", "Panda się uśmiecha.")
-                        else -> listOf("Bul, bul!", "Bąbel tańczy.", "Aksolotl pozdrawia!")
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        PixelIcon16(
-                            kind = PixelIconKind.HEART,
-                            tint = Color(0xFFE8608A),
-                            secondaryTint = Color(0xFFFFC8DA),
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Text(
-                            reactions[(petReaction - 1) % reactions.size],
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = scheme.primary
-                        )
-                    }
-                }
-                Spacer(Modifier.height(9.dp))
-                PixelRpgChip(
-                    label = "Kolekcja pupili · $unlockedCount odblokowanych",
-                    selected = collectionVisible,
-                    onClick = { collectionVisible = true },
-                    leadingIcon = PixelIconKind.COMPANION
-                )
-            }
-
-            PixelPanelSurface(
-                containerColor = Color(0xFF241D35),
-                borderColor = Color(0xFFE5BC54),
-                shadowColor = Color(0xFF130D1E)
+        if (wide) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(if (wide) 168.dp else 118.dp)
-                            .background(Color(0xFF1A1428))
-                            .border(1.dp, Color(0xFF6A5291)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        PixelDitherBackdrop(
-                            modifier = Modifier.matchParentSize(),
-                            tint = Color(0xFF7B63A8).copy(alpha = 0.22f)
-                        )
-                        PremiumCompanionPortrait(
-                            current,
-                            modifier = Modifier.fillMaxSize(),
-                            reducedMotion = reducedMotion,
-                            reactionKey = petReaction,
-                            sleeping = sleeping,
-                            onTap = {
-                                sleeping = false
-                                petReaction++
-                            }
-                        )
-                    }
-                    Text(
-                        "Dotknij, aby pogłaskać",
-                        fontSize = 9.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = Color(0xFFE7DAF8)
-                    )
-                    PixelRpgChip(
-                        label = if (sleeping) "Obudź" else "Uśpij",
-                        selected = sleeping,
-                        onClick = { sleeping = !sleeping },
-                        leadingIcon = PixelIconKind.CANDLE
-                    )
-                }
+                info(Modifier.weight(1f))
+                portraitPanel()
+            }
+        } else {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                info(Modifier.fillMaxWidth())
+                portraitPanel()
             }
         }
     }

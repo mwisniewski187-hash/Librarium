@@ -5,6 +5,8 @@ import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.json.JSONArray
+import org.json.JSONObject
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -349,6 +351,168 @@ class ReadingGameTest {
         val afterState = ReadingGame.currentBossState(context, stats(minutes = 15L, level = 2))
         assertEquals(1, afterState.defeatedCount)
         assertEquals("procrastination_dragon", afterState.activeBoss?.boss?.id)
+    }
+
+    @Test fun dailyPetGiftIsClaimableOncePerCalendarDay() {
+        val day = LocalDate.of(2026, 11, 16)
+        assertTrue(ReadingGame.canClaimDailyPetGift(context, day))
+        val first = ReadingGame.claimDailyPetGift(context, day)
+        assertTrue(first.claimed)
+        assertEquals(10, first.sparksAwarded)
+        assertEquals(10, first.xpMinutesAwarded)
+        assertEquals(10, ReadingGame.sparks(context))
+        assertEquals(600L, ReadingRewards.bonusXpSeconds(context))
+        assertFalse(ReadingGame.canClaimDailyPetGift(context, day))
+
+        val repeat = ReadingGame.claimDailyPetGift(context, day)
+        assertFalse(repeat.claimed)
+        assertEquals(0, repeat.sparksAwarded)
+        assertEquals(10, ReadingGame.sparks(context))
+        assertEquals(600L, ReadingRewards.bonusXpSeconds(context))
+
+        assertTrue(ReadingGame.canClaimDailyPetGift(context, day.plusDays(1)))
+        assertTrue(ReadingGame.claimDailyPetGift(context, day.plusDays(1)).claimed)
+        assertEquals(20, ReadingGame.sparks(context))
+    }
+
+    @Test fun petEvolutionStagesAndTitlesFollowLevelRanks() {
+        assertEquals(1, ReadingGame.petEvolutionStage(1))
+        assertEquals(1, ReadingGame.petEvolutionStage(5))
+        assertEquals(2, ReadingGame.petEvolutionStage(6))
+        assertEquals(2, ReadingGame.petEvolutionStage(11))
+        assertEquals(3, ReadingGame.petEvolutionStage(12))
+        assertEquals(3, ReadingGame.petEvolutionStage(99))
+        assertEquals("I · Młody Chowaniec", ReadingGame.petEvolutionTitle(3))
+        assertEquals("II · Strażnik Ksiąg", ReadingGame.petEvolutionTitle(8))
+        assertEquals("III · Astralny Mistrz", ReadingGame.petEvolutionTitle(20))
+    }
+
+    @Test fun petDialogueLineReferencesBookMoodStreakAndTimeOfDay() {
+        val night = ReadingGame.petDialogueLine("Kot Koko", "Lalka", mood = 80, streak = 1, hourOfDay = 23)
+        assertTrue(night.contains("Lalka") && night.contains("Kot Koko") && night.contains("Noc"))
+        val morning = ReadingGame.petDialogueLine("Kot Koko", "Lalka", 80, 1, hourOfDay = 8)
+        assertTrue(morning.contains("Lalka") && morning.contains("Poranny"))
+        val sleepy = ReadingGame.petDialogueLine("Kot Koko", "Lalka", mood = 30, streak = 9, hourOfDay = 14)
+        assertTrue(sleepy.contains("Przysmak"))
+        val streak = ReadingGame.petDialogueLine("Sowa Luna", "", 90, streak = 8, hourOfDay = 14)
+        assertTrue(streak.contains("8 dni"))
+        val book = ReadingGame.petDialogueLine("Sowa Luna", "Hobbit", 90, streak = 0, hourOfDay = 14)
+        assertTrue(book.contains("Hobbit"))
+        val idle = ReadingGame.petDialogueLine("Sowa Luna", "", 90, 0, hourOfDay = 14)
+        assertTrue(idle.contains("Sowa Luna"))
+        assertNotEquals(night, morning)
+    }
+
+    @Test fun cyclingAccessoriesAndAurasWalksOwnedItemsOnly() {
+        // Only the free scarf is owned: cycling keeps it equipped.
+        assertEquals("cozy_scarf", ReadingGame.cycleEquippedAccessory(context).id)
+        assertEquals("cozy_scarf", ReadingGame.equippedAccessory(context))
+        ReadingGame.earnForReading(context, 0L, 125L * 60L) // 25 Sparks
+        assertTrue(ReadingGame.unlockAccessory(context, "wizard_hat"))
+        assertEquals("wizard_hat", ReadingGame.equippedAccessory(context))
+        assertEquals("cozy_scarf", ReadingGame.cycleEquippedAccessory(context).id)
+        assertEquals("wizard_hat", ReadingGame.cycleEquippedAccessory(context).id)
+
+        assertEquals(PetAura.NONE, ReadingGame.cycleEquippedAura(context))
+        ReadingGame.earnForReading(context, 0L, 225L * 60L)
+        assertTrue(ReadingGame.buyOrSelectAura(context, PetAura.STARDUST))
+        assertEquals(PetAura.STARDUST, ReadingGame.equippedAura(context))
+        assertEquals(PetAura.NONE, ReadingGame.cycleEquippedAura(context))
+        assertEquals(PetAura.STARDUST, ReadingGame.cycleEquippedAura(context))
+        assertEquals(PetAura.STARDUST, ReadingGame.equippedAura(context))
+    }
+
+    @Test fun worldRegionsUnlockAndChestsClaimOnlyOnce() {
+        assertEquals(6, ReadingGame.worldRegions.size)
+        assertEquals(
+            listOf("novice_haven", "whispering_woods", "mist_library",
+                "alchemist_tower", "grimoire_citadel", "astral_archive"),
+            ReadingGame.worldRegions.map { it.id }
+        )
+        assertEquals(listOf(10, 15, 20, 30, 40, 60), ReadingGame.worldRegions.map { it.chestSparks })
+
+        val novice = stats(minutes = 0L)
+        assertEquals("novice_haven", ReadingGame.currentWorldRegion(novice).id)
+        assertEquals(10, ReadingGame.claimWorldMapChest(context, "novice_haven", novice))
+        assertEquals(0, ReadingGame.claimWorldMapChest(context, "novice_haven", novice))
+        assertEquals(0, ReadingGame.claimWorldMapChest(context, "whispering_woods", novice))
+        assertEquals(0, ReadingGame.claimWorldMapChest(context, "unknown", novice))
+        assertEquals(10, ReadingGame.sparks(context))
+
+        val reader = stats(minutes = 200L, chaptersCompleted = 3)
+        assertEquals("mist_library", ReadingGame.currentWorldRegion(reader).id)
+        assertEquals(15, ReadingGame.claimWorldMapChest(context, "whispering_woods", reader))
+        assertEquals(20, ReadingGame.claimWorldMapChest(context, "mist_library", reader))
+        assertEquals(0, ReadingGame.claimWorldMapChest(context, "alchemist_tower", reader))
+        assertEquals(
+            setOf("novice_haven", "whispering_woods", "mist_library"),
+            ReadingGame.claimedWorldChests(context)
+        )
+        assertEquals(45, ReadingGame.sparks(context))
+
+        val chapterReader = stats(minutes = 10L, chaptersCompleted = 120)
+        assertEquals("astral_archive", ReadingGame.currentWorldRegion(chapterReader).id)
+    }
+
+    @Test fun heroAttributesStayWithinOneToNinetyNineAndGrowWithHistory() {
+        val fresh = ReadingGame.computeHeroAttributes(
+            stats(minutes = 0L, daily = listOf(0L, 0L, 0L, 0L, 0L, 0L, 0L),
+                books = 0, completed = 0, formatsCount = 0)
+        )
+        assertEquals(1, fresh.wisdom)
+        assertEquals(1, fresh.stamina)
+        assertEquals(1, fresh.focus)
+        assertEquals(1, fresh.erudition)
+        assertEquals(0, fresh.sparkBonusPercent)
+
+        val seasoned = ReadingGame.computeHeroAttributes(
+            stats(minutes = 450L, daily = listOf(600L, 1200L, 1800L, 2400L, 600L, 1200L, 3000L),
+                books = 10, completed = 4, notes = 12, chaptersCompleted = 20,
+                dictionaryLookups = 8, formatsCount = 2),
+            focusSessions = 3
+        )
+        assertEquals(21, seasoned.wisdom)            // 12 + 8 + 1
+        assertEquals(39, seasoned.stamina)           // 7 * 4 + 450 / 45 + 1
+        assertEquals(26, seasoned.focus)             // 3 * 5 + 20 / 2 + 1
+        assertEquals(51, seasoned.erudition)         // 4 * 8 + 10 + 2 * 4 + 1
+        assertEquals(8, seasoned.sparkBonusPercent)  // (21 + 39 + 26 + 51 - 4) / 16
+
+        val maxed = ReadingGame.computeHeroAttributes(
+            stats(minutes = 500_000L, books = 1000, completed = 900, notes = 5000,
+                chaptersCompleted = 9000, dictionaryLookups = 9000, formatsCount = 9),
+            focusSessions = 5000
+        )
+        assertEquals(99, maxed.wisdom)
+        assertEquals(99, maxed.stamina)
+        assertEquals(99, maxed.focus)
+        assertEquals(99, maxed.erudition)
+        assertEquals(24, maxed.sparkBonusPercent)
+        assertEquals(0, ReadingGame.focusSessionsTotal(context))
+        ReadingGame.completeFocusSession(context, 25)
+        assertEquals(1, ReadingGame.focusSessionsTotal(context))
+    }
+
+    @Test fun backupMergeRestoresGiftDateAndWorldChestsIdempotently() {
+        val day = LocalDate.of(2026, 11, 16)
+        val novice = stats(minutes = 0L)
+        assertTrue(ReadingGame.claimDailyPetGift(context, day).claimed)
+        assertEquals(10, ReadingGame.claimWorldMapChest(context, "novice_haven", novice))
+        val sparksBefore = ReadingGame.sparks(context)
+
+        val backup = JSONObject()
+            .put("daily_pet_gift_date", JSONObject().put("kind", "string").put("value", "2026-11-17"))
+            .put("claimed_world_chests", JSONObject().put("kind", "set").put("value",
+                JSONArray(listOf("whispering_woods", "not_a_region"))))
+        repeat(2) { ReadingGame.mergeBackupPreferences(context, backup, 0L) }
+
+        assertFalse(ReadingGame.canClaimDailyPetGift(context, LocalDate.of(2026, 11, 17)))
+        assertTrue(ReadingGame.canClaimDailyPetGift(context, LocalDate.of(2026, 11, 18)))
+        assertEquals(
+            setOf("novice_haven", "whispering_woods"),
+            ReadingGame.claimedWorldChests(context)
+        )
+        assertEquals(sparksBefore, ReadingGame.sparks(context))
+        assertEquals(0, ReadingGame.claimWorldMapChest(context, "whispering_woods", stats(minutes = 100L)))
     }
 
     @Test fun auraLayerAndSvgForPetStayBackwardCompatible() {

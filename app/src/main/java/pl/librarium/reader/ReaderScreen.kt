@@ -79,9 +79,12 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.text.selection.SelectionContainer
 import kotlinx.coroutines.delay
 import pl.librarium.CompanionPortrait
+import pl.librarium.PetAura
+import pl.librarium.PixelAuraCanvas
 import pl.librarium.PixelIcon16
 import pl.librarium.PixelIconKind
 import pl.librarium.PixelPanelSurface
+import pl.librarium.PixelPetActivityProps
 import pl.librarium.PixelRpgButton
 import pl.librarium.PixelRpgChip
 import pl.librarium.PixelRpgIconButton
@@ -89,6 +92,7 @@ import pl.librarium.PixelRpgSlider
 import pl.librarium.PixelRpgSwitch
 import pl.librarium.PixelRpgTextField
 import pl.librarium.PixelSegmentedProgress
+import pl.librarium.PixelSpeechBubble
 import pl.librarium.ReadingGame
 import pl.librarium.ReadingRewards
 import pl.librarium.data.Bookmark
@@ -1821,6 +1825,7 @@ fun ReaderScreen(
             if (bookmarkCompanion) {
                 BookmarkMiniPetRibbon(
                     pet = activePet,
+                    readerLevel = currentRewardLevel,
                     sleeping = companionSleeping,
                     sparkling = companionSparkling,
                     reducedMotion = reducedMotion,
@@ -3957,6 +3962,7 @@ private fun ReaderPageFrameOverlay(
 @Composable
 private fun BookmarkMiniPetRibbon(
     pet: pl.librarium.ReaderPet,
+    readerLevel: Int,
     sleeping: Boolean,
     sparkling: Boolean,
     reducedMotion: Boolean,
@@ -3966,48 +3972,118 @@ private fun BookmarkMiniPetRibbon(
     onTap: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    PixelPanelSurface(
-        onClick = onTap,
-        containerColor = background.copy(alpha = 0.94f),
-        borderColor = if (sparkling) Color(0xFFE5BC54) else accent.copy(alpha = 0.85f),
-        modifier = modifier
+    val context = LocalContext.current
+    val accessoryId = remember(pet.unlockLevel, reactionKey) { ReadingGame.equippedAccessory(context) }
+    val aura = remember(pet.unlockLevel, reactionKey) { ReadingGame.equippedAura(context) }
+    val evoStage = ReadingGame.petEvolutionStage(maxOf(readerLevel, pet.unlockLevel))
+    val evoBadge = when (evoStage) {
+        3 -> "III · MISTRZ"
+        2 -> "II · STRAŻNIK"
+        else -> "I · CHOWANIEC"
+    }
+    val bubbleText = when {
+        sparkling -> "✦ Rozdział ukończony! Brawo!"
+        sleeping -> "Zzz… ${pet.name} drzemie"
+        reactionKey > 0 -> "${pet.name} czuwa nad lekturą!"
+        else -> ""
+    }
+
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+        if (bubbleText.isNotEmpty()) {
+            PixelSpeechBubble(
+                text = bubbleText,
+                modifier = Modifier.width(126.dp)
+            )
+        }
+        PixelPanelSurface(
+            onClick = onTap,
+            containerColor = background.copy(alpha = 0.95f),
+            borderColor = if (sparkling) Color(0xFFE5BC54) else accent.copy(alpha = 0.90f)
         ) {
-            when {
-                sparkling -> Text(
-                    text = "✦ ✦",
+            Column(
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(76.dp)
+                        .background(Color(0xFF1D152B).copy(alpha = 0.92f))
+                        .border(1.5.dp, Color(0xFFE5BC54)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (aura != PetAura.NONE) {
+                        PixelAuraCanvas(
+                            auraId = aura.id,
+                            animated = !sleeping && !reducedMotion,
+                            modifier = Modifier.matchParentSize()
+                        )
+                    }
+                    CompanionPortrait(
+                        pet = pet,
+                        modifier = Modifier.size(66.dp),
+                        animated = !sleeping && !reducedMotion,
+                        reducedMotion = reducedMotion,
+                        reactionKey = reactionKey,
+                        accessoryId = accessoryId
+                    )
+                    PixelPetActivityProps(
+                        showCrystal = evoStage >= 2,
+                        modifier = Modifier.matchParentSize(),
+                        steamFrame = reactionKey
+                    )
+                    when {
+                        sparkling -> Text(
+                            text = "✦ ✦",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFE5BC54),
+                            lineHeight = 10.sp,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(3.dp)
+                        )
+                        sleeping -> Text(
+                            text = "Zzz",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFFFEEBD),
+                            lineHeight = 10.sp,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(3.dp)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = evoBadge,
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
+                    fontSize = 8.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFFE5BC54),
-                    lineHeight = 10.sp
+                    color = if (sparkling) Color(0xFFE5BC54) else accent,
+                    maxLines = 1
                 )
-                sleeping -> Text(
-                    text = "Zzz",
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = accent,
-                    lineHeight = 10.sp
-                )
+                Spacer(Modifier.height(2.dp))
+                // Carved oak & gold pixel ledge
+                androidx.compose.foundation.Canvas(
+                    Modifier
+                        .width(80.dp)
+                        .height(8.dp)
+                ) {
+                    val u = 2.dp.toPx().coerceAtLeast(1.5f)
+                    drawRect(Color(0xFFE5BC54), Offset.Zero, Size(size.width, u))
+                    drawRect(Color(0xFF7D4E2D), Offset(0f, u), Size(size.width, (size.height - 2f * u).coerceAtLeast(u)))
+                    drawRect(Color(0xFF472814), Offset(0f, size.height - u), Size(size.width, u))
+                    drawRect(Color(0xFFFFE594), Offset(u * 2f, u), Size(u * 2f, u))
+                    drawRect(Color(0xFFFFE594), Offset(size.width - u * 4f, u), Size(u * 2f, u))
+                }
             }
-            CompanionPortrait(
-                pet = pet,
-                modifier = Modifier.size(34.dp),
-                animated = !sleeping && !reducedMotion,
-                reducedMotion = reducedMotion,
-                reactionKey = reactionKey
-            )
-            Spacer(Modifier.height(2.dp))
-            Box(
-                Modifier
-                    .width(24.dp)
-                    .height(2.dp)
-                    .background(if (sparkling) Color(0xFFE5BC54) else accent.copy(alpha = 0.7f))
-            )
         }
     }
 }

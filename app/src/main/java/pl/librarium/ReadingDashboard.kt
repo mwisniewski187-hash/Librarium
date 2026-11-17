@@ -23,10 +23,14 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -493,5 +497,54 @@ internal fun AnnualReadingChallengeCard(
                 }
             }
         }
+    }
+}
+
+/** Combined Hero Attributes (WIS/STA/FOC/ERU) and 6-region World Map section for Dashboard & Statistics. */
+@Composable
+internal fun HeroAndWorldMapDashboardSection(
+    stats: GameStats,
+    modifier: Modifier = Modifier,
+    selectedPetLevel: Int = 1,
+    focusSessions: Int = 0,
+    onStateChanged: () -> Unit = {}
+) {
+    val context = LocalContext.current
+    var revision by remember { mutableIntStateOf(0) }
+    val safePetLevel = remember(selectedPetLevel, stats.level, revision) {
+        if (ReadingRewards.isPetUnlocked(context, selectedPetLevel, stats.level)) {
+            selectedPetLevel
+        } else {
+            selectedPetLevel.coerceIn(1, stats.level.coerceAtLeast(1))
+        }
+    }
+    val pet = remember(safePetLevel) { ReadingRewards.petForLevel(safePetLevel) }
+    val accessoryId = remember(revision, stats.level) { ReadingGame.equippedAccessory(context) }
+    val auraId = remember(revision, stats.level) { ReadingGame.equippedAura(context).id }
+    val claimedChests = remember(revision, stats.lifetimeMinutes, stats.chaptersCompleted) {
+        ReadingGame.claimedWorldChests(context)
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        HeroAttributesCard(
+            stats = stats,
+            focusSessions = focusSessions
+        )
+        ReadingWorldMapCard(
+            stats = stats,
+            pet = pet,
+            accessoryId = accessoryId,
+            auraId = auraId,
+            claimedChests = claimedChests,
+            onClaimChest = { region ->
+                if (ReadingGame.claimWorldMapChest(context, region.id, stats) > 0) {
+                    revision++
+                    onStateChanged()
+                }
+            }
+        )
     }
 }

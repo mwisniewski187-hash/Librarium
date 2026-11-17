@@ -1,5 +1,37 @@
 # Historia zmian Librarium
 
+## 0.47.0-companion-sanctuary — Wielka Scena Sanktuarium Chowańca, Mapa 6 Krain, Atrybuty Bohatera i Pieczęcie Ksiąg (17.11.2026)
+
+### Najważniejsze funkcje i ulepszenia
+- **3-krotnie Powiększona Ekspozycja Chowańca w Całej Aplikacji (`MainActivity`, `EditorialChrome`, `ReadingCompanion`, `ReadingClubPanel`, `ReaderScreen`):**
+  - **Biurko Skryby (`ContinueReadingCard`):** zwiększona wysokość karty (`min 288.dp` tablet / `258.dp` telefon) z **Wielką Sceną Sanktuarium Chowańca (`126.dp` tablet, `96.dp` telefon)** tuż obok okładki otwartej księgi, ze złotą ramką dębowo-mosiężną, założonym akcesorium (`ReadingGame.equippedAccessory`) i aurą (`PixelAuraCanvas`), rekwizytami aktywności (`PixelPetActivityProps` — księga, parująca herbata, kryształ ewolucji od II stopnia), dymkiem dialogowym `PixelSpeechBubble`, etykietą ewolucji oraz klikalnym przyciskiem **`[!] Dar (+10✦)`** gdy dostępny jest codzienny prezent.
+  - **Rozbudowany Pasek Towarzysza (`CompanionMiniBar`):** powiększony portret **`96.dp` (tablet) / `78.dp` (telefon)** z tytułem ewolucji, kontekstowym dymkiem dialogowym oraz szybkimi akcjami: **`Głaszcz`**, **`Zmień kapelusz`**, **`[!] Dar`** oraz **`Klub RPG`**.
+  - **Strażnik Czytelni (`EditorialChrome`):** górny Pasek Drużyny RPG (`PixelRpgPartyHudBar`) powiększony do `54.dp`, a w dolnym boksie nawigacji osadzony **Strażnik Czytelni (`92.dp`)** ze złotą ramką, serduszkami nastroju, tytułem ewolucji i tabliczką `LIBRARIUM • v0.47`.
+  - **Karta Towarzysza (`ReadingCompanionCard`):** powiększona do **`152.dp`** z pełnymi rekwizytami aktywności i dymkiem dialogowym.
+  - **Klub RPG (`ReadingClubPanel`):** powiększone Sanktuarium `64×36` (`215.dp` skrót, `320.dp`/`240.dp` dialog, `330.dp`/`250.dp` ekran pełny) z **`~1.65×`** skalą pupila, przymierzalnią **`PetTryOnStrip`** (`Zmień kapelusz`, `Zmień aurę`, **`Zbliżenie 2×`**) oraz przyciskiem **`[!] Dar Chowańca`**.
+  - **Gzyms Towarzysza Czytania (`ReaderScreen` -> `BookmarkMiniPetRibbon`):** powiększony z `34.dp` do **`76.dp`** na rzeźbionym dębowo-złotym gzymsie z pełnym ekwipunkiem, odznaką ewolucji (`I · CHOWANIEC` / `II · STRAŻNIK` / `III · MISTRZ`) i dymkiem przy ukończeniu rozdziału lub drzemce `Zzz` (z zachowaniem przełącznika `Tryb 100% Skupienia`).
+- **Ewolucje I–III, Kontekstowe Dialogi i Codzienny Dar Chowańca (`ReadingGame`, `LibraryBackup`):**
+  - 3 etapy ewolucji (`petEvolutionStage`/`petEvolutionTitle`: `I · Młody Chowaniec`, `II · Strażnik Ksiąg`, `III · Astralny Mistrz`), kontekstowe kwestie `petDialogueLine` reagujące na tytuł książki, porę dnia, nastrój i serię oraz codzienny **`claimDailyPetGift`** (`+10✦` i `+10 min XP` raz dziennie, zapisywane w kopii `LibraryBackup` v6).
+- **Mapa 6 Krain Czytelnika & Karta 4 Atrybutów Bohatera (`ReadingGame`, `ReadingClubPanel`, `ReadingDashboard`, `SettingsStudio`):**
+  - **Mapa Krainy Czytelnika (`ReadingWorldMapCard`):** 6 odblokowywanych krain (*Przystań Nowicjusza*, *Szepczący Las*, *Biblioteka Mgieł*, *Wieża Alchemika*, *Cytadela Grimuarów*, *Archiwum Astralne*) z wędrującym pupilem i skrzyniami skarbów (`[Skrzynia]` dające bonusowe Iskry ✦).
+  - **Karta Atrybutów Bohatera (`HeroAttributesCard`):** 4 statystyki RPG `1..99` wyliczane z historii lektury — **Mądrość (`WIS`)**, **Wytrwałość (`STA`)**, **Skupienie (`FOC`)** i **Erudycja (`ERU`)** z premią `+X% Iskier`. Osadzone zarówno w `Klub RPG -> Zadania`, jak i w `Ustawienia -> Statystyki` (`HeroAndWorldMapDashboardSection`).
+- **Pieczęcie Woskowe, Paski Postępu i Odznaki `+XP` na Kartach Książek (`MainActivity`):**
+  - 16-bitowa pikselowa pieczęć woskowa (`PixelWaxSeal` `Canvas`, `18.dp`) w kolorze statusu (szkarłatna `Czytam`, królewskie złoto `Przeczytane`, szmaragdowa `W kolejce`), segmentowy pasek postępu tomu (`PixelSegmentedProgress`) oraz plakietka `XP` na widokach `BOOKSHELF_LEDGE`, `PIXEL_SPINES` i `GRIMOIRE_LIST`.
+- **Integracja Zewnętrznych Materiałów Projektowych:**
+  - Referencje projektowe zsynchronizowane z tablicą **Figma FigJam** (`https://www.figma.com/board/oKhbdozaxF1BtvUoxKKnP1`) i prezentacją **Canva Showcase** (`https://canva.link/y77mbxm6eusvj4f`).
+
+### Zweryfikowano automatycznie (build lokalny Windows: Temurin JDK 17, Gradle 8.11.1, Android SDK 35)
+- `gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:recordRoborazziDebug`: `BUILD SUCCESSFUL`.
+- Testy jednostkowe JVM/Robolectric: **51 zestawów XML, 190 testów — 190 PASS, 0 błędów, 0 niepowodzeń, 0 pominiętych**.
+- Android Lint: **0 błędów, 0 ostrzeżeń** (`lint-results-debug.xml`: 0 issues) oraz **0 ostrzeżeń kompilatora Kotlin**.
+- Roborazzi (`scripts/verify_visual.py` + `edition47.sha256`): **15/15 PASS** (20 wygenerowanych plików PNG, wszystkie 15 bazowych ekranów zweryfikowane SHA-256 i przejrzane wzrokowo).
+- APK (`app-debug.apk`): **66 429 219 B**, SHA-256 `d3bb27ba5d0feb1cd664b2aa12cee3d4ba95b9662bb101877ccc4e2a68dc89ae`, podpis `Android Debug` APK Signature Scheme v2 (`Verifies`, cert SHA-256 `891b599e78b4bb53ef0bdada4d459432081021f237d7064d69510faab463b170`).
+
+### Nadal nieprzetestowane (`NOT TESTED`)
+- Fizyczny tablet ~13″ i telefon (długie sesje czytania z odtwarzaniem dźwięku tła `AudioTrack`, przełączanie 4 światów RPG i 3 trybów półek, klikanie przypisów dolnych EPUB w `WebView`, Gzyms Towarzysza `76dp` w `ReaderScreen`, gesty 3×3, klawisze głośności/Bluetooth, płynność trybu `Zbliżenie 2×` i aur 32×32).
+- Rzeczywiste logowanie do konta Z-Library, pobieranie z kluczem członkowskim Anna’s Archive, pomiary opóźnień luster w sieci na żywo oraz omijanie bramek anty-botowych.
+- Rzeczywista synchronizacja WebDAV z serwerem, migracja danych przy aktualizacji na żywo oraz produkcyjny podpis release keystore.
+
 ## 0.46.0-true-pixel-rpg — 100% Spójny Interfejs 16-bit Pixel-Art RPG w Całej Aplikacji (16.11.2026)
 
 ### Najważniejsze funkcje i ulepszenia

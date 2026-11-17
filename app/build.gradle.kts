@@ -12,8 +12,8 @@ android {
         applicationId = "pl.librarium.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 46
-        versionName = "0.46.0-true-pixel-rpg"
+        versionCode = 47
+        versionName = "0.47.0-companion-sanctuary"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {

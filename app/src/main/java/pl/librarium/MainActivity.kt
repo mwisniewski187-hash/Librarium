@@ -1124,6 +1124,74 @@ private fun PageHeading(eyebrow: String, title: String, detail: String) {
 }
 
 @Composable
+internal fun PixelWaxSeal(
+    status: ReadingStatus,
+    modifier: Modifier = Modifier
+) {
+    val (outerWax, darkRim, highlight, emblem) = when (status) {
+        ReadingStatus.READING -> listOf(
+            Color(0xFFC83737),
+            Color(0xFF7D1B1B),
+            Color(0xFFFF9A8B),
+            Color(0xFFFFE594)
+        )
+        ReadingStatus.FINISHED -> listOf(
+            Color(0xFFE5B84B),
+            Color(0xFF8C6218),
+            Color(0xFFFFF3B8),
+            Color(0xFF4A2E0B)
+        )
+        ReadingStatus.PLANNED -> listOf(
+            Color(0xFF2E8B57),
+            Color(0xFF174F30),
+            Color(0xFF7CE0A3),
+            Color(0xFFE8FFF0)
+        )
+    }
+    Canvas(modifier.size(18.dp)) {
+        val u = size.minDimension / 9f
+        fun px(x: Int, y: Int, w: Int, h: Int, c: Color) {
+            drawRect(c, Offset(x * u, y * u), Size(w * u + 0.3f, h * u + 0.3f))
+        }
+        // Ribbon tails beneath the wax seal
+        px(2, 7, 2, 2, darkRim)
+        px(5, 7, 2, 2, darkRim)
+        // Stepped octagonal 16-bit wax body
+        px(2, 0, 5, 1, darkRim)
+        px(1, 1, 7, 1, darkRim)
+        px(0, 2, 9, 4, darkRim)
+        px(1, 6, 7, 1, darkRim)
+        px(2, 7, 5, 1, darkRim)
+
+        px(2, 1, 5, 1, outerWax)
+        px(1, 2, 7, 4, outerWax)
+        px(2, 6, 5, 1, outerWax)
+        // Specular highlight
+        px(2, 2, 2, 1, highlight)
+        px(1, 3, 1, 1, highlight)
+        // Center stamped rune emblem
+        px(4, 2, 1, 3, emblem)
+        px(3, 3, 3, 1, emblem)
+    }
+}
+
+private fun estimateBookTomeProgress(book: LocalBook, status: ReadingStatus): Float {
+    if (status == ReadingStatus.FINISHED) return 1f
+    return when (book.format.lowercase()) {
+        "pdf", "cbz" -> when {
+            book.pdfPage > 0 -> ((book.pdfPage + 1) / 40f).coerceIn(0.12f, 0.94f)
+            book.lastReadAt > 0L -> 0.14f
+            else -> 0.08f
+        }
+        else -> when {
+            book.chapter > 0 -> ((book.chapter + 1) / 16f).coerceIn(0.14f, 0.94f)
+            book.lastReadAt > 0L || book.scrollY > 0 -> 0.14f
+            else -> 0.08f
+        }
+    }
+}
+
+@Composable
 private fun CompanionMiniBar(
     level: ReaderLevel,
     selectedPetLevel: Int,
@@ -1134,51 +1202,107 @@ private fun CompanionMiniBar(
     reducedMotion: Boolean,
     equippedRelicsCount: Int = 0,
     equippedAura: PetAura = PetAura.NONE,
+    latestBookTitle: String = "",
+    streakDays: Int = 0,
+    onPetStateChanged: () -> Unit = {},
     onOpenCompanion: () -> Unit
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val wide = LocalConfiguration.current.screenWidthDp >= 840
     val scheme = MaterialTheme.colorScheme
     val pet = ReadingRewards.petForLevel(selectedPetLevel)
     val rankTitle = ReadingRewards.unlockedMilestones(level.level).lastOrNull()?.second ?: "Nowicjusz"
+    var petReaction by remember { mutableIntStateOf(0) }
+    val accessoryId = remember(petReaction, selectedPetLevel, level.level) {
+        ReadingGame.equippedAccessory(context)
+    }
+    val activeAura = remember(petReaction, equippedAura) {
+        ReadingGame.equippedAura(context)
+    }
+    val careState = remember(petReaction, level.level) {
+        ReadingGame.petCareState(context)
+    }
+    val canClaimGift = remember(petReaction, level.level) {
+        ReadingGame.canClaimDailyPetGift(context)
+    }
+    val effectiveSparks = remember(petReaction, sparks) {
+        ReadingGame.sparks(context).takeIf { petReaction > 0 } ?: sparks
+    }
+    val evoStage = ReadingGame.petEvolutionStage(level.level)
+    val evoTitle = ReadingGame.petEvolutionTitle(level.level)
+    val dialogue = remember(pet.name, latestBookTitle, careState.mood, streakDays, petReaction) {
+        ReadingGame.petDialogueLine(pet.name, latestBookTitle, careState.mood, streakDays)
+    }
+    val portraitSize = if (wide) 96.dp else 78.dp
 
     PixelPanelSurface(
         modifier = Modifier.fillMaxWidth(),
         containerColor = scheme.surface,
-        borderColor = scheme.outline,
+        borderColor = Brass,
         onClick = onOpenCompanion
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 11.dp),
+                .padding(horizontal = if (wide) 14.dp else 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(48.dp)
-                    .background(scheme.primaryContainer.copy(alpha = 0.75f))
-                    .border(2.dp, Brass),
+                    .size(portraitSize)
+                    .background(Color(0xFF1E162B))
+                    .border(2.dp, Brass)
+                    .clickable {
+                        ReadingGame.petPet(context)
+                        petReaction++
+                        onPetStateChanged()
+                    },
                 contentAlignment = Alignment.Center
             ) {
+                PixelDitherBackdrop(
+                    modifier = Modifier.matchParentSize(),
+                    tint = Brass.copy(alpha = 0.08f)
+                )
+                if (activeAura != PetAura.NONE) {
+                    PixelAuraCanvas(
+                        auraId = activeAura.id,
+                        animated = !reducedMotion,
+                        modifier = Modifier.matchParentSize()
+                    )
+                }
                 CompanionPortrait(
                     pet = pet,
-                    modifier = Modifier.size(38.dp),
-                    animated = false,
-                    reducedMotion = reducedMotion
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(4.dp),
+                    animated = !reducedMotion,
+                    reducedMotion = reducedMotion,
+                    reactionKey = petReaction,
+                    accessoryId = accessoryId
+                )
+                PixelPetActivityProps(
+                    showCrystal = evoStage >= 2,
+                    modifier = Modifier.matchParentSize(),
+                    steamFrame = petReaction
                 )
             }
-            Column(Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
                         text = pet.name,
+                        fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
+                        fontSize = 15.sp,
                         color = scheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        maxLines = 1
                     )
                     Box(
                         modifier = Modifier
@@ -1191,6 +1315,21 @@ private fun CompanionMiniBar(
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
                             color = scheme.onPrimaryContainer,
+                            maxLines = 1
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .background(Color(0xFF281F36))
+                            .border(1.dp, Brass)
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = evoTitle,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFFFE594),
                             maxLines = 1
                         )
                     }
@@ -1209,32 +1348,74 @@ private fun CompanionMiniBar(
                             modifier = Modifier.size(11.dp)
                         )
                         Text(
-                            text = "$sparks",
+                            text = "$effectiveSparks",
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
                             color = scheme.onTertiaryContainer
                         )
                     }
                 }
-                Spacer(Modifier.height(6.dp))
+                PixelSpeechBubble(
+                    text = dialogue,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 PixelSegmentedProgress(
                     fraction = level.fraction,
-                    modifier = Modifier.fillMaxWidth().height(12.dp),
+                    modifier = Modifier.fillMaxWidth().height(9.dp),
                     segments = 14
                 )
-                Spacer(Modifier.height(4.dp))
-                val extras = buildString {
-                    append("Dzisiaj $todayMinutes/$goalMinutes min · Książki: $bookCount")
-                    if (equippedRelicsCount > 0) append(" · Relikty: $equippedRelicsCount")
-                    if (equippedAura != PetAura.NONE) append(" · ${equippedAura.label}")
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    PixelRpgChip(
+                        label = "Głaszcz",
+                        selected = false,
+                        leadingIcon = PixelIconKind.HEART,
+                        onClick = {
+                            ReadingGame.petPet(context)
+                            petReaction++
+                            onPetStateChanged()
+                        }
+                    )
+                    PixelRpgChip(
+                        label = "Zmień kapelusz",
+                        selected = accessoryId.isNotBlank(),
+                        leadingIcon = PixelIconKind.CROWN,
+                        onClick = {
+                            ReadingGame.cycleEquippedAccessory(context)
+                            petReaction++
+                            onPetStateChanged()
+                        }
+                    )
+                    if (canClaimGift) {
+                        PixelRpgChip(
+                            label = "[!] Dar",
+                            selected = true,
+                            leadingIcon = PixelIconKind.SPARK,
+                            onClick = {
+                                ReadingGame.claimDailyPetGift(context)
+                                petReaction++
+                                onPetStateChanged()
+                            }
+                        )
+                    }
+                    val extras = buildString {
+                        append("Dziś $todayMinutes/$goalMinutes min · Książki: $bookCount")
+                        if (equippedRelicsCount > 0) append(" · Relikty: $equippedRelicsCount")
+                        if (activeAura != PetAura.NONE) append(" · ${activeAura.label}")
+                    }
+                    Text(
+                        text = extras,
+                        fontSize = 10.sp,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
-                Text(
-                    text = extras,
-                    fontSize = 11.sp,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
             PixelRpgButton(
                 text = "Klub RPG",
@@ -1288,8 +1469,12 @@ internal fun ContinueReadingCard(
     readToday: Boolean = false,
     selectedPetLevel: Int = 1,
     reducedMotion: Boolean = false,
-    readingProgress: Float? = null
+    readingProgress: Float? = null,
+    rewardLevel: ReaderLevel = ReadingRewards.progress(0L),
+    streakDays: Int = 0,
+    onPetStateChanged: () -> Unit = {}
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val skin = LocalUiSkin.current
     val deskPalette = when (LocalUiPalette.current) {
         1 -> listOf(Color(0xFF342242), Color(0xFF4F3462), Color(0xFF6B4B7D))
@@ -1322,6 +1507,25 @@ internal fun ContinueReadingCard(
         }
     }
     val pet = ReadingRewards.petForLevel(selectedPetLevel)
+    var petReaction by remember { mutableIntStateOf(0) }
+    val accessoryId = remember(petReaction, selectedPetLevel, rewardLevel.level) {
+        ReadingGame.equippedAccessory(context)
+    }
+    val equippedAura = remember(petReaction, selectedPetLevel, rewardLevel.level) {
+        ReadingGame.equippedAura(context)
+    }
+    val careState = remember(petReaction, selectedPetLevel, rewardLevel.level) {
+        ReadingGame.petCareState(context)
+    }
+    val canClaimGift = remember(petReaction, selectedPetLevel, rewardLevel.level) {
+        ReadingGame.canClaimDailyPetGift(context)
+    }
+    val effectiveLevel = maxOf(rewardLevel.level, selectedPetLevel)
+    val evoStage = ReadingGame.petEvolutionStage(effectiveLevel)
+    val evoTitle = ReadingGame.petEvolutionTitle(effectiveLevel)
+    val dialogue = remember(pet.name, book.title, careState.mood, streakDays, petReaction) {
+        ReadingGame.petDialogueLine(pet.name, book.title, careState.mood, streakDays)
+    }
     val deskBorder = Color(0xFF6E4322)
     val deskTrim = Color(0xFFE6C27A)
     val goldButtonScheme = MaterialTheme.colorScheme.copy(
@@ -1331,17 +1535,23 @@ internal fun ContinueReadingCard(
     )
 
     PixelPanelSurface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = if (wide) 288.dp else 258.dp),
         skin = skin,
         containerColor = deskPalette.first(),
         borderColor = deskBorder,
         shadowColor = Color.Black.copy(alpha = 0.45f),
         onClick = onClick
     ) {
-        Column(Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = if (wide) 274.dp else 244.dp)
                     .background(Brush.horizontalGradient(deskPalette))
                     .drawBehind {
                         val u = 2.dp.toPx().roundToInt().toFloat().coerceAtLeast(2f)
@@ -1353,7 +1563,8 @@ internal fun ContinueReadingCard(
                             drawRect(Color(0xFFFFE9BE).copy(alpha = 0.05f), Offset(0f, y + 2f), Size(size.width, 1f))
                             y += step
                         }
-                    }
+                    },
+                contentAlignment = Alignment.Center
             ) {
                 PixelDitherBackdrop(
                     modifier = Modifier.matchParentSize(),
@@ -1363,20 +1574,20 @@ internal fun ContinueReadingCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(
-                            start = if (wide) 22.dp else 14.dp,
-                            end = if (wide) 22.dp else 14.dp,
-                            top = if (wide) 18.dp else 14.dp,
-                            bottom = if (wide) 16.dp else 12.dp
+                            start = if (wide) 20.dp else 12.dp,
+                            end = if (wide) 20.dp else 12.dp,
+                            top = if (wide) 14.dp else 10.dp,
+                            bottom = if (wide) 12.dp else 10.dp
                         ),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(if (wide) 9.dp else 7.dp)
+                        verticalArrangement = Arrangement.spacedBy(if (wide) 8.dp else 6.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Box(
                                 modifier = Modifier
@@ -1413,9 +1624,9 @@ internal fun ContinueReadingCard(
                             text = book.title,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
-                            fontSize = if (wide) 24.sp else 18.sp,
-                            lineHeight = if (wide) 30.sp else 23.sp,
-                            maxLines = if (wide) 2 else 3,
+                            fontSize = if (wide) 22.sp else 16.sp,
+                            lineHeight = if (wide) 27.sp else 20.sp,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             color = Color(0xFFFFF4DC)
                         )
@@ -1426,70 +1637,179 @@ internal fun ContinueReadingCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = when (book.format.lowercase()) {
-                                "pdf" -> "PDF  •  STRONA " + (book.pdfPage + 1)
-                                "cbz" -> "CBZ  •  STRONA " + (book.pdfPage + 1)
-                                else -> book.format.uppercase() + "  •  ROZDZIAŁ " + (book.chapter + 1)
-                            },
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = deskTrim
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(if (wide) 8.dp else 5.dp)
+                        ) {
+                            Text(
+                                text = when (book.format.lowercase()) {
+                                    "pdf" -> if (wide) "PDF  •  STRONA ${book.pdfPage + 1}" else "PDF • STR. ${book.pdfPage + 1}"
+                                    "cbz" -> if (wide) "CBZ  •  STRONA ${book.pdfPage + 1}" else "CBZ • STR. ${book.pdfPage + 1}"
+                                    else -> if (wide) "${book.format.uppercase()}  •  ROZDZIAŁ ${book.chapter + 1}" else "${book.format.uppercase()} • R.${book.chapter + 1}"
+                                },
+                                fontSize = if (wide) 10.sp else 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = deskTrim,
+                                maxLines = 1
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .background(Color(0xFF281F36).copy(alpha = 0.85f))
+                                    .border(1.dp, deskTrim.copy(alpha = 0.80f))
+                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                            ) {
+                                Text(
+                                    text = "${(book.chapter + 1) * 5} XP",
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 8.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFFFFE594),
+                                    maxLines = 1
+                                )
+                            }
+                        }
                         PixelSegmentedProgress(
                             fraction = estimatedProgress,
-                            modifier = Modifier.fillMaxWidth().height(12.dp),
-                            segments = if (wide) 16 else 12,
+                            modifier = Modifier.fillMaxWidth().height(11.dp),
+                            segments = if (wide) 16 else 10,
                             activeColor = deskTrim,
                             trackColor = Color.Black.copy(alpha = 0.38f),
                             borderColor = deskTrim.copy(alpha = 0.80f)
                         )
-                        MaterialTheme(colorScheme = goldButtonScheme) {
-                            PixelRpgButton(
-                                text = "Czytaj dalej",
-                                onClick = onClick,
-                                icon = PixelIconKind.BOOK,
-                                primary = true
-                            )
+                        val actionControls: @Composable () -> Unit = {
+                            MaterialTheme(colorScheme = goldButtonScheme) {
+                                PixelRpgButton(
+                                    text = "Czytaj dalej",
+                                    onClick = onClick,
+                                    icon = PixelIconKind.BOOK,
+                                    primary = true
+                                )
+                            }
+                            if (canClaimGift) {
+                                Row(
+                                    modifier = Modifier
+                                        .background(Color(0xFF281F36))
+                                        .border(1.5.dp, Color(0xFFE5BC54))
+                                        .clickable {
+                                            ReadingGame.claimDailyPetGift(context)
+                                            petReaction++
+                                            onPetStateChanged()
+                                        }
+                                        .padding(horizontal = 7.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    PixelIcon16(
+                                        kind = PixelIconKind.SPARK,
+                                        tint = Color(0xFFFFE594),
+                                        secondaryTint = Color(0xFFE5BC54),
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Text(
+                                        text = "[!] Dar (+10✦)",
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFFFFE594),
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                        if (wide) {
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) { actionControls() }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { actionControls() }
                         }
                     }
-                    Spacer(Modifier.width(if (wide) 18.dp else 10.dp))
+                    Spacer(Modifier.width(if (wide) 14.dp else 8.dp))
                     Row(
                         verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(if (wide) 10.dp else 6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(if (wide) 12.dp else 6.dp)
                     ) {
+                        // Prominent Large Companion Sanctuary Showcase (126.dp tablet, 96.dp phone)
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
+                            PixelSpeechBubble(
+                                text = dialogue,
+                                modifier = Modifier.width(if (wide) 174.dp else 102.dp)
+                            )
                             Box(
                                 modifier = Modifier
-                                    .size(if (wide) 34.dp else 28.dp)
-                                    .background(Color.Black.copy(alpha = 0.25f))
-                                    .border(1.dp, deskTrim.copy(alpha = 0.65f)),
+                                    .size(if (wide) 126.dp else 96.dp)
+                                    .background(Color(0xFF1D152B).copy(alpha = 0.90f))
+                                    .border(2.5.dp, deskTrim)
+                                    .clickable {
+                                        ReadingGame.petPet(context)
+                                        petReaction++
+                                        onPetStateChanged()
+                                    },
                                 contentAlignment = Alignment.Center
                             ) {
-                                PixelInkwellAndQuill(Modifier.size(if (wide) 26.dp else 20.dp))
+                                PixelDitherBackdrop(
+                                    modifier = Modifier.matchParentSize(),
+                                    tint = deskTrim.copy(alpha = 0.08f)
+                                )
+                                if (equippedAura != PetAura.NONE) {
+                                    PixelAuraCanvas(
+                                        auraId = equippedAura.id,
+                                        animated = !reducedMotion,
+                                        modifier = Modifier.matchParentSize()
+                                    )
+                                }
+                                CompanionPortrait(
+                                    pet = pet,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(if (wide) 6.dp else 4.dp),
+                                    animated = !reducedMotion,
+                                    reducedMotion = reducedMotion,
+                                    reactionKey = petReaction,
+                                    accessoryId = accessoryId
+                                )
+                                PixelPetActivityProps(
+                                    showCrystal = evoStage >= 2,
+                                    modifier = Modifier.matchParentSize(),
+                                    steamFrame = petReaction
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(3.dp)
+                                        .size(if (wide) 22.dp else 18.dp)
+                                        .background(Color.Black.copy(alpha = 0.45f))
+                                        .border(1.dp, deskTrim.copy(alpha = 0.75f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    PixelInkwellAndQuill(Modifier.size(if (wide) 16.dp else 13.dp))
+                                }
                             }
                             Box(
                                 modifier = Modifier
-                                    .size(if (wide) 46.dp else 36.dp)
-                                    .background(Color.Black.copy(alpha = 0.30f))
-                                    .border(1.5.dp, deskTrim.copy(alpha = 0.85f)),
-                                contentAlignment = Alignment.Center
+                                    .background(Color(0xFF1F182C).copy(alpha = 0.92f))
+                                    .border(1.dp, deskTrim.copy(alpha = 0.85f))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
                             ) {
-                                CompanionPortrait(
-                                    pet = pet,
-                                    modifier = Modifier.size(if (wide) 38.dp else 30.dp),
-                                    animated = false,
-                                    reducedMotion = reducedMotion
+                                Text(
+                                    text = if (wide) "${pet.name} · $evoTitle" else "${pet.name} · ♥${careState.mood}%",
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 8.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFFFFEEBD),
+                                    maxLines = 1
                                 )
                             }
                         }
                         Box(
                             modifier = Modifier
-                                .width(if (wide) 128.dp else 82.dp)
-                                .height(if (wide) 180.dp else 122.dp)
+                                .width(if (wide) 124.dp else 72.dp)
+                                .height(if (wide) 182.dp else 112.dp)
                                 .border(2.dp, deskTrim.copy(alpha = 0.85f)),
                             contentAlignment = Alignment.Center
                         ) {
@@ -1572,6 +1892,7 @@ private val SPINE_COLOR_PAIRS = listOf(
 @Composable
 private fun PixelBookSpine(
     book: LocalBook,
+    status: ReadingStatus = ReadingStatus.PLANNED,
     selected: Boolean,
     multiSelect: Boolean,
     isFavorite: Boolean,
@@ -1625,6 +1946,7 @@ private fun PixelBookSpine(
                         .background(if (multiSelect && selected) MaterialTheme.colorScheme.primary else goldBand.copy(alpha = 0.88f))
                         .clickable(onClick = onOptions)
                 )
+                PixelWaxSeal(status = status, modifier = Modifier.size(12.dp))
                 if (isFavorite) {
                     Box(Modifier.size(6.dp).background(Color(0xFFFFB28B)))
                 }
@@ -1657,9 +1979,24 @@ private fun PixelBookSpine(
         Column(
             Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Box(Modifier.fillMaxWidth().height(3.dp).background(goldBand))
+            PixelSegmentedProgress(
+                fraction = estimateBookTomeProgress(book, status),
+                modifier = Modifier.fillMaxWidth().height(4.dp),
+                segments = 4,
+                activeColor = goldBand,
+                trackColor = Color.Black.copy(alpha = 0.35f),
+                borderColor = goldBand.copy(alpha = 0.7f)
+            )
+            Text(
+                text = "${(book.chapter + 1) * 5} XP",
+                color = goldBand,
+                fontSize = 6.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+            Box(Modifier.fillMaxWidth().height(2.dp).background(goldBand))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1880,6 +2217,10 @@ internal fun LibraryScreen(
                             modifier = Modifier.size(46.dp)
                         )
                     }
+                    val streakDays = remember(recentDailySeconds, goal) {
+                        if (recentDailySeconds.isEmpty()) 0
+                        else ReadingInsights.from(recentDailySeconds, goal).currentStreakDays
+                    }
                     if (recent != null) {
                         Spacer(Modifier.height(4.dp))
                         ContinueReadingCard(
@@ -1889,9 +2230,12 @@ internal fun LibraryScreen(
                             readToday = todaySeconds > 0L,
                             selectedPetLevel = selectedPetLevel,
                             reducedMotion = reducedMotion,
-                            readingProgress = if (readingStatuses[recent.id] == ReadingStatus.FINISHED) 1f else null
+                            readingProgress = if (readingStatuses[recent.id] == ReadingStatus.FINISHED) 1f else null,
+                            rewardLevel = rewardLevel,
+                            streakDays = streakDays,
+                            onPetStateChanged = onMetadataUpdated
                         )
-                        Spacer(Modifier.height(14.dp))
+                        Spacer(Modifier.height(10.dp))
                     }
                     if (showCompanion) {
                         CompanionMiniBar(
@@ -1904,9 +2248,12 @@ internal fun LibraryScreen(
                             reducedMotion = reducedMotion,
                             equippedRelicsCount = equippedRelicsCount,
                             equippedAura = equippedAura,
+                            latestBookTitle = recent?.title.orEmpty(),
+                            streakDays = streakDays,
+                            onPetStateChanged = onMetadataUpdated,
                             onOpenCompanion = onOpenCompanion
                         )
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(12.dp))
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -2205,6 +2552,7 @@ internal fun LibraryScreen(
                                 rowBooks.forEach { book ->
                                     PixelBookSpine(
                                         book = book,
+                                        status = readingStatuses[book.id] ?: ReadingStatus.PLANNED,
                                         selected = book.id in selectedIds,
                                         multiSelect = multiSelect,
                                         isFavorite = book.id in favoriteIds,
@@ -2223,6 +2571,7 @@ internal fun LibraryScreen(
                 gridItems(filtered, key = { it.id }) { book ->
                     if (shelfMode == ShelfDisplayMode.BOOKSHELF_LEDGE) {
                         val bookStatus = readingStatuses[book.id] ?: ReadingStatus.PLANNED
+                        val tomeProgress = estimateBookTomeProgress(book, bookStatus)
                         val isFav = book.id in favoriteIds
                         val ribbonLabel = when {
                             isFav -> "ULUBIONA"
@@ -2237,11 +2586,41 @@ internal fun LibraryScreen(
                             else -> MaterialTheme.colorScheme.secondary
                         }
                         Column(Modifier.fillMaxWidth()) {
-                            BookmarkRibbonChip(
-                                label = ribbonLabel,
-                                accent = ribbonColor,
-                                contentColor = ParchmentInk
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                BookmarkRibbonChip(
+                                    label = ribbonLabel,
+                                    accent = ribbonColor,
+                                    contentColor = ParchmentInk
+                                )
+                                Row(
+                                    modifier = Modifier.padding(end = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .background(Color(0xFF281F36))
+                                            .border(1.dp, Brass)
+                                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                                    ) {
+                                        Text(
+                                            text = "${(book.chapter + 1) * 5} XP",
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 8.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFFFFE594)
+                                        )
+                                    }
+                                    PixelWaxSeal(
+                                        status = bookStatus,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
                             PixelPanelSurface(
                                 modifier = Modifier.fillMaxWidth(),
                                 containerColor = MaterialTheme.colorScheme.surface,
@@ -2328,6 +2707,12 @@ internal fun LibraryScreen(
                                         }
                                     }
                                     Spacer(Modifier.height(5.dp))
+                                    PixelSegmentedProgress(
+                                        fraction = tomeProgress,
+                                        modifier = Modifier.fillMaxWidth().height(7.dp),
+                                        segments = 8
+                                    )
+                                    Spacer(Modifier.height(4.dp))
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
                                             text = book.format.uppercase(),
@@ -2349,6 +2734,8 @@ internal fun LibraryScreen(
                             }
                         }
                     } else {
+                        val bookStatus = readingStatuses[book.id] ?: ReadingStatus.PLANNED
+                        val tomeProgress = estimateBookTomeProgress(book, bookStatus)
                         val isFav = book.id in favoriteIds
                         PixelPanelSurface(
                             modifier = Modifier.fillMaxWidth(),
@@ -2378,15 +2765,39 @@ internal fun LibraryScreen(
                                 )
                                 Spacer(Modifier.width(14.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text(
-                                        text = book.title,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 16.sp,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        PixelWaxSeal(
+                                            status = bookStatus,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = book.title,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 16.sp,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .background(Color(0xFF281F36))
+                                                .border(1.dp, Brass)
+                                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                                        ) {
+                                            Text(
+                                                text = "${(book.chapter + 1) * 5} XP",
+                                                fontFamily = FontFamily.Monospace,
+                                                fontSize = 8.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFFFFE594)
+                                            )
+                                        }
+                                    }
                                     Text(
                                         text = book.author.ifBlank { "Nieznany autor" },
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2403,10 +2814,15 @@ internal fun LibraryScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                    Spacer(Modifier.height(5.dp))
+                                    Spacer(Modifier.height(4.dp))
+                                    PixelSegmentedProgress(
+                                        fraction = tomeProgress,
+                                        modifier = Modifier.widthIn(max = 180.dp).fillMaxWidth().height(7.dp),
+                                        segments = 10
+                                    )
+                                    Spacer(Modifier.height(4.dp))
                                     Text(
-                                        text = book.format.uppercase() + " · " +
-                                            (readingStatuses[book.id] ?: ReadingStatus.PLANNED).label,
+                                        text = book.format.uppercase() + " · " + bookStatus.label,
                                         color = MaterialTheme.colorScheme.secondary,
                                         fontSize = 10.sp
                                     )

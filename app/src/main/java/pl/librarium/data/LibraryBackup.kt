@@ -405,6 +405,17 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
                 }
                 if (item != null) body.put(key, item)
             }
+            if (name == "reading_rewards") {
+                if (!body.has("daily_pet_gift_date")) {
+                    body.put("daily_pet_gift_date", JSONObject().put("kind", "string").put("value", ""))
+                }
+                if (!body.has("claimed_world_chests")) {
+                    body.put(
+                        "claimed_world_chests",
+                        JSONObject().put("kind", "set").put("value", JSONArray(ReadingGame.claimedWorldChests(context)))
+                    )
+                }
+            }
             put(name, body)
         }
     }
