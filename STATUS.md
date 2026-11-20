@@ -1,25 +1,24 @@
-# Stan aktualny — Librarium v0.47.0-companion-sanctuary (17.11.2026)
+# Status projektu Librarium
 
-**Wersja aplikacji:** `versionCode = 47`, `versionName = "0.47.0-companion-sanctuary"`, `applicationId = "pl.librarium.reader"`.
+**Wersja aplikacji:** `0.48.0-alchemy-chronicle` (`versionCode = 48`)
+**Gałąź rozwojowa:** `feature/companion-stability-backup-v042`
 
-**Zrealizowano w kodzie (v0.47.0 nad v0.46.0):**
-- **Wielka Ekspozycja Chowańca (3× większe portrety w całej aplikacji):**
-  - Biurko Skryby (`ContinueReadingCard`, `min 288.dp / 258.dp`): Scena Sanktuarium `126.dp` (tablet) / `96.dp` (telefon) obok okładki z założonym kapeluszem/aurą, `PixelPetActivityProps`, kontekstowym `PixelSpeechBubble` i klikalnym `[!] Dar (+10✦)`.
-  - Pasek Towarzysza (`CompanionMiniBar`): `96.dp` / `78.dp` z tytułem ewolucji, dymkiem dialogowym i szybkimi akcjami (`Głaszcz`, `Zmień kapelusz`, `[!] Dar`, `Klub RPG`).
-  - Boczna kolumna (`EditorialChrome`): Pasek Drużyny `54.dp` oraz **Strażnik Czytelni (`92.dp`)** z etykietą `LIBRARIUM • v0.47`; Karta Towarzysza (`ReadingCompanionCard`) `152.dp`; Sanktuarium `64×36` w `ReadingClubPanel` z przełącznikiem **`Zbliżenie 2×`** i przymierzalnią `PetTryOnStrip`; **Gzyms Towarzysza Czytania (`76.dp`)** w `ReaderScreen.kt`.
-- **Ewolucje I–III, Dialogi, Dar Chowańca, Mapa 6 Krain i Atrybuty Bohatera (`ReadingGame`, `ReadingClubPanel`, `ReadingDashboard`, `SettingsStudio`, `LibraryBackup`):**
-  - 3 stopnie ewolucji (`I · Młody Chowaniec`, `II · Strażnik Ksiąg`, `III · Astralny Mistrz`), dynamiczne kwestie dialogowe, codzienny dar `+10✦` & `+10 min XP` (zapisywany w `LibraryBackup` v6), **Mapa Świata Czytelnika (6 krain + skrzynie skarbów)** oraz **4 Atrybuty Bohatera (`WIS / STA / FOC / ERU` + `% Iskier`)** w `Klub RPG` i `Ustawienia -> Statystyki`.
-- **Pieczęcie Woskowe i Postęp Tomów (`MainActivity`):**
-  - Pikselowe pieczęcie woskowe `PixelWaxSeal` (`18.dp` według statusu lektury), segmentowe paski postępu `PixelSegmentedProgress` oraz plakietki `+XP` we wszystkich 3 trybach wyświetlania księgozbioru.
-- **Materiały projektowe:** zsynchronizowano koncepcję z **Figma FigJam** (`https://www.figma.com/board/oKhbdozaxF1BtvUoxKKnP1`) i **Canva Showcase** (`https://canva.link/y77mbxm6eusvj4f`).
+## Zrealizowano w kodzie (v0.48.0 nad v0.47.0)
+- **Pracownia Alchemii RPG i aktywne buffy (`ReadingAlchemy`, `ReadingClubPanel`, `EditorialChrome`, `MainActivity`):** 4 eliksiry i zwoje (`Tarcza Serii`, `Eliksir 2× XP`, `Zwój +50% Iskier`, `Ostrze na Bossów`), warzenie za Iskry, aktywne odznaki w `PixelRpgPartyHudBar`, mnożniki XP/Iskier/obrażeń Bossów oraz scalanie w `LibraryBackup` v7.
+- **8-bit Chiptune SFX (`PixelSfxEngine`, `SettingsStudio`, `ReaderScreen`, `MainActivity`, `ReadingClubPanel`):** syntezator PCM (`CLICK`, `PET_PURR`, `GIFT_CHIME`, `BREW_POTION`, `CHEST_OPEN`, `CHAPTER_DONE`, `BOOK_VICTORY`, `LEVEL_UP`), przełącznik i próbka audio w `Ustawienia -> Czytanie`.
+- **Kronika Ukończonych Tomów i Baza v10 (`LibraryDb` v10, `BookCompletionDialog`, `SettingsStudio`, `ReaderScreen`, `MainActivity`):** tabele SQLite `book_reviews` i `catalog_wishlist`, celebracja po ukończeniu tomu z oceną `1–5` kryształów, `ReaderChroniclePanel` w `Ustawienia -> Statystyki`, odznaki ocen na półkach oraz `LibraryBackup` v7.
+- **Karty Cytatów PNG (`PixelQuoteCardExporter`, `LibraryOrganizer`, `ReaderScreen`, `MainActivity`):** generator kart `1080×1350` PNG dopasowanych do 4 światów `AppUiSkin` z akcją `"Karta PNG"` (udostępnianie natywne przez `FileProvider` i zapis `CreateDocument("image/png")`).
+- **Katalogi 3.0 (`DiscoverScreen`, `LibraryDb`):** wykrywanie duplikatów (`✓ MASZ NA PÓŁCE`), lista życzeń **„Poszukiwane Zwoje”** z wyszukiwaniem 1-tap oraz zapis do **8 ostatnich wyszukiwań** (`catalog_prefs`).
+- **CI i weryfikacja wizualna (`.github/workflows/*.yml`, `scripts/verify_visual.py`, `edition48/`):** ustawiono `retention-days: 3` we wszystkich uploadach artefaktów workflow oraz dodano zestaw bazowy `edition48`.
 
-**Rzeczywiście sprawdzone automatycznie:**
-- `assembleDebug`: **PASS** (APK debug: **66 429 219 B**, SHA-256 `d3bb27ba5d0feb1cd664b2aa12cee3d4ba95b9662bb101877ccc4e2a68dc89ae`, podpis `Android Debug` v2 `Verifies`, cert `891b599e78b4bb53ef0bdada4d459432081021f237d7064d69510faab463b170`).
-- `testDebugUnitTest`: **PASS** — **51 zestawów XML, 190 testów, 0 failures, 0 errors, 0 skipped**.
-- `lintDebug`: **PASS** — `0` błędów, `0` ostrzeżeń (`lint-results-debug.xml`: 0 issues) oraz **0 ostrzeżeń kompilatora Kotlin**.
-- `recordRoborazziDebug` + `scripts/verify_visual.py`: **PASS** — 20 PNG wygenerowanych, **15/15** baz w `edition47.sha256` zaliczonych oraz przejrzanych wzrokowo.
+## Rzeczywiście sprawdzone automatycznie (`20.11.2026`, lokalny build Windows)
+- Gradle `gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:recordRoborazziDebug`: **BUILD SUCCESSFUL**
+- Testy jednostkowe i Robolectric (`app/build/test-results/testDebugUnitTest/*.xml`): **54 zestawy XML, 207 testów — 207 PASS**, `0` failures, `0` errors, `0` skipped
+- Android Lint (`lint-results-debug.xml`): **0 błędów, 0 ostrzeżeń** + **0 ostrzeżeń kompilatora Kotlin**
+- Roborazzi (`scripts/verify_visual.py` + `edition48.sha256`): **15/15 PASS** (20 wygenerowanych plików PNG)
+- APK debug (`app/build/outputs/apk/debug/app-debug.apk`): **65 484 369 B**, SHA-256 `a8b81372388354e70cbacf2f0f76a4defabbd86a7be8422957861b5dec8e6c96`, `apksigner verify`: **Verifies** (v2 scheme, cert SHA-256 `891b599e78b4bb53ef0bdada4d459432081021f237d7064d69510faab463b170`)
 
-**Niesprawdzone (`NOT TESTED`):**
-- Test na fizycznym tablecie ~13″ ani na telefonie (odtwarzanie `AudioTrack` pejzaży dźwiękowych, przełączanie 4 światów RPG i 3 trybów półek, przypisy dolne EPUB w `WebView`, Gzyms Towarzysza `76dp` w `ReaderScreen`, gesty 3×3, klawisze głośności/Bluetooth, import `.ttf`/`.otf`, tryb `Zbliżenie 2×` i animacje reliktów/aur).
-- Żywe logowanie i pobieranie z kontem Z-Library EAPI/WebView, pobieranie z kluczem członkowskim Anna’s Archive oraz żywa sonda luster.
-- Live WebDAV oraz instalacja/aktualizacja z produkcyjnym certyfikatem podpisu (release keystore).
+## Niesprawdzone (`NOT TESTED`)
+- Fizyczny tablet ~13″ i telefon (dźwięki `AudioTrack` w `PixelSfxEngine`, otwarcie `BookCompletionDialog` i zapis/udostępnianie kart cytatów PNG przez `FileProvider`/SAF, działanie listy życzeń w Katalogach 3.0 na urządzeniu, długie sesje lektury w 4 światach RPG).
+- Rzeczywiste logowanie do Z-Library, pobieranie z kluczem członkowskim Anna’s Archive, pomiary opóźnień luster w sieci na żywo i omijanie bramek Cloudflare.
+- Rzeczywista synchronizacja WebDAV z serwerem, migracja SQLite `v9 -> v10` z istniejącą bazą użytkownika oraz podpis release keystore.

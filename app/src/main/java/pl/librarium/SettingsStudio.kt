@@ -55,13 +55,17 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.edit
 import com.github.skydoves.colorpicker.compose.HsvColorPicker
 import com.github.skydoves.colorpicker.compose.rememberColorPickerController
+import pl.librarium.data.BookReview
+import pl.librarium.data.LocalBook
 import pl.librarium.data.ReadingInsights
 import pl.librarium.network.CatalogCredentialsStore
 import pl.librarium.reader.AmbientSoundPreset
 import pl.librarium.reader.AmbientSoundscapePlayer
 import pl.librarium.reader.CustomFontLoader
+import pl.librarium.reader.PixelSfxEngine
 import pl.librarium.reader.ReaderTapZones
 import pl.librarium.reader.ReadingPalettes
+import pl.librarium.reader.SfxTone
 import pl.librarium.reader.TapAction
 import java.io.File
 import java.util.Locale
@@ -435,7 +439,11 @@ internal fun SettingsStudio(
     onThemeUnlocked: () -> Unit = {},
     yearlySeconds: List<Long> = emptyList(),
     booksFinishedThisYear: Int = 0,
-    flashcardCount: Int = 0
+    flashcardCount: Int = 0,
+    chronicleBooks: List<LocalBook> = emptyList(),
+    chronicleReviews: Map<String, BookReview> = emptyMap(),
+    onOpenBook: (LocalBook) -> Unit = {},
+    onEditReview: (LocalBook) -> Unit = {}
 ) {
     val ctx = LocalContext.current
     val prefs = remember(ctx) { ctx.getSharedPreferences("reader_settings", Context.MODE_PRIVATE) }
@@ -552,6 +560,7 @@ internal fun SettingsStudio(
     var bookmarkCompanion by remember { mutableStateOf(prefs.getBoolean("bookmarkCompanion", true)) }
     var ambientPreset by remember { mutableStateOf(AmbientSoundscapePlayer.currentPreset(ctx)) }
     var ambientVolume by remember { mutableFloatStateOf(AmbientSoundscapePlayer.currentVolume(ctx)) }
+    var pixelSfxEnabled by remember { mutableStateOf(PixelSfxEngine.isEnabled(ctx)) }
     var goal by remember { mutableIntStateOf(goals.getInt("daily_minutes", 30).coerceIn(5, 180)) }
     var annualGoal by remember {
         mutableIntStateOf(goals.getInt("annual_goal", 24).takeIf { it in listOf(12, 24, 36, 52) } ?: 24)
@@ -950,6 +959,54 @@ internal fun SettingsStudio(
                                     segments = 14,
                                     modifier = Modifier.fillMaxWidth()
                                 )
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    PixelIcon16(
+                                        kind = PixelIconKind.SOUND,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        secondaryTint = MaterialTheme.colorScheme.tertiary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Dźwięki interfejsu 8-bit (Chiptune SFX)",
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 13.sp
+                                        )
+                                        Text(
+                                            text = if (pixelSfxEnabled) {
+                                                "Efekty 8-bit przy prezentach, alchemii i ukończonym rozdziale"
+                                            } else {
+                                                "Efekty chiptune wyciszone"
+                                            },
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    PixelRpgSwitch(
+                                        checked = pixelSfxEnabled,
+                                        onCheckedChange = { enabled ->
+                                            pixelSfxEnabled = enabled
+                                            PixelSfxEngine.setEnabled(ctx, enabled)
+                                            if (enabled) PixelSfxEngine.play(ctx, SfxTone.CLICK)
+                                        }
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End
+                                ) {
+                                    PixelRpgButton(
+                                        text = "Test dźwięku",
+                                        onClick = { PixelSfxEngine.play(ctx, SfxTone.GIFT_CHIME) },
+                                        icon = PixelIconKind.SOUND,
+                                        primary = false,
+                                        enabled = pixelSfxEnabled
+                                    )
+                                }
                             }
                         }
 
@@ -2095,6 +2152,14 @@ internal fun SettingsStudio(
                                     onThemeUnlocked()
                                 }
                             )
+                            if (chronicleBooks.isNotEmpty() || chronicleReviews.isNotEmpty()) {
+                                ReaderChroniclePanel(
+                                    books = chronicleBooks,
+                                    reviews = chronicleReviews,
+                                    onOpenBook = onOpenBook,
+                                    onEditReview = onEditReview
+                                )
+                            }
                         }
                     }
                     Row(
@@ -2103,7 +2168,7 @@ internal fun SettingsStudio(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Librarium 0.47 · Companion Sanctuary",
+                            text = "Librarium 0.48 · Alchemia i Kronika",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant

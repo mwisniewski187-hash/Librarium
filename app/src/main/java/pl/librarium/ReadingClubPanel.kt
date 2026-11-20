@@ -1,5 +1,6 @@
 package pl.librarium
 
+import android.content.Context
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -23,6 +24,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
+import pl.librarium.reader.PixelSfxEngine
+import pl.librarium.reader.SfxTone
 import java.time.LocalTime
 
 /** Device-local reading club summary card + 16-bit RPG modal dialog (compatible with existing home & UI tests). */
@@ -61,10 +64,16 @@ internal fun ReadingClubPanel(
     val giftReady = remember(revision) { ReadingGame.canClaimDailyPetGift(context, today) }
     val claimedChests = remember(revision) { ReadingGame.claimedWorldChests(context) }
     val focusSessions = remember(revision) { ReadingGame.focusSessionsTotal(context) }
+    val activeBuffs = remember(revision) { ReadingAlchemy.activeBuffs(context) }
+    val shieldCount = remember(revision) { ReadingAlchemy.streakShieldCount(context) }
+    val boostCharges = remember(revision) { ReadingAlchemy.sparksBoostCharges(context) }
     val claimGift: () -> Unit = {
         val gift = ReadingGame.claimDailyPetGift(context, today)
         revision++
-        if (gift.claimed) toast = "Dar Chowańca: +${gift.sparksAwarded} ✦ i +${gift.xpMinutesAwarded} min XP!"
+        if (gift.claimed) {
+            PixelSfxEngine.play(context, SfxTone.GIFT_CHIME)
+            toast = "Dar Chowańca: +${gift.sparksAwarded} ✦ i +${gift.xpMinutesAwarded} min XP!"
+        }
     }
 
     PixelPanelSurface(
@@ -321,6 +330,7 @@ internal fun ReadingClubPanel(
                                 onPetTap = {
                                     sleeping = false
                                     petReaction++
+                                    PixelSfxEngine.play(context, SfxTone.PET_PURR)
                                     val res = ReadingGame.petPet(context, today)
                                     revision++
                                     toast = if (res.xpMinutesAwarded > 0) {
@@ -351,6 +361,7 @@ internal fun ReadingClubPanel(
                                 onPet = {
                                     sleeping = false
                                     petReaction++
+                                    PixelSfxEngine.play(context, SfxTone.PET_PURR)
                                     val res = ReadingGame.petPet(context, today)
                                     revision++
                                     toast = if (res.xpMinutesAwarded > 0) {
@@ -372,6 +383,17 @@ internal fun ReadingClubPanel(
                                     }
                                 },
                                 onToggleSleep = { sleeping = !sleeping }
+                            )
+                            AlchemyLabSection(
+                                sparks = sparks,
+                                activeBuffs = activeBuffs,
+                                shieldCount = shieldCount,
+                                boostCharges = boostCharges,
+                                onBrew = { elixir ->
+                                    val (ok, msg) = brewElixirAction(context, elixir)
+                                    if (ok) revision++
+                                    toast = msg
+                                }
                             )
                             RoomAtmosphereSelector(
                                 selected = atmosphere,
@@ -483,6 +505,7 @@ internal fun ReadingClubPanel(
                                 onClaimChest = { region ->
                                     val awarded = ReadingGame.claimWorldMapChest(context, region.id, stats)
                                     if (awarded > 0) {
+                                        PixelSfxEngine.play(context, SfxTone.CHEST_OPEN)
                                         revision++
                                         toast = "Skrzynia: ${region.name} · +$awarded ✦"
                                     }
@@ -572,6 +595,9 @@ internal fun ReadingClubScreen(
     val giftReady = remember(revision) { ReadingGame.canClaimDailyPetGift(context, today) }
     val claimedChests = remember(revision) { ReadingGame.claimedWorldChests(context) }
     val focusSessions = remember(revision) { ReadingGame.focusSessionsTotal(context) }
+    val activeBuffs = remember(revision) { ReadingAlchemy.activeBuffs(context) }
+    val shieldCount = remember(revision) { ReadingAlchemy.streakShieldCount(context) }
+    val boostCharges = remember(revision) { ReadingAlchemy.sparksBoostCharges(context) }
 
     Column(
         modifier = modifier
@@ -696,12 +722,14 @@ internal fun ReadingClubScreen(
                         revision++
                         onStateChanged()
                         if (gift.claimed) {
+                            PixelSfxEngine.play(context, SfxTone.GIFT_CHIME)
                             toast = "Dar Chowańca: +${gift.sparksAwarded} ✦ i +${gift.xpMinutesAwarded} min XP!"
                         }
                     },
                     onPetTap = {
                         sleeping = false
                         petReaction++
+                        PixelSfxEngine.play(context, SfxTone.PET_PURR)
                         val res = ReadingGame.petPet(context, today)
                         revision++
                         onStateChanged()
@@ -737,6 +765,7 @@ internal fun ReadingClubScreen(
                     onPet = {
                         sleeping = false
                         petReaction++
+                        PixelSfxEngine.play(context, SfxTone.PET_PURR)
                         val res = ReadingGame.petPet(context, today)
                         revision++
                         onStateChanged()
@@ -968,6 +997,7 @@ internal fun ReadingClubScreen(
                     onClaimChest = { region ->
                         val awarded = ReadingGame.claimWorldMapChest(context, region.id, stats)
                         if (awarded > 0) {
+                            PixelSfxEngine.play(context, SfxTone.CHEST_OPEN)
                             revision++
                             onStateChanged()
                             toast = "Skrzynia: ${region.name} · +$awarded ✦"
@@ -1011,6 +1041,20 @@ internal fun ReadingClubScreen(
                 )
             }
             else -> {
+                AlchemyLabSection(
+                    sparks = sparks,
+                    activeBuffs = activeBuffs,
+                    shieldCount = shieldCount,
+                    boostCharges = boostCharges,
+                    onBrew = { elixir ->
+                        val (ok, msg) = brewElixirAction(context, elixir)
+                        if (ok) {
+                            revision++
+                            onStateChanged()
+                        }
+                        toast = msg
+                    }
+                )
                 SparksShopSection(
                     readerLevel = rewardLevel.level,
                     selectedPetLevel = safePetLevel,
@@ -2240,6 +2284,212 @@ internal fun FocusTimerCard(
                     primary = false,
                     enabled = running || remainingSeconds != selectedMinutes * 60
                 )
+            }
+        }
+    }
+}
+
+private fun brewElixirAction(
+    context: Context,
+    elixir: AlchemyElixir
+): Pair<Boolean, String> = if (ReadingAlchemy.brew(context, elixir)) {
+    PixelSfxEngine.play(context, SfxTone.BREW_POTION)
+    true to "Uwarzono: ${elixir.namePl} (-${elixir.cost} ✦)!"
+} else {
+    false to "Brakuje Iskier (potrzeba ${elixir.cost} ✦)"
+}
+
+/** 16-bit Alchemy Lab panel ("Pracownia Alchemii") showing the 4 RPG elixirs, active buffs, and Brew action. */
+@Composable
+internal fun AlchemyLabSection(
+    sparks: Int,
+    activeBuffs: List<ActiveBuff>,
+    shieldCount: Int,
+    boostCharges: Int,
+    onBrew: (AlchemyElixir) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
+    val columns = if (LocalConfiguration.current.screenWidthDp >= 560) 2 else 1
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        PixelPanelSurface(
+            modifier = Modifier.fillMaxWidth(),
+            containerColor = Color(0xFF2B1C34),
+            borderColor = Color(0xFFE5BC54),
+            shadowColor = Color(0xFF140D1C)
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                PixelIcon16(
+                    kind = PixelIconKind.POTION,
+                    tint = Color(0xFF6FE4A2),
+                    secondaryTint = Color(0xFFFFE594),
+                    modifier = Modifier.size(22.dp)
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "Pracownia Alchemii",
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        color = Color(0xFFFFE594)
+                    )
+                    Text(
+                        text = "Warz eliksiry XP, tarcze serii i zwoje za Iskry RPG.",
+                        fontSize = 11.sp,
+                        color = Color(0xFFEAD4B4)
+                    )
+                }
+                Text(
+                    text = "✦ $sparks",
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    color = Color(0xFFFFE594)
+                )
+            }
+        }
+        ReadingAlchemy.elixirs.chunked(columns).forEach { rowElixirs ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                rowElixirs.forEach { elixir ->
+                    val buff = activeBuffs.firstOrNull { it.elixir == elixir }
+                    val statusBadge = when {
+                        buff != null -> buff.remainingLabel.ifBlank { elixir.badgeLabel }
+                        elixir == AlchemyElixir.STREAK_SHIELD && shieldCount > 0 -> "×$shieldCount"
+                        elixir == AlchemyElixir.SPARKS_BOOST && boostCharges > 0 -> "×$boostCharges"
+                        else -> null
+                    }
+                    val active = statusBadge != null
+                    val canAfford = sparks >= elixir.cost
+                    val elixirAccent = when (elixir) {
+                        AlchemyElixir.STREAK_SHIELD -> Color(0xFF58C88C)
+                        AlchemyElixir.XP_DOUBLE -> Color(0xFF53B6DF)
+                        AlchemyElixir.SPARKS_BOOST -> Color(0xFFE5BC54)
+                        AlchemyElixir.BOSS_BLADE -> Color(0xFFD64550)
+                    }
+                    PixelPanelSurface(
+                        modifier = Modifier.weight(1f),
+                        containerColor = if (active) colors.primaryContainer else colors.surfaceVariant,
+                        borderColor = if (active) Color(0xFFE5BC54) else colors.outline
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(11.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(9.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .background(Color(0xFF241D35))
+                                        .border(1.5.dp, elixirAccent),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    PixelIcon16(
+                                        kind = PixelIconKind.POTION,
+                                        tint = elixirAccent,
+                                        secondaryTint = Color(0xFFFFF3BE),
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                }
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(
+                                        text = elixir.namePl,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .background(elixirAccent.copy(alpha = 0.16f))
+                                                .border(1.dp, elixirAccent)
+                                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                                        ) {
+                                            Text(
+                                                text = elixir.badgeLabel,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 9.sp,
+                                                color = colors.onSurface
+                                            )
+                                        }
+                                        if (statusBadge != null) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .background(Color(0xFF1F182C))
+                                                    .border(1.dp, Color(0xFFE5BC54))
+                                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Aktywne: $statusBadge",
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 9.sp,
+                                                    color = Color(0xFFFFE594)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Text(
+                                text = elixir.description,
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp,
+                                color = colors.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    PixelIcon16(
+                                        kind = PixelIconKind.SPARK,
+                                        tint = Color(0xFFE5BC54),
+                                        secondaryTint = Color(0xFFFFF3BE),
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = "${elixir.cost} ✦",
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        color = if (canAfford) colors.primary else colors.onSurfaceVariant
+                                    )
+                                }
+                                PixelRpgButton(
+                                    text = "Warz",
+                                    onClick = { onBrew(elixir) },
+                                    icon = PixelIconKind.POTION,
+                                    primary = canAfford,
+                                    enabled = canAfford
+                                )
+                            }
+                        }
+                    }
+                }
+                repeat(columns - rowElixirs.size) {
+                    Spacer(Modifier.weight(1f))
+                }
             }
         }
     }

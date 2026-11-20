@@ -517,8 +517,14 @@ internal object ReadingGame {
             if (nextOwnedAcc != null) putStringSet(OWNED_ACCESSORIES, nextOwnedAcc)
             putInt(SPARKS, next)
         }
-        ReadingRewards.addBonusXpMinutes(context, a.xpMinutes)
+        ReadingRewards.addBonusXpMinutes(context, scaledXpMinutes(context, a.xpMinutes))
         return true
+    }
+
+    private fun scaledXpMinutes(context: Context, baseMinutes: Int): Int {
+        if (baseMinutes <= 0) return 0
+        val mult = ReadingAlchemy.xpMultiplier(context)
+        return if (mult > 1.0f) (baseMinutes * mult).roundToInt().coerceAtLeast(baseMinutes) else baseMinutes
     }
 
     fun questPeriod(quest: ReadingQuest, date: LocalDate): String =
@@ -534,12 +540,19 @@ internal object ReadingGame {
     fun claimQuest(context: Context, id: String, date: LocalDate, stats: GameStats): Boolean {
         val quest = quests.firstOrNull { it.id == id } ?: return false
         if (quest.progress(stats) < quest.target || claimedQuest(context, quest, date)) return false
-        val next = (sparks(context).toLong() + quest.sparks).coerceAtMost(MAX_SPARKS.toLong()).toInt()
+        val sparksMultiplier = ReadingAlchemy.consumeSparksBoostMultiplier(context)
+        val sparksAwarded = if (sparksMultiplier > 1.0f) {
+            (quest.sparks * sparksMultiplier).roundToInt().coerceAtLeast(quest.sparks)
+        } else {
+            quest.sparks
+        }
+        val xpAwarded = scaledXpMinutes(context, quest.xpMinutes)
+        val next = (sparks(context).toLong() + sparksAwarded.toLong()).coerceAtMost(MAX_SPARKS.toLong()).toInt()
         prefs(context).edit(commit = true) {
             putString("quest_claim_${quest.id}", questPeriod(quest, date))
             putInt(SPARKS, next)
         }
-        ReadingRewards.addBonusXpMinutes(context, quest.xpMinutes)
+        ReadingRewards.addBonusXpMinutes(context, xpAwarded)
         return true
     }
 
@@ -567,7 +580,7 @@ internal object ReadingGame {
             putString(DAILY_CHAPTERS_DATE, dateStr)
             putInt(DAILY_CHAPTERS_COUNT, todayCount)
         }
-        ReadingRewards.addBonusXpMinutes(context, 3)
+        ReadingRewards.addBonusXpMinutes(context, scaledXpMinutes(context, 3))
         return true
     }
 
@@ -582,7 +595,7 @@ internal object ReadingGame {
             putStringSet(FINISHED_CLAIMED_SET, (claimed + bookId).toSet())
             putInt(SPARKS, nextSparks)
         }
-        ReadingRewards.addBonusXpMinutes(context, 15)
+        ReadingRewards.addBonusXpMinutes(context, scaledXpMinutes(context, 15))
         return true
     }
 
@@ -593,7 +606,7 @@ internal object ReadingGame {
         val dateStr = date.toString()
         if (p.getString(STREAK_XP_DATE, "") == dateStr) return false
         p.edit(commit = true) { putString(STREAK_XP_DATE, dateStr) }
-        ReadingRewards.addBonusXpMinutes(context, streakDays.coerceAtMost(14) * 2)
+        ReadingRewards.addBonusXpMinutes(context, scaledXpMinutes(context, streakDays.coerceAtMost(14) * 2))
         return true
     }
 
@@ -715,7 +728,7 @@ internal object ReadingGame {
     @Synchronized
     fun completeFocusSession(context: Context, minutes: Int): Int {
         if (minutes <= 0) return 0
-        val xpMinutes = focusXpReward(minutes)
+        val xpMinutes = scaledXpMinutes(context, focusXpReward(minutes))
         val sparksAwarded = focusSparksReward(minutes)
         val p = prefs(context)
         val nextSparks = (sparks(context).toLong() + sparksAwarded.toLong())
@@ -826,6 +839,8 @@ internal object ReadingGame {
     @Synchronized
     fun recordBossReadingProgress(context: Context, minutes: Int) {
         if (minutes <= 0) return
+        val multiplier = ReadingAlchemy.bossDamageMultiplier(context).coerceAtLeast(1)
+        val addedMinutes = minutes.toLong() * multiplier.toLong()
         val p = prefs(context)
         val defeated = p.getStringSet(DEFEATED_BOSSES, emptySet()).orEmpty()
         val updated = bossDamageMinutes(context).toMutableMap()
@@ -833,7 +848,7 @@ internal object ReadingGame {
         for (boss in bosses) {
             if (boss.id !in defeated) {
                 val prev = updated[boss.id] ?: 0
-                val next = (prev.toLong() + minutes.toLong()).coerceAtMost(100_000L).toInt()
+                val next = (prev.toLong() + addedMinutes).coerceAtMost(100_000L).toInt()
                 if (next != prev) {
                     updated[boss.id] = next
                     changed = true
@@ -864,7 +879,7 @@ internal object ReadingGame {
             putString(BOSS_DAMAGE_MAP, encodeBossDamageJson(damageMap))
             putInt(SPARKS, nextSparks)
         }
-        ReadingRewards.addBonusXpMinutes(context, boss.rewardXpMinutes)
+        ReadingRewards.addBonusXpMinutes(context, scaledXpMinutes(context, boss.rewardXpMinutes))
         return true
     }
 
@@ -1044,7 +1059,7 @@ internal object ReadingGame {
         val before = petCareState(context, date)
         val nextMood = (before.mood + 5).coerceIn(20, 100)
         val nextPetsToday = before.petsToday + 1
-        val xpAwarded = if (nextPetsToday <= MAX_DAILY_PET_XP_ACTIONS) 2 else 0
+        val xpAwarded = if (nextPetsToday <= MAX_DAILY_PET_XP_ACTIONS) scaledXpMinutes(context, 2) else 0
         p.edit(commit = true) {
             putInt(PET_CARE_MOOD, nextMood)
             putString(PET_CARE_PETS_DATE, dateStr)
@@ -1076,7 +1091,7 @@ internal object ReadingGame {
         }
         val nextMood = (before.mood + if (isFree) 18 else 20).coerceIn(20, 100)
         val nextFeedsToday = before.feedsToday + 1
-        val xpAwarded = if (isFree) 5 else 4
+        val xpAwarded = scaledXpMinutes(context, if (isFree) 5 else 4)
         val nextSparks = if (isFree) sparks(context) else sparks(context) - PAID_TREAT_COST
         p.edit(commit = true) {
             putInt(PET_CARE_MOOD, nextMood)
@@ -1106,12 +1121,13 @@ internal object ReadingGame {
         if (!canClaimDailyPetGift(context, date)) return DailyPetGiftResult(false, 0, 0)
         val next = (sparks(context).toLong() + DAILY_PET_GIFT_SPARKS)
             .coerceAtMost(MAX_SPARKS.toLong()).toInt()
+        val xpAwarded = scaledXpMinutes(context, DAILY_PET_GIFT_XP_MINUTES)
         prefs(context).edit(commit = true) {
             putString(DAILY_PET_GIFT_DATE, date.toString())
             putInt(SPARKS, next)
         }
-        ReadingRewards.addBonusXpMinutes(context, DAILY_PET_GIFT_XP_MINUTES)
-        return DailyPetGiftResult(true, DAILY_PET_GIFT_SPARKS, DAILY_PET_GIFT_XP_MINUTES)
+        ReadingRewards.addBonusXpMinutes(context, xpAwarded)
+        return DailyPetGiftResult(true, DAILY_PET_GIFT_SPARKS, xpAwarded)
     }
 
     // ───────────────────────── Evolution & dialogue ─────────────────────────

@@ -92,9 +92,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import pl.librarium.data.BookImporter
+import pl.librarium.data.BookReview
+import pl.librarium.data.CatalogWishlistItem
 import pl.librarium.data.LibraryBackup
 import pl.librarium.data.LibraryDb
 import pl.librarium.data.LocalBook
+import pl.librarium.data.PixelQuoteCardExporter
+import pl.librarium.data.ReaderNote
 import pl.librarium.data.ReadingInsights
 import pl.librarium.data.ReadingNoteExport
 import pl.librarium.data.ReadingStatus
@@ -116,8 +120,12 @@ import pl.librarium.network.ShadowCatalogClient
 import pl.librarium.network.UnifiedBookSearch
 import pl.librarium.network.ZLibrarySession
 import pl.librarium.reader.MultiFormatConverter
+import pl.librarium.reader.PixelSfxEngine
 import pl.librarium.reader.ReaderScreen
+import pl.librarium.reader.SfxTone
+import java.time.LocalDate
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 private val IMPORT_MIME_TYPES = arrayOf(
     "application/epub+zip",
@@ -138,6 +146,90 @@ private val IMPORT_MIME_TYPES = arrayOf(
 
 private val Brass = Color(0xFFD4A74A)
 private val ParchmentInk = Color(0xFFF6E7CE)
+
+private const val CATALOG_PREFS = "catalog_prefs"
+private const val KEY_RECENT_CATALOG_QUERIES = "recent_queries_json"
+private const val ALCHEMY_SHIELD_UI_PREFS = "reading_alchemy_shields"
+private const val KEY_SHIELDED_DATES = "shielded_dates"
+
+private fun shieldedDates(context: android.content.Context): Set<String> =
+    context.getSharedPreferences(ALCHEMY_SHIELD_UI_PREFS, android.content.Context.MODE_PRIVATE)
+        .getStringSet(KEY_SHIELDED_DATES, emptySet())
+        .orEmpty()
+
+private fun recordShieldedDate(context: android.content.Context, dateStr: String) {
+    val prefs = context.getSharedPreferences(ALCHEMY_SHIELD_UI_PREFS, android.content.Context.MODE_PRIVATE)
+    val cutoff = LocalDate.now().minusDays(35)
+    val next = (prefs.getStringSet(KEY_SHIELDED_DATES, emptySet()).orEmpty() + dateStr)
+        .filter { raw ->
+            runCatching { LocalDate.parse(raw) }.getOrNull()?.let { !it.isBefore(cutoff) } == true
+        }
+        .toSet()
+    prefs.edit(commit = true) { putStringSet(KEY_SHIELDED_DATES, next) }
+}
+
+private fun streakWithAlchemyShield(
+    context: android.content.Context,
+    dailySeries: List<Long>,
+    dailyGoalMinutes: Int,
+    consumeIfNeeded: Boolean,
+    today: LocalDate = LocalDate.now()
+): Pair<Int, Boolean> {
+    val baseStreak = ReadingInsights.from(dailySeries, dailyGoalMinutes).currentStreakDays
+    if (dailySeries.size < 3) return baseStreak to false
+    val patched = dailySeries.toMutableList()
+    val savedDates = shieldedDates(context)
+    for (offset in 1 until patched.size) {
+        val idx = patched.lastIndex - offset
+        if (patched[idx] <= 0L) {
+            val dateStr = today.minusDays(offset.toLong()).toString()
+            if (dateStr in savedDates) {
+                patched[idx] = 60L
+            }
+        }
+    }
+    var shieldConsumedNow = false
+    val yesterdayIdx = patched.lastIndex - 1
+    val dayBeforeIdx = patched.lastIndex - 2
+    if (patched[yesterdayIdx] <= 0L && patched[dayBeforeIdx] > 0L) {
+        val yesterdayStr = today.minusDays(1L).toString()
+        if (consumeIfNeeded && patched.last() > 0L && ReadingAlchemy.consumeStreakShield(context)) {
+            recordShieldedDate(context, yesterdayStr)
+            patched[yesterdayIdx] = 60L
+            shieldConsumedNow = true
+        } else if (!consumeIfNeeded && patched.last() <= 0L && ReadingAlchemy.streakShieldCount(context) > 0) {
+            patched[yesterdayIdx] = 60L
+        }
+    }
+    val effectiveStreak = ReadingInsights.from(patched, dailyGoalMinutes).currentStreakDays
+    return maxOf(baseStreak, effectiveStreak) to shieldConsumedNow
+}
+
+private fun loadRecentCatalogQueries(prefs: SharedPreferences): List<String> {
+    val raw = prefs.getString(KEY_RECENT_CATALOG_QUERIES, "").orEmpty()
+    if (raw.isBlank()) return emptyList()
+    return runCatching {
+        val arr = org.json.JSONArray(raw)
+        buildList {
+            for (i in 0 until arr.length()) {
+                val item = arr.optString(i).trim()
+                if (item.isNotEmpty()) add(item)
+            }
+        }.take(8)
+    }.getOrDefault(emptyList())
+}
+
+private fun saveRecentCatalogQuery(prefs: SharedPreferences, rawQuery: String): List<String> {
+    val clean = rawQuery.trim().replace(Regex("\\s+"), " ").take(120)
+    if (clean.isEmpty()) return loadRecentCatalogQueries(prefs)
+    val existing = loadRecentCatalogQueries(prefs)
+        .filterNot { it.equals(clean, ignoreCase = true) }
+    val updated = (listOf(clean) + existing).take(8)
+    val arr = org.json.JSONArray()
+    updated.forEach { arr.put(it) }
+    prefs.edit { putString(KEY_RECENT_CATALOG_QUERIES, arr.toString()) }
+    return updated
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -388,6 +480,7 @@ private fun LibrariumApp(
     var equippedRelics by remember { mutableStateOf(ReadingGame.equippedRelics(context)) }
     var equippedAura by remember { mutableStateOf(ReadingGame.equippedAura(context)) }
     var clubRefreshKey by remember { mutableIntStateOf(0) }
+    var stateRevision by remember { mutableIntStateOf(0) }
     var levelToCelebrate by remember { mutableIntStateOf(0) }
     var liveRpgBanner by remember { mutableStateOf("") }
     val importer = remember { BookImporter(context, db) }
@@ -395,6 +488,12 @@ private fun LibrariumApp(
     val preferences = remember { context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE) }
     var tab by remember { mutableStateOf(Tab.LIBRARY) }
     var books by remember { mutableStateOf(db.allBooks()) }
+    var bookReviews by remember { mutableStateOf(db.allBookReviews()) }
+    var bookToCelebrate by remember { mutableStateOf<LocalBook?>(null) }
+    var celebrateSparks by remember { mutableIntStateOf(0) }
+    var celebrateXpMinutes by remember { mutableIntStateOf(0) }
+    var quoteCardPreview by remember { mutableStateOf<Pair<ReaderNote, LocalBook?>?>(null) }
+    var pendingPngNote by remember { mutableStateOf<Pair<ReaderNote, LocalBook?>?>(null) }
     var reading by remember { mutableStateOf<LocalBook?>(null) }
     var message by remember { mutableStateOf("") }
     var zDomain by remember {
@@ -434,14 +533,32 @@ private fun LibrariumApp(
     fun refresh() {
         val prevLevel = ReadingRewards.progress(rewardedSeconds).level
         books = db.allBooks()
+        bookReviews = db.allBookReviews()
         rewardedSeconds = ReadingRewards.totalEffectiveSeconds(context) { db.readingTimeSeconds() }
         val level = ReadingRewards.progress(rewardedSeconds).level
-        if (level > prevLevel) levelToCelebrate = level
+        if (level > prevLevel) {
+            levelToCelebrate = level
+            PixelSfxEngine.play(context, SfxTone.LEVEL_UP)
+        }
         selectedPetLevel = ReadingRewards.selectedPet(context, level)
         equippedRelics = ReadingGame.equippedRelics(context)
         equippedAura = ReadingGame.equippedAura(context)
         dictionaryCount = db.dictionarySize()
+        stateRevision++
         onReloadTheme()
+    }
+    fun celebrateBookFinished(target: LocalBook, awardedFinish: Boolean, playVictorySfx: Boolean = true) {
+        if (playVictorySfx) {
+            PixelSfxEngine.play(context, SfxTone.BOOK_VICTORY)
+        }
+        val xpMult = ReadingAlchemy.xpMultiplier(context)
+        val finishXp = if (awardedFinish) {
+            if (xpMult > 1.0f) (15 * xpMult).roundToInt().coerceAtLeast(15) else 15
+        } else 0
+        val finishSparks = if (awardedFinish) 5 else 0
+        bookToCelebrate = target
+        celebrateSparks = finishSparks
+        celebrateXpMinutes = finishXp
     }
     fun updateZDomain(raw: String) {
         zDomain = raw
@@ -527,6 +644,63 @@ private fun LibrariumApp(
     val backupReader = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && !backupBusy) restoreArchive = uri
     }
+    val quotePngWriter = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("image/png")
+    ) { uri ->
+        val target = pendingPngNote
+        pendingPngNote = null
+        if (uri != null && target != null) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val (note, bookItem) = target
+                        val quoteText = note.quote.ifBlank { note.comment }.ifBlank { bookItem?.title.orEmpty() }
+                        val pet = ReadingRewards.petForLevel(selectedPetLevel)
+                        val pngBytes = PixelQuoteCardExporter.exportPngBytes(
+                            quote = quoteText,
+                            bookTitle = bookItem?.title ?: "Librarium",
+                            author = bookItem?.author.orEmpty(),
+                            pet = pet,
+                            skin = uiSkin
+                        )
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(pngBytes)
+                        } ?: error("Nie można zapisać pliku")
+                    }.isSuccess
+                }
+                message = if (ok) "Zapisano kartę cytatu PNG." else "Nie udało się zapisać karty PNG."
+            }
+        }
+    }
+
+    fun shareQuoteCardPng(note: ReaderNote, bookItem: LocalBook?) {
+        scope.launch {
+            runCatching {
+                val uri = withContext(Dispatchers.IO) {
+                    val quoteText = note.quote.ifBlank { note.comment }.ifBlank { bookItem?.title.orEmpty() }
+                    val pet = ReadingRewards.petForLevel(selectedPetLevel)
+                    val file = PixelQuoteCardExporter.writeTempShareFile(
+                        context = context,
+                        quote = quoteText,
+                        bookTitle = bookItem?.title ?: "Librarium",
+                        author = bookItem?.author.orEmpty(),
+                        pet = pet,
+                        skin = uiSkin
+                    )
+                    PixelQuoteCardExporter.shareUriForFile(context, file)
+                }
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "image/png"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_SUBJECT, "${bookItem?.title ?: "Librarium"} — Karta cytatu")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(Intent.createChooser(shareIntent, "Udostępnij kartę cytatu"))
+            }.onFailure { err ->
+                message = "Nie udało się utworzyć karty PNG: ${err.message ?: "błąd"}"
+            }
+        }
+    }
 
     fun beginDownload(book: CatalogBook) {
         try {
@@ -569,17 +743,33 @@ private fun LibrariumApp(
             onClose = { reading = null; liveRpgBanner = ""; refresh() },
             onReadingLogged = { elapsedSeconds ->
                 val oldLevel = ReadingRewards.progress(rewardedSeconds).level
+                val xpMult = ReadingAlchemy.xpMultiplier(context)
+                val creditedSeconds = if (elapsedSeconds >= 60) elapsedSeconds.coerceAtMost(90 * 60) else 0
                 ReadingRewards.credit(context, elapsedSeconds)
+                if (creditedSeconds > 0 && xpMult > 1.0f) {
+                    val extraBonusSeconds = (creditedSeconds * (xpMult - 1.0f)).roundToLong().coerceAtLeast(0L)
+                    if (extraBonusSeconds > 0L) {
+                        ReadingRewards.addBonusXpSeconds(context, extraBonusSeconds)
+                    }
+                }
                 val sessionMinutes = elapsedSeconds / 60
                 if (sessionMinutes > 0) {
                     ReadingGame.recordBossReadingProgress(context, sessionMinutes)
                 }
                 val dailyGoal = context.getSharedPreferences("reading_goals", android.content.Context.MODE_PRIVATE)
                     .getInt("daily_minutes", 30).coerceAtLeast(1)
-                val streak = ReadingInsights.from(db.dailyReadingSeconds(30), dailyGoal).currentStreakDays
+                val (streak, shieldUsed) = streakWithAlchemyShield(
+                    context = context,
+                    dailySeries = db.dailyReadingSeconds(30),
+                    dailyGoalMinutes = dailyGoal,
+                    consumeIfNeeded = true
+                )
                 val streakAwarded = if (streak >= 2) ReadingGame.claimStreakXp(context, streak) else false
                 val finishedAwarded = db.readingStatuses()[current.id] == ReadingStatus.FINISHED &&
                     ReadingGame.recordBookFinished(context, current.id)
+                if (finishedAwarded) {
+                    PixelSfxEngine.play(context, SfxTone.BOOK_VICTORY)
+                }
                 val nextEffective = ReadingRewards.totalEffectiveSeconds(context) { db.readingTimeSeconds() }
                 val nextLevel = ReadingRewards.progress(nextEffective).level
                 val unlockedSecrets = ReadingGame.checkAndUnlockSecret(
@@ -590,12 +780,15 @@ private fun LibrariumApp(
                 rewardedSeconds = nextEffective
                 if (nextLevel > oldLevel) {
                     levelToCelebrate = nextLevel
+                    PixelSfxEngine.play(context, SfxTone.LEVEL_UP)
                     liveRpgBanner = "✦ Poziom $nextLevel! Nowe nagrody w Klubie RPG!"
-                } else if (unlockedSecrets.isNotEmpty() || elapsedSeconds >= 60 || streakAwarded || finishedAwarded) {
+                } else if (unlockedSecrets.isNotEmpty() || elapsedSeconds >= 60 || streakAwarded || finishedAwarded || shieldUsed) {
                     val mins = (elapsedSeconds / 60).coerceAtLeast(0)
+                    val effectiveMins = if (xpMult > 1.0f) (mins * xpMult).roundToInt() else mins
                     liveRpgBanner = buildString {
                         append("✦ Zapisano sesję")
-                        if (mins > 0) append(" (+$mins min XP)")
+                        if (effectiveMins > 0) append(" (+$effectiveMins min XP)")
+                        if (shieldUsed) append(" · Tarcza Serii ochroniła passę!")
                         if (streakAwarded) append(" · bonus za serię!")
                         if (finishedAwarded) append(" · ukończono książkę!")
                         if (unlockedSecrets.isNotEmpty()) append(" · sekretna odznaka!")
@@ -616,6 +809,7 @@ private fun LibrariumApp(
                     rewardedSeconds = nextEffective
                     if (nextLevel > oldLevel) {
                         levelToCelebrate = nextLevel
+                        PixelSfxEngine.play(context, SfxTone.LEVEL_UP)
                         liveRpgBanner = "✦ Rozdział ukończony! Awans na poziom $nextLevel!"
                     } else {
                         liveRpgBanner = buildString {
@@ -640,6 +834,7 @@ private fun LibrariumApp(
                 rewardedSeconds = nextEffective
                 if (nextLevel > oldLevel) {
                     levelToCelebrate = nextLevel
+                    PixelSfxEngine.play(context, SfxTone.LEVEL_UP)
                     liveRpgBanner = "✦ Focus $minutes min! Awans na poziom $nextLevel (+$awardedSparks ✦)"
                 } else {
                     liveRpgBanner = buildString {
@@ -660,6 +855,7 @@ private fun LibrariumApp(
                 rewardedSeconds = nextEffective
                 if (nextLevel > oldLevel) {
                     levelToCelebrate = nextLevel
+                    PixelSfxEngine.play(context, SfxTone.LEVEL_UP)
                     liveRpgBanner = "✦ Quiz fiszek ukończony! Awans na poziom $nextLevel!"
                 } else {
                     liveRpgBanner = buildString {
@@ -667,6 +863,14 @@ private fun LibrariumApp(
                         if (unlockedSecrets.isNotEmpty()) append(" · sekretna odznaka!")
                     }
                 }
+            },
+            onBookFinished = {
+                db.setReadingStatus(current.id, ReadingStatus.FINISHED)
+                val awardedFinish = ReadingGame.recordBookFinished(context, current.id)
+                reading = null
+                liveRpgBanner = ""
+                refresh()
+                celebrateBookFinished(current, awardedFinish, playVictorySfx = false)
             }
         )
     } else {
@@ -677,14 +881,17 @@ private fun LibrariumApp(
         val dailySeries = remember(rewardedSeconds, books) { db.dailyReadingSeconds(30) }
         val todaySeconds = dailySeries.lastOrNull() ?: 0L
         val todayMinutes = (todaySeconds / 60L).toInt()
-        val streakDays = remember(dailySeries, dailyGoalMinutes) {
-            ReadingInsights.from(dailySeries, dailyGoalMinutes).currentStreakDays
+        val streakDays = remember(dailySeries, dailyGoalMinutes, stateRevision) {
+            streakWithAlchemyShield(context, dailySeries, dailyGoalMinutes, consumeIfNeeded = false).first
         }
-        val petCare = remember(rewardedSeconds, clubRefreshKey, tab) {
+        val petCare = remember(rewardedSeconds, clubRefreshKey, tab, stateRevision) {
             ReadingGame.petCareState(context)
         }
-        val sparksBalance = remember(rewardedSeconds, clubRefreshKey, tab) {
+        val sparksBalance = remember(rewardedSeconds, clubRefreshKey, tab, stateRevision) {
             ReadingGame.sparks(context)
+        }
+        val activeBuffs = remember(rewardedSeconds, clubRefreshKey, tab, stateRevision) {
+            ReadingAlchemy.activeBuffs(context)
         }
 
         EditorialNavigationFrame(
@@ -699,7 +906,8 @@ private fun LibrariumApp(
                     todayMinutes = todayMinutes,
                     dailyGoalMinutes = dailyGoalMinutes,
                     streakDays = streakDays,
-                    onOpenClub = { tab = Tab.COMPANION }
+                    onOpenClub = { tab = Tab.COMPANION },
+                    activeBuffs = activeBuffs
                 )
             }
         ) {
@@ -789,7 +997,19 @@ private fun LibrariumApp(
                             onImport = { picker.launch(IMPORT_MIME_TYPES) },
                             remove = { db.deleteBook(it); refresh() },
                             onMetadataUpdated = { refresh() },
-                            onOpenCompanion = { tab = Tab.COMPANION }
+                            onOpenCompanion = { tab = Tab.COMPANION },
+                            bookReviews = bookReviews,
+                            onBookFinishedCelebrate = { targetBook, awarded ->
+                                celebrateBookFinished(targetBook, awarded)
+                            },
+                            onEditReview = { targetBook ->
+                                bookToCelebrate = targetBook
+                                celebrateSparks = 0
+                                celebrateXpMinutes = 0
+                            },
+                            onExportQuoteCardPng = { note, noteBook ->
+                                quoteCardPreview = note to noteBook
+                            }
                         )
                         Tab.COMPANION -> {
                             val statuses = remember(books) { db.readingStatuses() }
@@ -832,6 +1052,8 @@ private fun LibrariumApp(
                             }
                         }
                         Tab.DISCOVER -> DiscoverScreen(
+                            db = db,
+                            libraryBooks = books,
                             remote = remote,
                             zDomain = zDomain,
                             onZDomainUpdated = { updateZDomain(it) },
@@ -968,7 +1190,15 @@ private fun LibrariumApp(
                             onThemeUnlocked = { refresh() },
                             yearlySeconds = db.yearlyReadingLogs(365),
                             booksFinishedThisYear = db.booksFinishedThisYear(),
-                            flashcardCount = db.flashcardCount()
+                            flashcardCount = db.flashcardCount(),
+                            chronicleBooks = books,
+                            chronicleReviews = bookReviews,
+                            onOpenBook = { reading = it },
+                            onEditReview = { targetBook ->
+                                bookToCelebrate = targetBook
+                                celebrateSparks = 0
+                                celebrateXpMinutes = 0
+                            }
                         )
                     }
 
@@ -1040,6 +1270,82 @@ private fun LibrariumApp(
                         }
                     }
 
+                    val pendingCard = quoteCardPreview
+                    if (pendingCard != null) {
+                        val (note, noteBook) = pendingCard
+                        val quoteText = note.quote.ifBlank { note.comment }.ifBlank { noteBook?.title.orEmpty() }
+                        val petName = ReadingRewards.petForLevel(selectedPetLevel).name
+                        PixelRpgModalDialog(
+                            onDismiss = { quoteCardPreview = null },
+                            title = "Karta cytatu 16-bit (PNG)",
+                            subtitle = "${noteBook?.title ?: "Librarium"} · ${uiSkin.label} · $petName",
+                            icon = PixelIconKind.PALETTE,
+                            maxWidth = 500.dp,
+                            actions = {
+                                PixelRpgButton(
+                                    text = "Zamknij",
+                                    onClick = { quoteCardPreview = null },
+                                    primary = false
+                                )
+                                PixelRpgButton(
+                                    text = "Zapisz PNG",
+                                    icon = PixelIconKind.DOWNLOADS,
+                                    primary = false,
+                                    onClick = {
+                                        quoteCardPreview = null
+                                        pendingPngNote = pendingCard
+                                        val safeBase = (noteBook?.title ?: "librarium")
+                                            .replace(Regex("[^\\p{L}\\p{N}._-]+"), "_")
+                                            .trim('_')
+                                            .ifBlank { "librarium" }
+                                            .take(32)
+                                        quotePngWriter.launch("${safeBase}_cytat.png")
+                                    }
+                                )
+                                PixelRpgButton(
+                                    text = "Udostępnij PNG",
+                                    icon = PixelIconKind.SPARK,
+                                    primary = true,
+                                    onClick = {
+                                        quoteCardPreview = null
+                                        shareQuoteCardPng(note, noteBook)
+                                    }
+                                )
+                            }
+                        ) {
+                            PixelPanelSurface(
+                                modifier = Modifier.fillMaxWidth(),
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                borderColor = Brass
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "„${quoteText.take(260)}”",
+                                        fontFamily = FontFamily.Serif,
+                                        fontSize = 13.sp,
+                                        lineHeight = 19.sp,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    if (!noteBook?.author.isNullOrBlank()) {
+                                        Text(
+                                            text = "— ${noteBook?.author}",
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                text = "Wygeneruje grafikę 1080×1350 px w stylu 16-bit z wybraną skórką i towarzyszem.",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
                     if (message.isNotEmpty()) {
                         PixelRpgModalDialog(
                             onDismiss = { message = "" },
@@ -1065,7 +1371,40 @@ private fun LibrariumApp(
                 }
             }
         }
-        if (levelToCelebrate > 0) {
+        val celebratingBook = bookToCelebrate
+        if (celebratingBook != null) {
+            val existingReview = bookReviews[celebratingBook.id]
+            val bookSeconds = remember(celebratingBook.id, rewardedSeconds) {
+                db.bookReadingSeconds(celebratingBook.id)
+            }
+            BookCompletionDialog(
+                book = celebratingBook,
+                readingSeconds = bookSeconds,
+                existingReview = existingReview,
+                selectedPetLevel = selectedPetLevel,
+                readerLevel = rewardLevel.level,
+                sparksAwarded = celebrateSparks,
+                xpMinutesAwarded = celebrateXpMinutes,
+                onSaveReview = { rating, reviewText ->
+                    db.saveBookReview(
+                        bookId = celebratingBook.id,
+                        rating = rating,
+                        review = reviewText,
+                        finishedAt = existingReview?.finishedAt?.takeIf { it > 0L } ?: System.currentTimeMillis()
+                    )
+                    bookToCelebrate = null
+                    celebrateSparks = 0
+                    celebrateXpMinutes = 0
+                    refresh()
+                    message = "Zapisano ocenę ($rating/5) w Kronice!"
+                },
+                onDismiss = {
+                    bookToCelebrate = null
+                    celebrateSparks = 0
+                    celebrateXpMinutes = 0
+                }
+            )
+        } else if (levelToCelebrate > 0) {
             ReadingLevelCelebration(
                 level = levelToCelebrate,
                 reducedMotion = context.getSharedPreferences(
@@ -1255,6 +1594,7 @@ private fun CompanionMiniBar(
                     .border(2.dp, Brass)
                     .clickable {
                         ReadingGame.petPet(context)
+                        PixelSfxEngine.play(context, SfxTone.PET_PURR)
                         petReaction++
                         onPetStateChanged()
                     },
@@ -1377,6 +1717,7 @@ private fun CompanionMiniBar(
                         leadingIcon = PixelIconKind.HEART,
                         onClick = {
                             ReadingGame.petPet(context)
+                            PixelSfxEngine.play(context, SfxTone.PET_PURR)
                             petReaction++
                             onPetStateChanged()
                         }
@@ -1397,7 +1738,10 @@ private fun CompanionMiniBar(
                             selected = true,
                             leadingIcon = PixelIconKind.SPARK,
                             onClick = {
-                                ReadingGame.claimDailyPetGift(context)
+                                val gift = ReadingGame.claimDailyPetGift(context)
+                                if (gift.claimed) {
+                                    PixelSfxEngine.play(context, SfxTone.GIFT_CHIME)
+                                }
                                 petReaction++
                                 onPetStateChanged()
                             }
@@ -1691,7 +2035,10 @@ internal fun ContinueReadingCard(
                                         .background(Color(0xFF281F36))
                                         .border(1.5.dp, Color(0xFFE5BC54))
                                         .clickable {
-                                            ReadingGame.claimDailyPetGift(context)
+                                            val gift = ReadingGame.claimDailyPetGift(context)
+                                            if (gift.claimed) {
+                                                PixelSfxEngine.play(context, SfxTone.GIFT_CHIME)
+                                            }
                                             petReaction++
                                             onPetStateChanged()
                                         }
@@ -1747,6 +2094,7 @@ internal fun ContinueReadingCard(
                                     .border(2.5.dp, deskTrim)
                                     .clickable {
                                         ReadingGame.petPet(context)
+                                        PixelSfxEngine.play(context, SfxTone.PET_PURR)
                                         petReaction++
                                         onPetStateChanged()
                                     },
@@ -1888,11 +2236,51 @@ private val SPINE_COLOR_PAIRS = listOf(
     Color(0xFF243B4B) to Color(0xFFDCDFEA)
 )
 
+@Composable
+private fun PixelLibraryRatingBadge(
+    rating: Int,
+    modifier: Modifier = Modifier
+) {
+    val clamped = rating.coerceIn(1, 5)
+    Row(
+        modifier = modifier
+            .background(Color(0xFF281F36))
+            .border(1.dp, Brass)
+            .padding(horizontal = 4.dp, vertical = 1.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Canvas(Modifier.size(9.dp)) {
+            val u = size.minDimension / 7f
+            fun px(x: Int, y: Int, w: Int, h: Int, c: Color) {
+                drawRect(c, Offset(x * u, y * u), Size(w * u + 0.3f, h * u + 0.3f))
+            }
+            val gold = Color(0xFFE5BC54)
+            val glint = Color(0xFFFFF5B8)
+            px(3, 0, 1, 7, gold)
+            px(0, 3, 7, 1, gold)
+            px(2, 1, 3, 5, gold)
+            px(1, 2, 5, 3, gold)
+            px(3, 1, 1, 2, glint)
+            px(2, 2, 1, 1, glint)
+        }
+        Text(
+            text = "$clamped/5",
+            fontFamily = FontFamily.Monospace,
+            fontSize = 8.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color(0xFFFFE594),
+            maxLines = 1
+        )
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PixelBookSpine(
     book: LocalBook,
     status: ReadingStatus = ReadingStatus.PLANNED,
+    rating: Int? = null,
     selected: Boolean,
     multiSelect: Boolean,
     isFavorite: Boolean,
@@ -1989,6 +2377,15 @@ private fun PixelBookSpine(
                 trackColor = Color.Black.copy(alpha = 0.35f),
                 borderColor = goldBand.copy(alpha = 0.7f)
             )
+            if (rating != null && rating in 1..5) {
+                Text(
+                    text = "★$rating/5",
+                    color = Color(0xFFFFE594),
+                    fontSize = 6.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1
+                )
+            }
             Text(
                 text = "${(book.chapter + 1) * 5} XP",
                 color = goldBand,
@@ -2061,7 +2458,11 @@ internal fun LibraryScreen(
     onImport: () -> Unit,
     remove: (LocalBook) -> Unit,
     onMetadataUpdated: () -> Unit,
-    onOpenCompanion: () -> Unit = {}
+    onOpenCompanion: () -> Unit = {},
+    bookReviews: Map<String, BookReview> = emptyMap(),
+    onBookFinishedCelebrate: (LocalBook, Boolean) -> Unit = { _, _ -> },
+    onEditReview: (LocalBook) -> Unit = {},
+    onExportQuoteCardPng: (ReaderNote, LocalBook?) -> Unit = { _, _ -> }
 ) {
     val wide = LocalConfiguration.current.screenWidthDp >= 840
     var filter by remember { mutableStateOf("") }
@@ -2359,14 +2760,24 @@ internal fun LibraryScreen(
                                     enabled = selectedIds.isNotEmpty(),
                                     primary = false,
                                     onClick = {
-                                        selectedIds.forEach { id ->
+                                        val chosenIds = selectedIds.toList()
+                                        var anyAwarded = false
+                                        chosenIds.forEach { id ->
                                             db.setReadingStatus(id, status)
                                             if (status == ReadingStatus.FINISHED) {
-                                                ReadingGame.recordBookFinished(context, id)
+                                                if (ReadingGame.recordBookFinished(context, id)) {
+                                                    anyAwarded = true
+                                                }
                                             }
                                         }
                                         reloadOrganizer()
                                         onMetadataUpdated()
+                                        if (status == ReadingStatus.FINISHED) {
+                                            val firstFinished = books.firstOrNull { it.id in chosenIds }
+                                            if (firstFinished != null) {
+                                                onBookFinishedCelebrate(firstFinished, anyAwarded)
+                                            }
+                                        }
                                         selectedIds = emptySet()
                                         multiSelect = false
                                     }
@@ -2553,6 +2964,7 @@ internal fun LibraryScreen(
                                     PixelBookSpine(
                                         book = book,
                                         status = readingStatuses[book.id] ?: ReadingStatus.PLANNED,
+                                        rating = bookReviews[book.id]?.rating,
                                         selected = book.id in selectedIds,
                                         multiSelect = multiSelect,
                                         isFavorite = book.id in favoriteIds,
@@ -2601,6 +3013,10 @@ internal fun LibraryScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
+                                    val reviewRating = bookReviews[book.id]?.rating
+                                    if (reviewRating != null && reviewRating in 1..5) {
+                                        PixelLibraryRatingBadge(rating = reviewRating)
+                                    }
                                     Box(
                                         modifier = Modifier
                                             .background(Color(0xFF281F36))
@@ -2783,6 +3199,10 @@ internal fun LibraryScreen(
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f, fill = false)
                                         )
+                                        val reviewRating = bookReviews[book.id]?.rating
+                                        if (reviewRating != null && reviewRating in 1..5) {
+                                            PixelLibraryRatingBadge(rating = reviewRating)
+                                        }
                                         Box(
                                             modifier = Modifier
                                                 .background(Color(0xFF281F36))
@@ -2857,13 +3277,19 @@ internal fun LibraryScreen(
         notes = remember(chosen.id) { db.readerNotes(chosen.id) },
         tags = tagsByBook[chosen.id].orEmpty(),
         readingSeconds = remember(chosen.id) { db.bookReadingSeconds(chosen.id) },
-        onStatusChange = {
-            db.setReadingStatus(chosen.id, it)
-            if (it == ReadingStatus.FINISHED) {
+        onStatusChange = { nextStatus ->
+            val prevStatus = readingStatuses[chosen.id] ?: ReadingStatus.PLANNED
+            db.setReadingStatus(chosen.id, nextStatus)
+            val newlyFinished = nextStatus == ReadingStatus.FINISHED && prevStatus != ReadingStatus.FINISHED
+            val awardedFinish = if (nextStatus == ReadingStatus.FINISHED) {
                 ReadingGame.recordBookFinished(context, chosen.id)
-            }
+            } else false
             reloadOrganizer()
             onMetadataUpdated()
+            if (newlyFinished) {
+                menuFor = null
+                onBookFinishedCelebrate(chosen, awardedFinish)
+            }
         },
         onMembership = { collectionId, include ->
             db.setBookInCollection(chosen.id, collectionId, include)
@@ -2874,7 +3300,15 @@ internal fun LibraryScreen(
         onExport = { shareNotes(chosen.id) },
         onExportJson = { shareNotes(chosen.id, asJson = true) },
         onDismiss = { menuFor = null },
-        onEditMetadata = { menuFor = null; editingBook = chosen }
+        onEditMetadata = { menuFor = null; editingBook = chosen },
+        bookReview = bookReviews[chosen.id],
+        onOpenCompletionReview = {
+            menuFor = null
+            onEditReview(chosen)
+        },
+        onExportQuoteCard = { note ->
+            onExportQuoteCardPng(note, chosen)
+        }
     )
 
     val currentEdit = editingBook
@@ -3001,7 +3435,11 @@ internal fun LibraryScreen(
         books = books,
         onExport = { shareNotes() },
         onExportJson = { shareNotes(asJson = true) },
-        onDismiss = { showJournal = false }
+        onDismiss = { showJournal = false },
+        onExportQuoteCard = { note ->
+            val noteBook = books.firstOrNull { it.id == note.bookId }
+            onExportQuoteCardPng(note, noteBook)
+        }
     )
     val deleting = confirmDelete
     if (deleting != null) {
@@ -3087,8 +3525,30 @@ private fun BookCover(
 }
 
 @Composable
+private fun PixelDuplicateSeal(modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .background(Color(0xFF173D2B))
+            .border(1.5.dp, Color(0xFF4CD98A))
+            .padding(horizontal = 6.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = "✓ MASZ NA PÓŁCE",
+            fontFamily = FontFamily.Monospace,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = Color(0xFFA7F7C8),
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
 private fun CatalogBookDetailsDialog(
     book: CatalogBook,
+    duplicateBook: LocalBook?,
     mirrorHealth: MirrorHealth?,
     busy: Boolean,
     canDownload: Boolean,
@@ -3143,6 +3603,9 @@ private fun CatalogBookDetailsDialog(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            if (duplicateBook != null) {
+                PixelDuplicateSeal()
+            }
             Text("Źródło: ${book.provider}", fontSize = 12.sp)
             Text("Format: ${book.format.uppercase()} · Język: ${book.language.ifBlank { "—" }}", fontSize = 12.sp)
             Text("Rozmiar: ${book.fileSize.ifBlank { "—" }}", fontSize = 12.sp)
@@ -3199,6 +3662,8 @@ private fun PixelMirrorHealthPlaque(
 
 @Composable
 private fun DiscoverScreen(
+    db: LibraryDb,
+    libraryBooks: List<LocalBook>,
     remote: RemoteCatalog,
     zDomain: String,
     onZDomainUpdated: (String) -> Unit,
@@ -3217,6 +3682,9 @@ private fun DiscoverScreen(
     val opds = remember { OpdsCatalog() }
     val shadow = remember { ShadowCatalogClient() }
     val annaClient = remember { AnnaArchiveClient() }
+    val catalogPrefs = remember(context) {
+        context.getSharedPreferences(CATALOG_PREFS, android.content.Context.MODE_PRIVATE)
+    }
     val sources = listOf(
         "Wszystkie", "Gutenberg", "Wolne Lektury", "Open Library",
         "OPDS", "Z-Library", "Anna’s Archive"
@@ -3234,6 +3702,12 @@ private fun DiscoverScreen(
     var opdsUser by remember { mutableStateOf("") }
     var opdsPassword by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
+    var recentQueries by remember(catalogPrefs) {
+        mutableStateOf(loadRecentCatalogQueries(catalogPrefs))
+    }
+    var wishlistItems by remember(db) { mutableStateOf(db.wishlistItems()) }
+    var wishlistExpanded by remember { mutableStateOf(false) }
+    var showAddWishlistDialog by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var results by remember { mutableStateOf<List<CatalogBook>>(emptyList()) }
     var error by remember { mutableStateOf("") }
@@ -3243,6 +3717,9 @@ private fun DiscoverScreen(
     var annaMirrorHealth by remember { mutableStateOf<List<MirrorHealth>>(emptyList()) }
     var probingMirrors by remember { mutableStateOf(false) }
     var selectedDetailBook by remember { mutableStateOf<CatalogBook?>(null) }
+    fun reloadWishlist() {
+        wishlistItems = db.wishlistItems()
+    }
     fun effectiveZHost(): String =
         zDomain.ifBlank { CatalogCredentialsStore.KNOWN_ZLIBRARY_HOSTS.first() }
     fun effectiveAnnaHost(): String =
@@ -3316,8 +3793,11 @@ private fun DiscoverScreen(
             else -> download(b)
         }
     }
-    fun search() {
-        if (query.isBlank()) return
+    fun search(overrideQuery: String? = null) {
+        val activeQuery = (overrideQuery ?: query).trim()
+        if (activeQuery.isEmpty()) return
+        if (overrideQuery != null) query = activeQuery
+        recentQueries = saveRecentCatalogQuery(catalogPrefs, activeQuery)
         searching = true; error = ""; results = emptyList(); status = ""
         scope.launch {
             try {
@@ -3330,7 +3810,7 @@ private fun DiscoverScreen(
                 }
                 results = when (selected) {
                     0 -> UnifiedBookSearch.search(
-                        query = query,
+                        query = activeQuery,
                         remote = remote,
                         opdsTemplate = opdsTemplate,
                         annaDomain = annaDomain,
@@ -3339,13 +3819,13 @@ private fun DiscoverScreen(
                         annaClient = annaClient,
                         shadowClient = shadow
                     )
-                    1 -> remote.searchGutenberg(query)
-                    2 -> remote.searchWolneLektury(query)
-                    3 -> remote.searchOpenLibrary(query)
-                    4 -> opds.search(opdsTemplate, query, opdsUser, opdsPassword)
-                    5 -> shadow.search(effectiveZHost(), query, zSession)
+                    1 -> remote.searchGutenberg(activeQuery)
+                    2 -> remote.searchWolneLektury(activeQuery)
+                    3 -> remote.searchOpenLibrary(activeQuery)
+                    4 -> opds.search(opdsTemplate, activeQuery, opdsUser, opdsPassword)
+                    5 -> shadow.search(effectiveZHost(), activeQuery, zSession)
                     6 -> annaClient.search(
-                        query = query,
+                        query = activeQuery,
                         preferredDomain = effectiveAnnaHost(),
                         formatFilter = annaFmt
                     )
@@ -3403,6 +3883,171 @@ private fun DiscoverScreen(
                 icon = PixelIconKind.DISCOVER,
                 primary = true
             )
+        }
+        if (recentQueries.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 22.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "Ostatnie:",
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                recentQueries.forEach { past ->
+                    PixelRpgChip(
+                        label = past,
+                        selected = query.trim().equals(past, ignoreCase = true),
+                        leadingIcon = PixelIconKind.SEARCH,
+                        onClick = { search(past) }
+                    )
+                }
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 22.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            PixelRpgChip(
+                label = if (wishlistExpanded) "Poszukiwane Zwoje (${wishlistItems.size}) ▲"
+                else "Poszukiwane Zwoje (${wishlistItems.size}) ▼",
+                selected = wishlistExpanded,
+                leadingIcon = PixelIconKind.SCROLL,
+                onClick = { wishlistExpanded = !wishlistExpanded }
+            )
+            PixelRpgButton(
+                text = "+ Dodaj ręcznie",
+                onClick = { showAddWishlistDialog = true },
+                icon = PixelIconKind.PLUS,
+                primary = false
+            )
+        }
+        if (wishlistExpanded) {
+            PixelPanelSurface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp, vertical = 6.dp),
+                containerColor = MaterialTheme.colorScheme.surface,
+                borderColor = Brass
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = "Poszukiwane Zwoje (Lista życzeń)",
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "Kliknij „Szukaj”, aby od razu przeszukać katalogi.",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        PixelRpgButton(
+                            text = "Dodaj",
+                            onClick = { showAddWishlistDialog = true },
+                            icon = PixelIconKind.PLUS,
+                            primary = false
+                        )
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    if (wishlistItems.isEmpty()) {
+                        Text(
+                            text = "Brak zapisanych tytułów. Dodaj książkę ręcznie lub z wyników wyszukiwania.",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 220.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            wishlistItems.forEach { wish: CatalogWishlistItem ->
+                                val owned = LibraryDb.findDuplicateBook(libraryBooks, wish.title, wish.author)
+                                PixelPanelSurface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                                    borderColor = MaterialTheme.colorScheme.outlineVariant
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                text = wish.title,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            val sub = listOfNotNull(
+                                                wish.author.takeIf { it.isNotBlank() },
+                                                wish.format.takeIf { it.isNotBlank() }?.uppercase(),
+                                                wish.sourceHint.takeIf { it.isNotBlank() }
+                                            ).joinToString(" · ")
+                                            if (sub.isNotBlank()) {
+                                                Text(
+                                                    text = sub,
+                                                    fontSize = 10.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            if (owned != null) {
+                                                Spacer(Modifier.height(3.dp))
+                                                PixelDuplicateSeal()
+                                            }
+                                        }
+                                        PixelRpgButton(
+                                            text = "Szukaj",
+                                            onClick = { search(wish.title) },
+                                            icon = PixelIconKind.SEARCH,
+                                            primary = true
+                                        )
+                                        PixelRpgIconButton(
+                                            icon = PixelIconKind.TRASH,
+                                            contentDescription = "Usuń z listy życzeń",
+                                            tint = MaterialTheme.colorScheme.error,
+                                            onClick = {
+                                                db.removeWishlistItem(wish.id)
+                                                reloadWishlist()
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
         if (selected == 4 && opdsTemplate.isBlank()) {
             Text(
@@ -3779,6 +4424,19 @@ private fun DiscoverScreen(
             items(visibleResults, key = { "${it.provider}-${it.id}-${it.format}" }) { b ->
                 val canDownload = b.format.lowercase() in MultiFormatConverter.ALL_IMPORT_FORMATS &&
                     (b.downloadUrl != null || b.provider == "Z-Library" || b.provider == "Anna’s Archive")
+                val duplicate = remember(b.title, b.author, libraryBooks) {
+                    LibraryDb.findDuplicateBook(libraryBooks, b.title, b.author)
+                }
+                val alreadyInWishlist = remember(b.title, b.author, wishlistItems) {
+                    val keyTitle = LibraryDb.normalizeKey(b.title)
+                    val keyAuthor = LibraryDb.normalizeKey(b.author)
+                    wishlistItems.any { item ->
+                        LibraryDb.normalizeKey(item.title) == keyTitle &&
+                            (LibraryDb.normalizeKey(item.author).isEmpty() ||
+                                keyAuthor.isEmpty() ||
+                                LibraryDb.normalizeKey(item.author) == keyAuthor)
+                    }
+                }
                 PixelPanelSurface(
                     modifier = Modifier.fillMaxWidth(),
                     containerColor = MaterialTheme.colorScheme.surface,
@@ -3814,6 +4472,10 @@ private fun DiscoverScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 2
                             )
+                            if (duplicate != null) {
+                                Spacer(Modifier.height(4.dp))
+                                PixelDuplicateSeal()
+                            }
                             Spacer(Modifier.height(6.dp))
                             Text(
                                 text = buildString {
@@ -3842,9 +4504,27 @@ private fun DiscoverScreen(
                                     enabled = !accountBusy && canDownload
                                 )
                                 PixelRpgButton(
+                                    text = if (alreadyInWishlist) "Na liście ✓" else "+ Lista życzeń",
+                                    onClick = {
+                                        if (!alreadyInWishlist) {
+                                            db.addToWishlist(
+                                                title = b.title,
+                                                author = b.author,
+                                                format = b.format,
+                                                sourceHint = b.provider
+                                            )
+                                            reloadWishlist()
+                                            status = "Dodano „${b.title}” do Poszukiwanych Zwojów."
+                                        }
+                                    },
+                                    icon = PixelIconKind.SCROLL,
+                                    primary = false,
+                                    enabled = !alreadyInWishlist
+                                )
+                                PixelRpgButton(
                                     text = "Szczegóły",
                                     onClick = { selectedDetailBook = b },
-                                    icon = PixelIconKind.SCROLL,
+                                    icon = PixelIconKind.BOOK,
                                     primary = false
                                 )
                             }
@@ -3868,6 +4548,9 @@ private fun DiscoverScreen(
     if (detailBook != null) {
         val canDownloadDetail = detailBook.format.lowercase() in MultiFormatConverter.ALL_IMPORT_FORMATS &&
             (detailBook.downloadUrl != null || detailBook.provider == "Z-Library" || detailBook.provider == "Anna’s Archive")
+        val detailDuplicate = remember(detailBook.title, detailBook.author, libraryBooks) {
+            LibraryDb.findDuplicateBook(libraryBooks, detailBook.title, detailBook.author)
+        }
         val mirrorHealth = when (detailBook.provider) {
             "Anna’s Archive" -> annaMirrorHealth.firstOrNull {
                 it.mirrorUrl.removePrefix("https://").equals(effectiveAnnaHost(), ignoreCase = true)
@@ -3879,6 +4562,7 @@ private fun DiscoverScreen(
         }
         CatalogBookDetailsDialog(
             book = detailBook,
+            duplicateBook = detailDuplicate,
             mirrorHealth = mirrorHealth,
             busy = accountBusy,
             canDownload = canDownloadDetail,
@@ -3892,6 +4576,62 @@ private fun DiscoverScreen(
                 }
             }
         )
+    }
+
+    if (showAddWishlistDialog) {
+        var wishTitle by remember { mutableStateOf("") }
+        var wishAuthor by remember { mutableStateOf("") }
+        var wishFormat by remember { mutableStateOf("") }
+        PixelRpgModalDialog(
+            onDismiss = { showAddWishlistDialog = false },
+            title = "Dodaj do Poszukiwanych Zwojów",
+            subtitle = "Zapisz tytuł lub autora na lokalnej liście życzeń.",
+            icon = PixelIconKind.SCROLL,
+            maxWidth = 480.dp,
+            actions = {
+                PixelRpgButton(
+                    text = "Anuluj",
+                    onClick = { showAddWishlistDialog = false },
+                    primary = false
+                )
+                PixelRpgButton(
+                    text = "Dodaj",
+                    icon = PixelIconKind.PLUS,
+                    primary = true,
+                    enabled = wishTitle.trim().isNotEmpty(),
+                    onClick = {
+                        db.addToWishlist(
+                            title = wishTitle,
+                            author = wishAuthor,
+                            format = wishFormat,
+                            sourceHint = "Wpis własny"
+                        )
+                        reloadWishlist()
+                        wishlistExpanded = true
+                        showAddWishlistDialog = false
+                    }
+                )
+            }
+        ) {
+            PixelRpgTextField(
+                value = wishTitle,
+                onValueChange = { wishTitle = it.take(240) },
+                label = "Tytuł książki (wymagany)",
+                modifier = Modifier.fillMaxWidth()
+            )
+            PixelRpgTextField(
+                value = wishAuthor,
+                onValueChange = { wishAuthor = it.take(200) },
+                label = "Autor (opcjonalnie)",
+                modifier = Modifier.fillMaxWidth()
+            )
+            PixelRpgTextField(
+                value = wishFormat,
+                onValueChange = { wishFormat = it.take(32) },
+                label = "Preferowany format, np. epub (opcjonalnie)",
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 }
 

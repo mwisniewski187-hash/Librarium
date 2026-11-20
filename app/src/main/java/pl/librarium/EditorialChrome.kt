@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -129,6 +130,7 @@ internal fun PixelRpgPartyHudBar(
     onQuickPomodoro: (() -> Unit)? = null,
     onQuickAmbient: (() -> Unit)? = null,
     ambientActive: Boolean = false,
+    activeBuffs: List<ActiveBuff> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     val skin = LocalUiSkin.current
@@ -157,10 +159,16 @@ internal fun PixelRpgPartyHudBar(
     ) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val wideHud = maxWidth >= 620.dp
+            Column(Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                    .padding(
+                        start = 10.dp,
+                        top = 7.dp,
+                        end = 10.dp,
+                        bottom = if (activeBuffs.isEmpty()) 7.dp else 4.dp
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -366,6 +374,59 @@ internal fun PixelRpgPartyHudBar(
                         )
                     }
                 }
+            }
+            if (activeBuffs.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(start = 10.dp, end = 10.dp, bottom = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    activeBuffs.forEach { buff ->
+                        val (iconKind, accentColor) = when (buff.elixir) {
+                            AlchemyElixir.XP_DOUBLE -> PixelIconKind.POTION to Color(0xFF6CD6FF)
+                            AlchemyElixir.STREAK_SHIELD -> PixelIconKind.SHIELD to Color(0xFF6FE4A2)
+                            AlchemyElixir.SPARKS_BOOST -> PixelIconKind.SPARK to Color(0xFFFFE594)
+                            AlchemyElixir.BOSS_BLADE -> PixelIconKind.SWORD to Color(0xFFFF8692)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .background(rail.bottom)
+                                .border(1.5.dp, accentColor)
+                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            PixelIcon16(
+                                kind = iconKind,
+                                tint = accentColor,
+                                secondaryTint = goldAccent,
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Text(
+                                text = buff.elixir.badgeLabel,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 10.sp,
+                                color = accentColor,
+                                maxLines = 1
+                            )
+                            if (buff.remainingLabel.isNotBlank()) {
+                                Text(
+                                    text = buff.remainingLabel,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 9.sp,
+                                    color = parchmentText.copy(alpha = 0.90f),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             }
         }
     }
@@ -951,7 +1012,7 @@ private fun SidebarCompanionShowcase(
             )
             Spacer(Modifier.height(5.dp))
             Text(
-                "LIBRARIUM • v0.47",
+                "LIBRARIUM • v0.48",
                 fontFamily = FontFamily.Monospace,
                 color = rail.accent.copy(alpha = 0.88f),
                 letterSpacing = 0.8.sp,

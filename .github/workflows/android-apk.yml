@@ -100,7 +100,7 @@ jobs:
           name: Librarium-debug-APK
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 3
 
       - name: Upload quality reports
         if: always()
@@ -113,4 +113,4 @@ jobs:
             app/build/test-results/
             app/build/outputs/roborazzi/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 3

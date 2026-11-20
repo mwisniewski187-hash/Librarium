@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import pl.librarium.data.BookCollection
+import pl.librarium.data.BookReview
 import pl.librarium.data.LocalBook
 import pl.librarium.data.ReaderNote
 import pl.librarium.data.ReadingStatus
@@ -356,6 +358,64 @@ internal fun CollectionManagementDialog(
 }
 
 @Composable
+private fun PixelCrystalStars(
+    rating: Int,
+    modifier: Modifier = Modifier
+) {
+    val clamped = rating.coerceIn(0, 5)
+    val activeColor = Color(0xFFE5BC54)
+    val glintColor = Color(0xFFFFF3BE)
+    val emptyColor = MaterialTheme.colorScheme.outlineVariant
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        for (star in 1..5) {
+            val filled = star <= clamped
+            Canvas(Modifier.size(15.dp)) {
+                val u = size.minDimension / 7f
+                fun px(x: Int, y: Int, w: Int, h: Int, c: Color) {
+                    drawRect(c, Offset(x * u, y * u), Size(w * u + 0.3f, h * u + 0.3f))
+                }
+                val c = if (filled) activeColor else emptyColor
+                px(3, 0, 1, 7, c)
+                px(0, 3, 7, 1, c)
+                px(2, 1, 3, 5, c)
+                px(1, 2, 5, 3, c)
+                if (filled) {
+                    px(3, 1, 1, 2, glintColor)
+                    px(2, 2, 1, 1, glintColor)
+                }
+            }
+        }
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = "★ $clamped/5",
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            fontSize = 11.sp,
+            color = MaterialTheme.colorScheme.primary
+        )
+    }
+}
+
+@Composable
+private fun QuoteCardExportAction(onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End
+    ) {
+        PixelRpgButton(
+            text = "Karta PNG",
+            onClick = onClick,
+            icon = PixelIconKind.PALETTE,
+            primary = false
+        )
+    }
+}
+
+@Composable
 internal fun BookOrganizerDialog(
     book: LocalBook,
     status: ReadingStatus,
@@ -371,7 +431,10 @@ internal fun BookOrganizerDialog(
     onDismiss: () -> Unit,
     onEditMetadata: () -> Unit = {},
     tags: List<String> = emptyList(),
-    onExportJson: () -> Unit = {}
+    onExportJson: () -> Unit = {},
+    bookReview: BookReview? = null,
+    onOpenCompletionReview: (() -> Unit)? = null,
+    onExportQuoteCard: ((ReaderNote) -> Unit)? = null
 ) {
     RpgOrganizerDialog(
         onDismiss = onDismiss,
@@ -469,12 +532,60 @@ internal fun BookOrganizerDialog(
                 text = if (book.format == "pdf") "Strona ${book.pdfPage + 1}" else "Rozdział ${book.chapter + 1}",
                 fontSize = 12.sp
             )
-            PixelRpgButton(
-                text = "Popraw tytuł i autora",
-                onClick = onEditMetadata,
-                icon = PixelIconKind.EDIT,
-                primary = false
-            )
+            if (onOpenCompletionReview != null) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    PixelRpgButton(
+                        text = "Popraw tytuł i autora",
+                        onClick = onEditMetadata,
+                        icon = PixelIconKind.EDIT,
+                        primary = false
+                    )
+                    PixelRpgButton(
+                        text = "Oceń tom",
+                        onClick = onOpenCompletionReview,
+                        icon = PixelIconKind.CROWN,
+                        primary = false
+                    )
+                }
+            } else {
+                PixelRpgButton(
+                    text = "Popraw tytuł i autora",
+                    onClick = onEditMetadata,
+                    icon = PixelIconKind.EDIT,
+                    primary = false
+                )
+            }
+            if (bookReview != null) {
+                PixelPanelSurface(
+                    modifier = Modifier.fillMaxWidth(),
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    borderColor = Color(0xFFE5BC54)
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "OCENA W KRONICE",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.secondary,
+                            letterSpacing = 1.2.sp
+                        )
+                        PixelCrystalStars(rating = bookReview.rating)
+                        if (bookReview.review.isNotBlank()) {
+                            Text(
+                                text = bookReview.review,
+                                fontFamily = FontFamily.Serif,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
+            }
             if (book.series.isNotBlank()) {
                 Text(
                     text = "Seria: " + book.series +
@@ -514,6 +625,9 @@ internal fun BookOrganizerDialog(
                         if (note.comment.isNotBlank()) {
                             Text(note.comment, fontSize = 11.sp, maxLines = 3)
                         }
+                        if (onExportQuoteCard != null) {
+                            QuoteCardExportAction { onExportQuoteCard(note) }
+                        }
                     }
                 }
             }
@@ -546,7 +660,8 @@ internal fun NotesJournalDialog(
     books: List<LocalBook>,
     onExport: () -> Unit,
     onDismiss: () -> Unit,
-    onExportJson: () -> Unit = {}
+    onExportJson: () -> Unit = {},
+    onExportQuoteCard: ((ReaderNote) -> Unit)? = null
 ) {
     val titles = remember(books) { books.associateBy { it.id } }
     var query by remember { mutableStateOf("") }
@@ -640,6 +755,9 @@ internal fun NotesJournalDialog(
                         }
                         if (n.comment.isNotBlank()) {
                             Text(n.comment, fontSize = 12.sp)
+                        }
+                        if (onExportQuoteCard != null) {
+                            QuoteCardExportAction { onExportQuoteCard(n) }
                         }
                     }
                 }

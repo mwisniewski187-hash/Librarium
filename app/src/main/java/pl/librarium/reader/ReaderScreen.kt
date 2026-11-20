@@ -79,6 +79,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.text.selection.SelectionContainer
 import kotlinx.coroutines.delay
 import pl.librarium.CompanionPortrait
+import pl.librarium.LocalUiSkin
 import pl.librarium.PetAura
 import pl.librarium.PixelAuraCanvas
 import pl.librarium.PixelIcon16
@@ -99,6 +100,7 @@ import pl.librarium.data.Bookmark
 import pl.librarium.data.BuiltinOfflineLexicon
 import pl.librarium.data.LibraryDb
 import pl.librarium.data.LocalBook
+import pl.librarium.data.PixelQuoteCardExporter
 import pl.librarium.data.VocabFlashcard
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -255,9 +257,11 @@ fun ReaderScreen(
     onChapterCompleted: () -> Unit = {},
     liveRpgBanner: String = "",
     onFocusSessionCompleted: (Int) -> Unit = {},
-    onFlashcardQuizReward: () -> Unit = {}
+    onFlashcardQuizReward: () -> Unit = {},
+    onBookFinished: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val currentSkin = LocalUiSkin.current
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("reader_settings", android.content.Context.MODE_PRIVATE) }
     fun storedInt(key: String, default: Int): Int = prefs.getInt("${book.id}.$key", prefs.getInt(key, default))
@@ -459,6 +463,7 @@ fun ReaderScreen(
             companionSparkling = true
             companionReactionKey++
             companionSleeping = false
+            PixelSfxEngine.play(context, SfxTone.CHAPTER_DONE)
             onChapterCompleted()
         }
     }
@@ -654,6 +659,12 @@ fun ReaderScreen(
             "cbz" -> db.updatePdfPage(book.id, cbzPage)
             else -> db.updatePdfPage(book.id, pdfPage)
         }
+    }
+    fun finishBookNow() {
+        noteReaderActivity()
+        save()
+        PixelSfxEngine.play(context, SfxTone.BOOK_VICTORY)
+        onBookFinished()
     }
     fun changeChapter(newChapter: Int, position: Int = 0, lastPage: Boolean = false) {
         if (chapter == newChapter) return
@@ -1977,11 +1988,19 @@ fun ReaderScreen(
                                 )
                             }
                         }
+                        val atBookEnd = chapter >= archive.chapters.lastIndex && (!pageMode || pageIndex >= pageCount - 1)
                         PixelRpgButton(
-                            text = if (pageMode) "Strona ▶" else "Następny ▶",
-                            onClick = { turnPage(1) },
-                            primary = false,
-                            enabled = chapter < archive.chapters.lastIndex || (pageMode && pageIndex < pageCount - 1)
+                            text = if (atBookEnd) "Ukończ tom ✓" else if (pageMode) "Strona ▶" else "Następny ▶",
+                            onClick = {
+                                if (atBookEnd) {
+                                    markChapterCompleted(chapter)
+                                    finishBookNow()
+                                } else {
+                                    turnPage(1)
+                                }
+                            },
+                            primary = atBookEnd,
+                            enabled = true
                         )
                     }
                 }
@@ -1992,7 +2011,8 @@ fun ReaderScreen(
                         twoUp = pdfColumns == 2,
                         onPrevious = { turnPdf(-1) },
                         onNext = { turnPdf(1) },
-                        onOpenJump = { showPdfJump = true }
+                        onOpenJump = { showPdfJump = true },
+                        onFinishBook = { finishBookNow() }
                     )
                 }
                 if (book.format == "cbz" && cbzCount > 0) {
@@ -2002,7 +2022,8 @@ fun ReaderScreen(
                         twoUp = cbzColumns == 2,
                         onPrevious = { turnCbz(-1) },
                         onNext = { turnCbz(1) },
-                        onOpenJump = { showCbzJump = true }
+                        onOpenJump = { showCbzJump = true },
+                        onFinishBook = { finishBookNow() }
                     )
                 }
             }
@@ -2620,6 +2641,38 @@ fun ReaderScreen(
                         noteDraft = note.comment
                         noteColor = note.highlightColor
                         showNoteEditor = true
+                    }
+                )
+                PixelRpgButton(
+                    text = "Karta PNG",
+                    icon = PixelIconKind.PALETTE,
+                    primary = false,
+                    onClick = {
+                        val quoteText = note.quote.ifBlank { note.comment }.ifBlank { book.title }
+                        scope.launch {
+                            runCatching {
+                                val uri = withContext(Dispatchers.IO) {
+                                    val file = PixelQuoteCardExporter.writeTempShareFile(
+                                        context = context,
+                                        quote = quoteText,
+                                        bookTitle = book.title,
+                                        author = book.author,
+                                        pet = activePet,
+                                        skin = currentSkin
+                                    )
+                                    PixelQuoteCardExporter.shareUriForFile(context, file)
+                                }
+                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "image/png"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    putExtra(Intent.EXTRA_SUBJECT, "${book.title} — Karta cytatu")
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(Intent.createChooser(shareIntent, "Udostępnij kartę cytatu"))
+                            }.onFailure { err ->
+                                notesExportFeedback = "Nie udało się utworzyć karty PNG: ${err.message ?: "błąd"}"
+                            }
+                        }
                     }
                 )
                 PixelRpgButton(
@@ -3580,12 +3633,15 @@ private fun SpreadPageFooter(
     twoUp: Boolean,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
-    onOpenJump: () -> Unit
+    onOpenJump: () -> Unit,
+    onFinishBook: (() -> Unit)? = null
 ) {
     val pageText = if (twoUp && displayedPage == 0) "Okładka · 1 / $totalCount"
     else if (twoUp && displayedPage + 1 < totalCount) "${displayedPage + 1}–${displayedPage + 2} / $totalCount"
     else "${displayedPage + 1} / $totalCount"
     val fraction = if (totalCount <= 1) 0f else (displayedPage.toFloat() / (totalCount - 1)).coerceIn(0f, 1f)
+    val canAdvance = PdfSpread.next(displayedPage, totalCount, twoUp) > displayedPage
+    val atEnd = !canAdvance && totalCount > 0 && onFinishBook != null
 
     Row(
         modifier = Modifier
@@ -3623,10 +3679,12 @@ private fun SpreadPageFooter(
             )
         }
         PixelRpgButton(
-            text = "Następna ▶",
-            onClick = onNext,
-            primary = false,
-            enabled = PdfSpread.next(displayedPage, totalCount, twoUp) > displayedPage
+            text = if (atEnd) "Ukończ tom ✓" else "Następna ▶",
+            onClick = {
+                if (atEnd) onFinishBook?.invoke() else onNext()
+            },
+            primary = atEnd,
+            enabled = canAdvance || atEnd
         )
     }
 }

@@ -31,4 +31,4 @@ jobs:
           name: Librarium-v041-full-sources
           path: export/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 3

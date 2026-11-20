@@ -1,5 +1,43 @@
 # Historia zmian Librarium
 
+## 0.48.0-alchemy-chronicle — Pracownia Alchemii RPG, Dźwięki 8-bit Chiptune SFX, Kronika Tomów, Karty Cytatów PNG i Katalogi 3.0 (20.11.2026)
+
+### Najważniejsze nowości (`versionCode = 48`)
+1. **Pracownia Alchemii RPG & Aktywne Buffy w HUD (`ReadingAlchemy.kt`, `ReadingClubPanel.kt`, `MainActivity.kt`, `EditorialChrome.kt`):**
+   - 4 eliksiry i zwoje kupowane za Iskry (`✦`): **Tarcza Serii** (`25✦`, chroni passę dni przed 1 dniem przerwy), **Eliksir 2× XP** (`30✦`, `2×` minut XP przez 60 min), **Zwój +50% Iskier** (`20✦`, `+50%✦` na 3 ukończone rozdziały/zadania) oraz **Ostrze na Bossów** (`25✦`, `2×` obrażenia Bossom Gildii przez 24h).
+   - Sekcja **Pracownia Alchemii** w `Klub RPG` (`ReadingClubPanel.kt`) z natychmiastowym warzeniem eliksirów i podglądem aktywnych efektów.
+   - Zintegrowano aktywne odznaki buffów w górnym pasku drużyny (`PixelRpgPartyHudBar` -> `activeBuffs`), mnożnik `xpMultiplier` oraz tarczę serii przy księgowaniu lektury w `MainActivity.kt`, premię `+50%✦` przy rozdziałach/nagrodach i `bossDamageMultiplier` przy atakach na Bossów w `ReadingClubPanel.kt`.
+2. **8-bit Chiptune SFX Syntezator Audio (`PixelSfxEngine.kt`, `SettingsStudio.kt`, `ReaderScreen.kt`, `MainActivity.kt`, `ReadingClubPanel.kt`):**
+   - Deterministyczny syntezator PCM (`synthesizeTone` bez zależności sprzętowych w testach JVM + nieblokujące odtwarzanie przez `AudioTrack`) z 8 tonami: `CLICK`, `PET_PURR`, `GIFT_CHIME`, `BREW_POTION`, `CHEST_OPEN`, `CHAPTER_DONE`, `BOOK_VICTORY`, `LEVEL_UP`.
+   - Przełącznik **`Dźwięki interfejsu 8-bit (Chiptune SFX)`** oraz przycisk próbki dźwięku w `Ustawienia -> Czytanie`, a także dźwięki przy głaskaniu pupila, odbiorze daru, warzeniu eliksiru, otwarciu skrzyni, ukończeniu rozdziału, ukończeniu tomu i awansie poziomu.
+3. **Kronika Ukończonych Tomów & Oceny Kryształów (`LibraryDb.kt`, `BookCompletionDialog.kt`, `SettingsStudio.kt`, `MainActivity.kt`, `ReaderScreen.kt`):**
+   - Migracja SQLite **v9 → v10**: tabele **`book_reviews`** (`book_id`, `rating` `1..5`, `review`, `finished_at`) oraz **`catalog_wishlist`** (`id`, `title`, `author`, `notes`, `created_at`) plus `LibraryDb.findDuplicateBook(...)`.
+   - Ekran celebracji **`BookCompletionDialog`** wyzwalany po oznaczeniu książki jako `Przeczytane` (z organizera tomu, akcji zbiorczych biblioteki lub przycisku `"Ukończ tom ✓"` na końcu książki w `ReaderScreen`) z wyborem `1–5` pikselowych kryształów i wpisem recenzji do **Kroniki Czytelniczej**.
+   - Widok **Kronika czytelnicza** w `Ustawienia -> Statystyki` (`ReaderChroniclePanel`) z otwieraniem tomu i edycją wpisu, odznaki kryształów na półkach biblioteki (`PixelLibraryRatingBadge` i gwiazdka na grzbiecie) oraz rozbudowa **LibraryBackup v7** (eksport i scalanie `book_reviews`, `catalog_wishlist` oraz stanu `ReadingAlchemy`).
+4. **Karty Cytatów PNG 1080×1350 (`PixelQuoteCardExporter.kt`, `LibraryOrganizer.kt`, `ReaderScreen.kt`, `MainActivity.kt`):**
+   - Renderowanie pikselowych kart cytatów `1080×1350` PNG (`renderQuoteCardBitmap`, `exportPngBytes`) dopasowanych do wszystkich 4 Światów RPG (`AppUiSkin`) z Bayer 4×4 ditherem, portretem chowańca i metadanymi księgi.
+   - Akcje **"Karta PNG"** / udostępniania w `BookOrganizerDialog`, `NotesJournalDialog` (udostępnienie natywne przez `FileProvider` lub zapis przez `ActivityResultContracts.CreateDocument("image/png")`) oraz panelu notatek wewnątrz `ReaderScreen`.
+5. **Katalogi 3.0 — Duplikaty, Poszukiwane Zwoje i Historia Szukania (`DiscoverScreen` w `MainActivity.kt`, `LibraryDb.kt`):**
+   - Szmaragdowa pieczęć **`✓ MASZ NA PÓŁCE`** przy wykryciu dopasowania tytułu/autora w lokalnej bibliotece.
+   - Rozwijana lista życzeń **"Poszukiwane Zwoje"** (`catalog_wishlist` w SQLite v10) z dodawaniem z wyników katalogu (`+ Lista życzeń`) lub ręcznie oraz 1-tap wyszukiwaniem `"Szukaj"`.
+   - Trwała lista do **8 ostatnich zapytań** (`catalog_prefs`) jako klikalne pigułki `PixelRpgChip` pod wyszukiwarką katalogów.
+6. **Aktualizacja Retencji Artefaktów CI & Podpory Wizualnej:**
+   - Wersja aplikacji podbita do `versionCode = 48`, `versionName = "0.48.0-alchemy-chronicle"`, etykieta `LIBRARIUM • v0.48`.
+   - Ustawiono `retention-days: 3` dla uploadów artefaktów w `.github/workflows/*.yml`, aby zapobiec wyczerpaniu limitu miejsca na GitHub Actions.
+   - Zaktualizowano `scripts/verify_visual.py` oraz zestaw bazowy `app/src/test/snapshots/edition48/` (`edition48.sha256`).
+
+### Zweryfikowana jakość (`20.11.2026`, lokalny build Windows)
+- `gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:recordRoborazziDebug`: **BUILD SUCCESSFUL**
+- Testy jednostkowe JVM / Robolectric: **54 zestawy XML, 207 testów — 207 PASS**, `0` failures, `0` errors, `0` skipped
+- Android Lint (`lint-results-debug.xml`): **0 błędów, 0 ostrzeżeń** oraz **0 ostrzeżeń kompilatora Kotlin**
+- Roborazzi (`scripts/verify_visual.py` + `edition48.sha256`): **15/15 PASS** (20 wygenerowanych plików PNG)
+- APK debug (`app/build/outputs/apk/debug/app-debug.apk`): **65 484 369 B**, SHA-256 `a8b81372388354e70cbacf2f0f76a4defabbd86a7be8422957861b5dec8e6c96`, `apksigner verify`: **Verifies** (v2 scheme, `CN=Android Debug`, cert SHA-256 `891b599e78b4bb53ef0bdada4d459432081021f237d7064d69510faab463b170`)
+
+### Elementy `NOT TESTED`
+- Fizyczny tablet ~13″ i telefon (dźwięki `AudioTrack` w `PixelSfxEngine`, `BookCompletionDialog` po ukończeniu tomu, zapis/udostępnianie PNG kart cytatów przez `FileProvider`/SAF, lista „Poszukiwane Zwoje” na urządzeniu, długie sesje w 4 światach RPG).
+- Żywe logowanie do Z-Library, pobieranie z kluczem członkowskim Anna’s Archive, pomiary luster w sieci na żywo i bramki Cloudflare.
+- Żywa synchronizacja WebDAV z serwerem, migracja SQLite `v9 -> v10` z danymi produkcyjnymi na tablecie oraz podpis release keystore.
+
 ## 0.47.0-companion-sanctuary — Wielka Scena Sanktuarium Chowańca, Mapa 6 Krain, Atrybuty Bohatera i Pieczęcie Ksiąg (17.11.2026)
 
 ### Najważniejsze funkcje i ulepszenia

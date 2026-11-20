@@ -8,10 +8,13 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import pl.librarium.AlchemyElixir
 import pl.librarium.PetAura
+import pl.librarium.ReadingAlchemy
 import pl.librarium.ReadingGame
 import pl.librarium.reader.AmbientSoundPreset
 import pl.librarium.reader.AmbientSoundscapePlayer
+import pl.librarium.reader.PixelSfxEngine
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -28,7 +31,15 @@ class LibraryBackupTest {
 
     private fun clearData() {
         context.deleteDatabase("librarium.db")
-        listOf("reader_settings", "reading_goals", "settings", "library_shelf", "reading_rewards", "library_view").forEach {
+        listOf(
+            "reader_settings",
+            "reading_goals",
+            "settings",
+            "library_shelf",
+            "reading_rewards",
+            "library_view",
+            "reading_alchemy"
+        ).forEach {
             context.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit()
         }
     }
@@ -321,7 +332,7 @@ class LibraryBackupTest {
             assertTrue(rewards.has("boss_damage_map"))
             assertTrue(rewards.has("defeated_bosses"))
         }
-        assertEquals(6, manifestVersion)
+        assertEquals(7, manifestVersion)
 
         clearData()
 
@@ -398,6 +409,124 @@ class LibraryBackupTest {
             assertTrue(ReadingGame.ownedRelics(context).isEmpty())
             assertEquals(PetAura.NONE, ReadingGame.equippedAura(context))
             assertFalse(ReadingGame.isBossDefeated(context, "distraction_golem"))
+        }
+        File(book.filePath).delete()
+        clearData()
+    }
+
+    @Test fun v7AlchemyBookReviewsWishlistAndPixelSfxRoundTripIdempotently() {
+        val (db, book) = sample()
+        ReadingGame.earnForReading(context, 0L, 450L * 60L) // 90 Sparks
+        ReadingGame.earnForReading(context, 0L, 150L * 60L) // +30 Sparks = 120 Sparks
+        val now = System.currentTimeMillis()
+        assertTrue(ReadingAlchemy.brew(context, AlchemyElixir.STREAK_SHIELD, now))
+        assertTrue(ReadingAlchemy.brew(context, AlchemyElixir.SPARKS_BOOST, now))
+        assertTrue(ReadingAlchemy.brew(context, AlchemyElixir.XP_DOUBLE, now))
+        assertTrue(ReadingAlchemy.brew(context, AlchemyElixir.BOSS_BLADE, now))
+
+        db.saveBookReview(book.id, 5, "Arcydzieło lektury!", 1_700_000_000_000L)
+        db.addToWishlist("Lalka", "Bolesław Prus", "epub", "Wolne Lektury")
+        db.addToWishlist("Solaris", "Stanisław Lem", "epub", "Anna's Archive")
+        PixelSfxEngine.setEnabled(context, false)
+
+        val backup = ByteArrayOutputStream()
+        assertEquals(1, LibraryBackup(context, db).exportTo(backup))
+        db.close()
+
+        ZipInputStream(ByteArrayInputStream(backup.toByteArray())).use { zip ->
+            val entry = zip.nextEntry
+            assertNotNull(entry)
+            val manifest = JSONObject(String(zip.readBytes(), Charsets.UTF_8))
+            assertEquals(7, manifest.getInt("version"))
+            assertTrue(manifest.getJSONObject("tables").has("book_reviews"))
+            assertTrue(manifest.getJSONObject("tables").has("catalog_wishlist"))
+            assertTrue(manifest.getJSONObject("preferences").has("reading_alchemy"))
+        }
+
+        clearData()
+
+        LibraryDb(context).use { restored ->
+            val manager = LibraryBackup(context, restored)
+            val result = manager.restoreFrom(ByteArrayInputStream(backup.toByteArray()))
+            assertEquals(1, result.booksAdded)
+
+            val restoredBook = restored.allBooks().single()
+            val review = restored.bookReview(restoredBook.id)
+            assertNotNull(review)
+            assertEquals(5, review!!.rating)
+            assertEquals("Arcydzieło lektury!", review.review)
+            assertEquals(1_700_000_000_000L, review.finishedAt)
+
+            val wishlist = restored.wishlistItems()
+            assertEquals(2, wishlist.size)
+            assertEquals(setOf("Lalka", "Solaris"), wishlist.map { it.title }.toSet())
+
+            assertEquals(1, ReadingAlchemy.streakShieldCount(context))
+            assertEquals(3, ReadingAlchemy.sparksBoostCharges(context))
+            assertEquals(2.0f, ReadingAlchemy.xpMultiplier(context, now), 0.0001f)
+            assertEquals(2, ReadingAlchemy.bossDamageMultiplier(context, now))
+            assertFalse(PixelSfxEngine.isEnabled(context))
+
+            // Repeat restore must stay idempotent and never overwrite newer local reviews or higher shields.
+            restored.saveBookReview(restoredBook.id, 3, "Zmieniona lokalnie", 1_700_100_000_000L)
+            ReadingGame.earnForReading(context, 0L, 125L * 60L) // 25 Sparks
+            assertTrue(ReadingAlchemy.brew(context, AlchemyElixir.STREAK_SHIELD, now))
+            assertEquals(2, ReadingAlchemy.streakShieldCount(context))
+
+            manager.restoreFrom(ByteArrayInputStream(backup.toByteArray()))
+            val keptReview = restored.bookReview(restoredBook.id)!!
+            assertEquals(3, keptReview.rating)
+            assertEquals("Zmieniona lokalnie", keptReview.review)
+            assertEquals(2, restored.wishlistItems().size)
+            assertEquals(2, ReadingAlchemy.streakShieldCount(context))
+        }
+        File(book.filePath).delete()
+        clearData()
+    }
+
+    @Test fun v6BackupArchiveRestoresCleanlyUnderV7Importer() {
+        val (db, book) = sample()
+        ReadingGame.earnForReading(context, 0L, 225L * 60L) // 45 Sparks
+        assertTrue(ReadingGame.buyOrEquipRelic(context, "bonsai_tree"))
+        assertTrue(ReadingGame.buyOrSelectAura(context, PetAura.STARDUST))
+
+        val v7Bytes = ByteArrayOutputStream()
+        assertEquals(1, LibraryBackup(context, db).exportTo(v7Bytes))
+        db.close()
+
+        val v6Bytes = ByteArrayOutputStream()
+        ZipInputStream(ByteArrayInputStream(v7Bytes.toByteArray())).use { src ->
+            ZipOutputStream(v6Bytes).use { dst ->
+                while (true) {
+                    val entry = src.nextEntry ?: break
+                    val data = src.readBytes()
+                    dst.putNextEntry(ZipEntry(entry.name))
+                    if (entry.name == "manifest.json") {
+                        val manifest = JSONObject(String(data, Charsets.UTF_8))
+                        manifest.put("version", 6)
+                        manifest.getJSONObject("tables").remove("book_reviews")
+                        manifest.getJSONObject("tables").remove("catalog_wishlist")
+                        manifest.getJSONObject("preferences").remove("reading_alchemy")
+                        dst.write(manifest.toString().toByteArray(Charsets.UTF_8))
+                    } else {
+                        dst.write(data)
+                    }
+                    dst.closeEntry()
+                }
+            }
+        }
+
+        clearData()
+        LibraryDb(context).use { restored ->
+            val res = LibraryBackup(context, restored).restoreFrom(ByteArrayInputStream(v6Bytes.toByteArray()))
+            assertEquals(1, res.booksAdded)
+            assertEquals(1, res.notesAdded)
+            assertTrue(restored.allBookReviews().isEmpty())
+            assertTrue(restored.wishlistItems().isEmpty())
+            assertEquals(setOf("bonsai_tree"), ReadingGame.ownedRelics(context))
+            assertEquals(PetAura.STARDUST, ReadingGame.equippedAura(context))
+            assertEquals(0, ReadingAlchemy.streakShieldCount(context))
+            assertEquals(0, ReadingAlchemy.sparksBoostCharges(context))
         }
         File(book.filePath).delete()
         clearData()

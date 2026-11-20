@@ -10,11 +10,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import pl.librarium.ReadingAlchemy
 import pl.librarium.ReadingGame
 import pl.librarium.ReadingRewards
 import java.io.*
 import java.security.MessageDigest
 import pl.librarium.reader.EpubArchive
+import java.util.Locale
 import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -55,6 +57,30 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
         if (hasTable(sql, "vocab_flashcards")) {
             snapshot.put("vocab_flashcards", rows(sql, "vocab_flashcards"))
         }
+        val reviewRows = JSONArray()
+        for ((_, review) in helper.allBookReviews()) {
+            reviewRows.put(
+                JSONObject()
+                    .put("book_id", review.bookId)
+                    .put("rating", review.rating)
+                    .put("review", review.review)
+                    .put("finished_at", review.finishedAt)
+            )
+        }
+        snapshot.put("book_reviews", reviewRows)
+        val wishlistRows = JSONArray()
+        for (item in helper.wishlistItems()) {
+            wishlistRows.put(
+                JSONObject()
+                    .put("id", item.id)
+                    .put("title", item.title)
+                    .put("author", item.author)
+                    .put("format", item.format)
+                    .put("source_hint", item.sourceHint)
+                    .put("created_at", item.createdAt)
+            )
+        }
+        snapshot.put("catalog_wishlist", wishlistRows)
         val books = snapshot.getJSONArray("books")
         if (books.length() > 2500) throw IOException("Przekroczono limit liczby książek")
         val list = JSONArray()
@@ -76,7 +102,7 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
                 .put("entry", name).put("size", file.length()).put("sha256", sha256(file)))
             files += file to name
         }
-        val manifest = JSONObject().put("app", "Librarium").put("version", 6)
+        val manifest = JSONObject().put("app", "Librarium").put("version", 7)
             .put("exportedAt", System.currentTimeMillis()).put("tables", snapshot)
             .put("files", list).put("preferences", savePreferences())
         val bytes = manifest.toString().toByteArray(Charsets.UTF_8)
@@ -112,7 +138,7 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
                         if (entry.name != "manifest.json") throw IOException("Brak nagłówka Librarium")
                         manifest = JSONObject(String(readBounded(zip, manifestLimit), Charsets.UTF_8))
                         val m = manifest!!
-                        if (m.optString("app") != "Librarium" || m.optInt("version") !in 1..6)
+                        if (m.optString("app") != "Librarium" || m.optInt("version") !in 1..7)
                             throw IOException("Nieobsługiwana wersja kopii")
                         val files = m.getJSONArray("files")
                         val bookRows = m.getJSONObject("tables").getJSONArray("books")
@@ -334,6 +360,39 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
                     }
                 }
             }
+            val reviewRows = data.optJSONArray("book_reviews") ?: JSONArray()
+            if (reviewRows.length() > 0 && hasTable(sql, "book_reviews")) {
+                val seenReviews = helper.allBookReviews().keys.toMutableSet()
+                for (i in 0 until minOf(reviewRows.length(), 25_000)) {
+                    val row = reviewRows.optJSONObject(i) ?: continue
+                    val mappedBookId = idMap[row.optString("book_id")] ?: continue
+                    if (!seenReviews.add(mappedBookId)) continue
+                    val rating = row.optInt("rating", 0).coerceIn(0, 5)
+                    val reviewText = row.optString("review", "")
+                    val finishedAt = row.optLong("finished_at", 0L).coerceAtLeast(0L)
+                    helper.saveBookReview(mappedBookId, rating, reviewText, finishedAt)
+                }
+            }
+            val wishlistRows = data.optJSONArray("catalog_wishlist") ?: JSONArray()
+            if (wishlistRows.length() > 0 && hasTable(sql, "catalog_wishlist")) {
+                val seenWishlist = helper.wishlistItems()
+                    .map {
+                        it.title.trim().take(240).lowercase(Locale.ROOT) to
+                            it.author.trim().take(200).lowercase(Locale.ROOT)
+                    }
+                    .toMutableSet()
+                for (i in 0 until minOf(wishlistRows.length(), 10_000)) {
+                    val row = wishlistRows.optJSONObject(i) ?: continue
+                    val title = row.optString("title", "").trim().take(240)
+                    if (title.isBlank()) continue
+                    val author = row.optString("author", "").trim().take(200)
+                    val key = title.lowercase(Locale.ROOT) to author.lowercase(Locale.ROOT)
+                    if (!seenWishlist.add(key)) continue
+                    val format = row.optString("format", "").trim()
+                    val sourceHint = row.optString("source_hint", "").trim()
+                    helper.addToWishlist(title, author, format, sourceHint)
+                }
+            }
             }
             committed = true
         } finally {
@@ -418,6 +477,7 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
             }
             put(name, body)
         }
+        put("reading_alchemy", ReadingAlchemy.prefsSnapshotJson(context))
     }
 
     private fun restorePreferences(input: JSONObject, map: Map<String, String>) {
@@ -436,6 +496,9 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
         )
         if (rewardsJson != null) {
             ReadingGame.mergeBackupPreferences(context, rewardsJson, mergedSeconds)
+        }
+        input.optJSONObject("reading_alchemy")?.let { alchemyJson ->
+            ReadingAlchemy.mergeBackupJson(context, alchemyJson)
         }
         val unlockedLevel = ReadingRewards.progress(
             ReadingRewards.totalEffectiveSeconds(context, mergedSeconds)

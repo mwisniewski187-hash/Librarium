@@ -12,8 +12,8 @@ android {
         applicationId = "pl.librarium.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 47
-        versionName = "0.47.0-companion-sanctuary"
+        versionCode = 48
+        versionName = "0.48.0-alchemy-chronicle"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {

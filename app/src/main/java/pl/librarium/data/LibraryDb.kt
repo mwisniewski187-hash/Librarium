@@ -5,6 +5,8 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import androidx.core.database.sqlite.transaction
+import java.text.Normalizer
+import java.util.Locale
 
 data class LocalBook(
     val id: String,
@@ -54,7 +56,25 @@ data class VocabFlashcard(
     val createdAt: Long = 0L
 )
 
-class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", null, 9) {
+/** Local rating and chronicle note recorded when a book is completed. */
+data class BookReview(
+    val bookId: String,
+    val rating: Int,
+    val review: String,
+    val finishedAt: Long
+)
+
+/** Book saved from an online catalog to the reader's local wishlist. */
+data class CatalogWishlistItem(
+    val id: Long,
+    val title: String,
+    val author: String,
+    val format: String,
+    val sourceHint: String,
+    val createdAt: Long
+)
+
+class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", null, 10) {
     private val contextFilesDir = context.applicationContext.filesDir
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE books (
@@ -79,6 +99,27 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
         createBookTags(db)
         createDictionary(db)
         createVocabFlashcards(db)
+        createBookReviews(db)
+        createCatalogWishlist(db)
+    }
+
+    private fun createBookReviews(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS book_reviews (
+            book_id TEXT PRIMARY KEY,
+            rating INTEGER NOT NULL DEFAULT 0,
+            review TEXT NOT NULL DEFAULT '',
+            finished_at INTEGER NOT NULL DEFAULT 0)""")
+    }
+
+    private fun createCatalogWishlist(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS catalog_wishlist (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            author TEXT NOT NULL DEFAULT '',
+            format TEXT NOT NULL DEFAULT '',
+            source_hint TEXT NOT NULL DEFAULT '',
+            created_at INTEGER NOT NULL,
+            UNIQUE(title COLLATE NOCASE, author COLLATE NOCASE))""")
     }
 
     private fun createVocabFlashcards(db: SQLiteDatabase) {
@@ -150,6 +191,10 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
         }
         if (oldVersion < 8) createDictionary(db)
         if (oldVersion < 9) createVocabFlashcards(db)
+        if (oldVersion < 10) {
+            createBookReviews(db)
+            createCatalogWishlist(db)
+        }
     }
 
     fun allBooks(): List<LocalBook> = readableDatabase.rawQuery(
@@ -599,6 +644,106 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
         "SELECT COUNT(*) FROM vocab_flashcards", null
     ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
 
+    fun saveBookReview(
+        bookId: String,
+        rating: Int,
+        review: String,
+        finishedAt: Long = System.currentTimeMillis()
+    ) {
+        val cleanId = bookId.trim()
+        if (cleanId.isEmpty()) return
+        val values = ContentValues().apply {
+            put("book_id", cleanId)
+            put("rating", rating.coerceIn(0, 5))
+            put("review", review.trim().take(4000))
+            put("finished_at", finishedAt.coerceAtLeast(0L))
+        }
+        writableDatabase.insertWithOnConflict("book_reviews", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun bookReview(bookId: String): BookReview? = readableDatabase.rawQuery(
+        "SELECT book_id, rating, review, finished_at FROM book_reviews WHERE book_id=? LIMIT 1",
+        arrayOf(bookId)
+    ).use { c ->
+        if (c.moveToFirst()) BookReview(c.getString(0), c.getInt(1), c.getString(2), c.getLong(3))
+        else null
+    }
+
+    fun allBookReviews(): Map<String, BookReview> = readableDatabase.rawQuery(
+        "SELECT book_id, rating, review, finished_at FROM book_reviews ORDER BY finished_at DESC",
+        null
+    ).use { c ->
+        buildMap {
+            while (c.moveToNext()) {
+                val item = BookReview(c.getString(0), c.getInt(1), c.getString(2), c.getLong(3))
+                put(item.bookId, item)
+            }
+        }
+    }
+
+    fun addToWishlist(
+        title: String,
+        author: String = "",
+        format: String = "",
+        sourceHint: String = ""
+    ): Long {
+        val cleanTitle = title.trim().take(240)
+        if (cleanTitle.isEmpty()) return -1L
+        val cleanAuthor = author.trim().take(200)
+        val cleanFormat = format.trim().take(32)
+        val cleanSource = sourceHint.trim().take(400)
+        val existingId = readableDatabase.rawQuery(
+            "SELECT id FROM catalog_wishlist WHERE title=? COLLATE NOCASE AND author=? COLLATE NOCASE LIMIT 1",
+            arrayOf(cleanTitle, cleanAuthor)
+        ).use { c -> if (c.moveToFirst()) c.getLong(0) else null }
+        if (existingId != null) return existingId
+
+        val values = ContentValues().apply {
+            put("title", cleanTitle)
+            put("author", cleanAuthor)
+            put("format", cleanFormat)
+            put("source_hint", cleanSource)
+            put("created_at", System.currentTimeMillis())
+        }
+        val inserted = writableDatabase.insertWithOnConflict(
+            "catalog_wishlist",
+            null,
+            values,
+            SQLiteDatabase.CONFLICT_IGNORE
+        )
+        if (inserted != -1L) return inserted
+        return readableDatabase.rawQuery(
+            "SELECT id FROM catalog_wishlist WHERE title=? COLLATE NOCASE AND author=? COLLATE NOCASE LIMIT 1",
+            arrayOf(cleanTitle, cleanAuthor)
+        ).use { c -> if (c.moveToFirst()) c.getLong(0) else -1L }
+    }
+
+    fun wishlistItems(): List<CatalogWishlistItem> = readableDatabase.rawQuery(
+        "SELECT id, title, author, format, source_hint, created_at FROM catalog_wishlist ORDER BY created_at DESC, id DESC",
+        null
+    ).use { c ->
+        buildList {
+            while (c.moveToNext()) {
+                add(
+                    CatalogWishlistItem(
+                        id = c.getLong(0),
+                        title = c.getString(1),
+                        author = c.getString(2),
+                        format = c.getString(3),
+                        sourceHint = c.getString(4),
+                        createdAt = c.getLong(5)
+                    )
+                )
+            }
+        }
+    }
+
+    fun removeWishlistItem(id: Long): Boolean =
+        writableDatabase.delete("catalog_wishlist", "id=?", arrayOf(id.toString())) == 1
+
+    fun findDuplicateBook(title: String, author: String = ""): LocalBook? =
+        findDuplicateBook(allBooks(), title, author)
+
     fun bookReadingSeconds(bookId: String): Long = readableDatabase.rawQuery(
         "SELECT COALESCE(SUM(seconds),0) FROM reading_sessions WHERE book_id=?",
         arrayOf(bookId)
@@ -626,6 +771,7 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
             delete("bookmarks", "book_id=?", args)
             delete("reader_notes", "book_id=?", args)
             delete("reading_sessions", "book_id=?", args)
+            delete("book_reviews", "book_id=?", args)
             delete("books", "id=?", args)
         }
 
@@ -636,6 +782,30 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
             (book.format == "epub" || book.format == "pdf")
         ) {
             candidate.delete()
+        }
+    }
+
+    companion object {
+        private val COMBINING_MARKS_REGEX = Regex("\\p{Mn}+")
+        private val NON_ALNUM_REGEX = Regex("[^\\p{L}\\p{Nd}]")
+
+        fun normalizeKey(raw: String): String {
+            if (raw.isBlank()) return ""
+            val foldedPolish = raw.lowercase(Locale.ROOT).replace('ł', 'l')
+            val decomposed = Normalizer.normalize(foldedPolish, Normalizer.Form.NFKD)
+            val withoutDiacritics = COMBINING_MARKS_REGEX.replace(decomposed, "")
+            return NON_ALNUM_REGEX.replace(withoutDiacritics, "")
+        }
+
+        fun findDuplicateBook(books: List<LocalBook>, title: String, author: String = ""): LocalBook? {
+            val targetTitle = normalizeKey(title)
+            if (targetTitle.isEmpty()) return null
+            val targetAuthor = normalizeKey(author)
+            val titleMatches = books.filter { normalizeKey(it.title) == targetTitle }
+            if (titleMatches.isEmpty()) return null
+            if (targetAuthor.isEmpty()) return titleMatches.first()
+            return titleMatches.firstOrNull { normalizeKey(it.author) == targetAuthor }
+                ?: titleMatches.firstOrNull { normalizeKey(it.author).isEmpty() }
         }
     }
 }
