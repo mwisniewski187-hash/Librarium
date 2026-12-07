@@ -78,6 +78,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.text.selection.SelectionContainer
 import kotlinx.coroutines.delay
+import pl.librarium.CompanionEvolution
 import pl.librarium.CompanionPortrait
 import pl.librarium.LocalUiSkin
 import pl.librarium.PetAura
@@ -392,6 +393,9 @@ fun ReaderScreen(
     var focusTimerRunning by remember(book.id) { mutableStateOf(false) }
     var focusSecondsRemaining by remember(book.id) { mutableIntStateOf(0) }
     var showFocusTimerDialog by remember(book.id) { mutableStateOf(false) }
+    var activeExpedition by remember(book.id) { mutableStateOf<ActiveExpedition?>(null) }
+    var pendingExpeditionLoot by remember(book.id) { mutableStateOf<ExpeditionLoot?>(null) }
+    var showExpeditionPicker by remember(book.id) { mutableStateOf(false) }
     var localRpgBanner by remember(book.id) { mutableStateOf("") }
     var notesExportFeedback by remember(book.id) { mutableStateOf("") }
     val exportNotesLauncher = rememberLauncherForActivityResult(
@@ -456,6 +460,31 @@ fun ReaderScreen(
         lastActivityElapsedMs = android.os.SystemClock.elapsedRealtime()
         companionSleeping = false
     }
+    val currentRewardLevel = remember(book.id, chapter, companionLevelVersion) {
+        val effective = ReadingRewards.totalEffectiveSeconds(context) { db.readingTimeSeconds() }
+        ReadingRewards.progress(effective).level
+    }
+    val activePet = remember(currentRewardLevel) {
+        ReadingRewards.petForLevel(ReadingRewards.selectedPet(context, currentRewardLevel))
+    }
+    fun completeExpedition(current: ActiveExpedition) {
+        val stageBonusPercent = if (
+            CompanionEvolution.stateFor(context, activePet.unlockLevel).unlockedStage.stage >= 2
+        ) 10 else 0
+        val loot = ReadingExpeditionStore.recordCompletion(
+            context = context,
+            preset = current.preset,
+            elapsedSeconds = current.elapsedSeconds,
+            stageBonusPercent = stageBonusPercent
+        )
+        ReadingGame.awardBonusSparks(context, loot.sparks)
+        CompanionEvolution.awardBondXp(context, activePet.unlockLevel, loot.bondXp)
+        ReadingGame.recordBossReadingProgress(context, loot.bossDamage)
+        PixelSfxEngine.play(context, SfxTone.CHEST_OPEN)
+        companionLevelVersion++
+        activeExpedition = null
+        pendingExpeditionLoot = loot
+    }
     fun markChapterCompleted(doneChapter: Int) {
         if (completedChapters.add(doneChapter)) {
             companionLevelVersion++
@@ -465,14 +494,11 @@ fun ReaderScreen(
             companionSleeping = false
             PixelSfxEngine.play(context, SfxTone.CHAPTER_DONE)
             onChapterCompleted()
+            val currentExpedition = activeExpedition
+            if (currentExpedition != null && currentExpedition.preset == ExpeditionPreset.UNTIL_CHAPTER) {
+                completeExpedition(currentExpedition)
+            }
         }
-    }
-    val currentRewardLevel = remember(book.id, chapter, companionLevelVersion) {
-        val effective = ReadingRewards.totalEffectiveSeconds(context) { db.readingTimeSeconds() }
-        ReadingRewards.progress(effective).level
-    }
-    val activePet = remember(currentRewardLevel) {
-        ReadingRewards.petForLevel(ReadingRewards.selectedPet(context, currentRewardLevel))
     }
     LaunchedEffect(book.id, bookmarkCompanion) {
         if (!bookmarkCompanion) {
@@ -556,7 +582,29 @@ fun ReaderScreen(
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
+    var paused by remember(book.id) {
+        mutableStateOf(!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+    }
     val foregroundReading = remember(book.id) { ForegroundReadingSession() }
+    val isExpeditionRunning = activeExpedition != null
+    LaunchedEffect(isExpeditionRunning, paused) {
+        if (!isExpeditionRunning || paused) return@LaunchedEffect
+        while (!paused) {
+            activeExpedition ?: break
+            delay(1000L)
+            if (paused) break
+            val latest = activeExpedition ?: break
+            val updated = latest.copy(elapsedSeconds = latest.elapsedSeconds + 1)
+            if (updated.preset != ExpeditionPreset.UNTIL_CHAPTER &&
+                updated.isReadyToClaim(chapterCompleted = false)
+            ) {
+                completeExpedition(updated)
+                break
+            } else {
+                activeExpedition = updated
+            }
+        }
+    }
     DisposableEffect(book.id, lifecycleOwner) {
         val lifecycle = lifecycleOwner.lifecycle
         fun recordForegroundInterval() {
@@ -569,6 +617,7 @@ fun ReaderScreen(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> {
+                    paused = false
                     foregroundReading.start(android.os.SystemClock.elapsedRealtime())
                     webView?.onResume()
                     if (ambientActive && ambientPreset != AmbientSoundPreset.OFF && ambientVolume > 0f) {
@@ -576,6 +625,7 @@ fun ReaderScreen(
                     }
                 }
                 Lifecycle.Event.ON_STOP -> {
+                    paused = true
                     recordForegroundInterval()
                     webView?.onPause()
                     AmbientSoundscapePlayer.stop()
@@ -585,6 +635,7 @@ fun ReaderScreen(
         }
         lifecycle.addObserver(observer)
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            paused = false
             foregroundReading.start(android.os.SystemClock.elapsedRealtime())
         }
         onDispose {
@@ -1318,6 +1369,13 @@ fun ReaderScreen(
                                     }
                                 )
                                 DropdownMenuItem(
+                                    text = { Text("Wyprawa") },
+                                    onClick = {
+                                        showReaderMenu = false
+                                        showExpeditionPicker = true
+                                    }
+                                )
+                                DropdownMenuItem(
                                     text = { Text("Dźwięki tła (${if (ambientActive) ambientPreset.label else "Cisza"})") },
                                     onClick = {
                                         showReaderMenu = false
@@ -1346,6 +1404,13 @@ fun ReaderScreen(
                             }
                         )
                     }
+                    PixelRpgIconButton(
+                        icon = PixelIconKind.SWORD,
+                        contentDescription = "Wyprawa",
+                        active = activeExpedition != null,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        onClick = { showExpeditionPicker = true }
+                    )
                     PixelRpgIconButton(
                         icon = PixelIconKind.SPARK,
                         contentDescription = "Tryb skupienia",
@@ -1889,6 +1954,24 @@ fun ReaderScreen(
                 }
             }
         }
+        activeExpedition?.let { expedition ->
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                contentAlignment = if (expedition.collapsed) Alignment.CenterEnd else Alignment.Center
+            ) {
+                ReaderExpeditionStrip(
+                    expedition = expedition,
+                    petName = activePet.name,
+                    onToggleCollapse = {
+                        activeExpedition = activeExpedition?.let { it.copy(collapsed = !it.collapsed) }
+                    },
+                    onOpenControls = { showExpeditionPicker = true },
+                    reducedMotion = reducedMotion
+                )
+            }
+        }
         if (!focusMode) {
             Column(
                 modifier = Modifier
@@ -2391,6 +2474,35 @@ fun ReaderScreen(
                 }
             }
         }
+    }
+    if (showExpeditionPicker) {
+        ExpeditionPickerDialog(
+            activeExpedition = activeExpedition,
+            completedCount = ReadingExpeditionStore.completedCount(context),
+            onStart = { preset ->
+                ReadingExpeditionStore.saveLastPreset(context, preset)
+                activeExpedition = ActiveExpedition(
+                    preset = preset,
+                    startedAtMs = System.currentTimeMillis(),
+                    elapsedSeconds = 0,
+                    collapsed = false
+                )
+                showExpeditionPicker = false
+            },
+            onCancel = {
+                activeExpedition = null
+                showExpeditionPicker = false
+            },
+            onDismiss = { showExpeditionPicker = false }
+        )
+    }
+    pendingExpeditionLoot?.let { loot ->
+        ExpeditionChestDialog(
+            loot = loot,
+            petName = activePet.name,
+            onCollect = { pendingExpeditionLoot = null },
+            reducedMotion = reducedMotion
+        )
     }
     if (showFocusTimerDialog) {
         ReaderRpgDialog(

@@ -9,12 +9,17 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import pl.librarium.AlchemyElixir
+import pl.librarium.CompanionEvolution
+import pl.librarium.EvolutionStage
 import pl.librarium.PetAura
 import pl.librarium.ReadingAlchemy
 import pl.librarium.ReadingGame
+import pl.librarium.SanctuaryDailyEvent
 import pl.librarium.reader.AmbientSoundPreset
 import pl.librarium.reader.AmbientSoundscapePlayer
+import pl.librarium.reader.ExpeditionPreset
 import pl.librarium.reader.PixelSfxEngine
+import pl.librarium.reader.ReadingExpeditionStore
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -38,7 +43,10 @@ class LibraryBackupTest {
             "library_shelf",
             "reading_rewards",
             "library_view",
-            "reading_alchemy"
+            "reading_alchemy",
+            "companion_evolution",
+            "reading_expeditions",
+            "sanctuary_events"
         ).forEach {
             context.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit()
         }
@@ -332,7 +340,7 @@ class LibraryBackupTest {
             assertTrue(rewards.has("boss_damage_map"))
             assertTrue(rewards.has("defeated_bosses"))
         }
-        assertEquals(7, manifestVersion)
+        assertEquals(8, manifestVersion)
 
         clearData()
 
@@ -437,7 +445,7 @@ class LibraryBackupTest {
             val entry = zip.nextEntry
             assertNotNull(entry)
             val manifest = JSONObject(String(zip.readBytes(), Charsets.UTF_8))
-            assertEquals(7, manifest.getInt("version"))
+            assertEquals(8, manifest.getInt("version"))
             assertTrue(manifest.getJSONObject("tables").has("book_reviews"))
             assertTrue(manifest.getJSONObject("tables").has("catalog_wishlist"))
             assertTrue(manifest.getJSONObject("preferences").has("reading_alchemy"))
@@ -527,6 +535,71 @@ class LibraryBackupTest {
             assertEquals(PetAura.STARDUST, ReadingGame.equippedAura(context))
             assertEquals(0, ReadingAlchemy.streakShieldCount(context))
             assertEquals(0, ReadingAlchemy.sparksBoostCharges(context))
+        }
+        File(book.filePath).delete()
+        clearData()
+    }
+
+    @Test fun v8EvolutionExpeditionSanctuaryAndPixelCoversRoundTripIdempotently() {
+        val (db, book) = sample()
+        CompanionEvolution.awardBondXp(context, petUnlockLevel = 1, amount = 150)
+        CompanionEvolution.setDisplayStage(context, petUnlockLevel = 1, stage = 2)
+        CompanionEvolution.awardBondXp(context, petUnlockLevel = 3, amount = 400)
+        ReadingExpeditionStore.recordCompletion(context, ExpeditionPreset.STANDARD_25, elapsedSeconds = 1500, stageBonusPercent = 10)
+        val epochDay = 20_500L
+        val encounter = SanctuaryDailyEvent.todayEncounter(context, epochDay)
+        val picked = encounter.choices.first()
+        assertNotNull(SanctuaryDailyEvent.resolveChoice(context, picked.id, epochDay))
+        LocalCoverThumbnails.setPixelCoversEnabled(context, false)
+
+        val backup = ByteArrayOutputStream()
+        assertEquals(1, LibraryBackup(context, db).exportTo(backup))
+        db.close()
+
+        ZipInputStream(ByteArrayInputStream(backup.toByteArray())).use { zip ->
+            val entry = zip.nextEntry
+            assertNotNull(entry)
+            val manifest = JSONObject(String(zip.readBytes(), Charsets.UTF_8))
+            assertEquals(8, manifest.getInt("version"))
+            val prefs = manifest.getJSONObject("preferences")
+            assertTrue(prefs.has("companion_evolution"))
+            assertTrue(prefs.has("reading_expeditions"))
+            assertTrue(prefs.has("sanctuary_events"))
+            assertTrue(prefs.has("library_view"))
+        }
+
+        clearData()
+
+        LibraryDb(context).use { restored ->
+            val manager = LibraryBackup(context, restored)
+            val result = manager.restoreFrom(ByteArrayInputStream(backup.toByteArray()))
+            assertEquals(1, result.booksAdded)
+
+            val pet1 = CompanionEvolution.stateFor(context, 1)
+            assertEquals(150, pet1.bondXp)
+            assertEquals(EvolutionStage.STAGE_2, pet1.unlockedStage)
+            assertEquals(EvolutionStage.STAGE_2, pet1.displayStage)
+            val pet3 = CompanionEvolution.stateFor(context, 3)
+            assertEquals(400, pet3.bondXp)
+            assertEquals(EvolutionStage.STAGE_3, pet3.unlockedStage)
+
+            assertEquals(1, ReadingExpeditionStore.completedCount(context))
+            assertEquals(25, ReadingExpeditionStore.totalFocusMinutes(context))
+            assertEquals(ExpeditionPreset.STANDARD_25, ReadingExpeditionStore.lastPreset(context))
+
+            val restoredEncounter = SanctuaryDailyEvent.todayEncounter(context, epochDay)
+            assertEquals(picked.id, restoredEncounter.resolvedChoiceId)
+            assertNull(SanctuaryDailyEvent.resolveChoice(context, picked.id, epochDay))
+            assertFalse(LocalCoverThumbnails.isPixelCoversEnabled(context))
+
+            // Higher local bond XP and expedition counts are preserved on repeat/older backup restore.
+            CompanionEvolution.awardBondXp(context, petUnlockLevel = 1, amount = 250) // 400 total
+            ReadingExpeditionStore.recordCompletion(context, ExpeditionPreset.DEEP_45, elapsedSeconds = 2700)
+            manager.restoreFrom(ByteArrayInputStream(backup.toByteArray()))
+
+            assertEquals(400, CompanionEvolution.stateFor(context, 1).bondXp)
+            assertEquals(2, ReadingExpeditionStore.completedCount(context))
+            assertEquals(70, ReadingExpeditionStore.totalFocusMinutes(context))
         }
         File(book.filePath).delete()
         clearData()

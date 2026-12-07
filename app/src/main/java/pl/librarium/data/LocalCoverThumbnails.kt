@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import androidx.core.content.edit
 import androidx.core.graphics.createBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -16,25 +17,40 @@ import java.io.File
 import java.security.MessageDigest
 
 /**
- * Converts EPUB embedded covers, PDF first pages, and CBZ first images into local, bounded JPEG thumbnails.
+ * Converts EPUB embedded covers, PDF first pages, and CBZ first images into local, bounded thumbnails
+ * (JPEG for raw covers, lossless PNG for 16-bit pixelized covers).
  * Never fetches remote content. Coil decodes these thumbnails asynchronously on the shelf.
  */
 object LocalCoverThumbnails {
-    suspend fun get(context: Context, book: LocalBook): File? = withContext(Dispatchers.IO) {
-        runCatching {
-            val source = File(book.filePath)
-            if (!source.isFile) return@runCatching null
-            val folder = File(context.cacheDir, "librarium-cover-cache")
-            if (!folder.exists() && !folder.mkdirs()) return@runCatching null
-            val rawKey = book.filePath + "|" + source.length() + "|" + source.lastModified() + "|" + book.format
-            val hash = MessageDigest.getInstance("SHA-256")
-                .digest(rawKey.toByteArray(Charsets.UTF_8))
-                .joinToString("") { b -> "%02x".format(b.toInt() and 0xff) }
-            val target = File(folder, hash + ".jpg")
-            if (target.isFile && target.length() > 128) {
-                target.setLastModified(System.currentTimeMillis())
-                return@runCatching target
-            }
+    private const val PREFS_LIBRARY_VIEW = "library_view"
+    const val PREF_PIXEL_COVERS = "pixel_covers_16bit"
+
+    fun isPixelCoversEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_LIBRARY_VIEW, Context.MODE_PRIVATE)
+            .getBoolean(PREF_PIXEL_COVERS, true)
+
+    fun setPixelCoversEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS_LIBRARY_VIEW, Context.MODE_PRIVATE).edit {
+            putBoolean(PREF_PIXEL_COVERS, enabled)
+        }
+    }
+
+    suspend fun get(context: Context, book: LocalBook, pixelized: Boolean = false): File? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val source = File(book.filePath)
+                if (!source.isFile) return@runCatching null
+                val folder = File(context.cacheDir, "librarium-cover-cache")
+                if (!folder.exists() && !folder.mkdirs()) return@runCatching null
+                val rawKey = book.filePath + "|" + source.length() + "|" + source.lastModified() + "|" + book.format
+                val hash = MessageDigest.getInstance("SHA-256")
+                    .digest(rawKey.toByteArray(Charsets.UTF_8))
+                    .joinToString("") { b -> "%02x".format(b.toInt() and 0xff) }
+                val target = File(folder, if (pixelized) "${hash}_px16.png" else "$hash.jpg")
+                if (target.isFile && target.length() > 128) {
+                    target.setLastModified(System.currentTimeMillis())
+                    return@runCatching target
+                }
 
             val bitmap: Bitmap = if (book.format == "epub") {
                 val data = EpubArchive(source).use { it.coverBytes() } ?: return@runCatching null
@@ -66,12 +82,19 @@ object LocalCoverThumbnails {
                 CbzArchive(source).use { it.renderPage(0, 500, 750) } ?: return@runCatching null
             } else return@runCatching null
 
+            val outputBitmap = if (pixelized) {
+                PixelCoverFilter.pixelize16Bit(bitmap)
+            } else {
+                bitmap
+            }
             try {
                 val temp = File.createTempFile(hash, ".tmp", folder)
                 try {
                     temp.outputStream().use { output ->
-                        check(bitmap.compress(Bitmap.CompressFormat.JPEG, 86, output)) {
-                            "Could not write JPEG thumbnail"
+                        val format = if (pixelized) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+                        val quality = if (pixelized) 100 else 86
+                        check(outputBitmap.compress(format, quality, output)) {
+                            if (pixelized) "Could not write PNG thumbnail" else "Could not write JPEG thumbnail"
                         }
                     }
                     if (!temp.renameTo(target)) {
@@ -81,11 +104,14 @@ object LocalCoverThumbnails {
                     temp.delete()
                 }
             } finally {
+                if (outputBitmap !== bitmap) {
+                    outputBitmap.recycle()
+                }
                 bitmap.recycle()
             }
 
             // Housekeeping, capped to 300 entries and roughly 70 MB.
-            val saved = folder.listFiles { f -> f.extension == "jpg" }
+            val saved = folder.listFiles { f -> f.extension == "jpg" || f.extension == "png" }
                 ?.sortedByDescending { it.lastModified() }.orEmpty()
             var total = 0L
             saved.forEachIndexed { index, file ->
@@ -95,7 +121,7 @@ object LocalCoverThumbnails {
                     total -= file.length()
                 }
             }
-            target.takeIf { it.isFile }
-        }.getOrNull()
-    }
+                target.takeIf { it.isFile }
+            }.getOrNull()
+        }
 }

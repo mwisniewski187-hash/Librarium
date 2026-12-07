@@ -33,9 +33,10 @@ EDITION_45 = EDITION_44
 EDITION_46 = EDITION_45
 EDITION_47 = EDITION_46
 EDITION_48 = EDITION_47
+EDITION_49 = EDITION_48
 PINNED = next(
     (REFERENCE / candidate for candidate in
-     ("edition48.sha256", "edition47.sha256", "edition46.sha256", "edition45.sha256", "edition44.sha256", "edition43.sha256", "edition41.sha256", "edition40.sha256", "edition35.sha256", "edition33.sha256", "edition32.sha256", "edition31.sha256")
+     ("edition49.sha256", "edition48.sha256", "edition47.sha256", "edition46.sha256", "edition45.sha256", "edition44.sha256", "edition43.sha256", "edition41.sha256", "edition40.sha256", "edition35.sha256", "edition33.sha256", "edition32.sha256", "edition31.sha256")
      if (REFERENCE / candidate).exists()),
     REFERENCE / "edition31.sha256"
 )
@@ -59,6 +60,7 @@ if PINNED.exists():
             errors.append("Duplicate visual baseline for " + parts[1])
         digests[parts[1]] = parts[0]
     names = tuple(name + ".png" for name in (
+        EDITION_49 if PINNED.name.startswith("edition49") else
         EDITION_48 if PINNED.name.startswith("edition48") else
         EDITION_47 if PINNED.name.startswith("edition47") else
         EDITION_46 if PINNED.name.startswith("edition46") else
@@ -145,4 +147,4 @@ for error in errors:
     print("FAIL: " + error, file=sys.stderr)
 if errors:
     sys.exit(1)
-print(f"Visual regression check PASS: {len(EDITION_48 if PINNED.name.startswith('edition48') else EDITION_47 if PINNED.name.startswith('edition47') else EDITION_46 if PINNED.name.startswith('edition46') else EDITION_45 if PINNED.name.startswith('edition45') else EDITION_44 if PINNED.name.startswith('edition44') else EDITION_43 if PINNED.name.startswith('edition43') else EDITION_41 if PINNED.name.startswith('edition41') else EDITION_40 if PINNED.name.startswith('edition40') else EDITION_35 if PINNED.name.startswith('edition35') else EDITION_33 if PINNED.name.startswith('edition33') else EDITION_32 if PINNED.name.startswith('edition32') else EDITION_31 if PINNED.exists() else LEGACY)} native Compose screenshots")
+print(f"Visual regression check PASS: {len(EDITION_49 if PINNED.name.startswith('edition49') else EDITION_48 if PINNED.name.startswith('edition48') else EDITION_47 if PINNED.name.startswith('edition47') else EDITION_46 if PINNED.name.startswith('edition46') else EDITION_45 if PINNED.name.startswith('edition45') else EDITION_44 if PINNED.name.startswith('edition44') else EDITION_43 if PINNED.name.startswith('edition43') else EDITION_41 if PINNED.name.startswith('edition41') else EDITION_40 if PINNED.name.startswith('edition40') else EDITION_35 if PINNED.name.startswith('edition35') else EDITION_33 if PINNED.name.startswith('edition33') else EDITION_32 if PINNED.name.startswith('edition32') else EDITION_31 if PINNED.exists() else LEGACY)} native Compose screenshots")

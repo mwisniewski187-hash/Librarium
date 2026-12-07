@@ -164,6 +164,14 @@ internal data class GuildBossState(
     val defeatedCount: Int
 )
 
+internal data class BossBestiaryInfo(
+    val bossId: String,
+    val lorePl: String,
+    val weaknessPl: String,
+    val trophyNamePl: String,
+    val passiveBonusPl: String
+)
+
 internal data class PetCareState(
     val mood: Int,
     val moodLabel: String,
@@ -246,6 +254,7 @@ internal object ReadingGame {
     private const val EQUIPPED_AURA = "equipped_aura"
     private const val BOSS_DAMAGE_MAP = "boss_damage_map"
     private const val DEFEATED_BOSSES = "defeated_bosses"
+    private const val BOSS_DEFEAT_COUNTS = "boss_defeat_counts"
     private const val MAX_SPARKS = 1_000_000
     const val PAID_TREAT_COST = 5
     private const val MAX_DAILY_PET_XP_ACTIONS = 3
@@ -371,6 +380,48 @@ internal object ReadingGame {
             rewardSparks = 70,
             rewardXpMinutes = 60,
             minLevel = 4
+        ),
+        BossQuest(
+            id = "insomnia_leviathan",
+            name = "Lewiatan Bezsenności",
+            title = "Pożeracz Niedokończonych Rozdziałów",
+            targetMinutes = 480,
+            rewardSparks = 120,
+            rewardXpMinutes = 100,
+            minLevel = 6
+        )
+    )
+
+    val bossQuests: List<BossQuest> get() = bosses
+
+    fun bestiaryCatalog(): List<BossBestiaryInfo> = listOf(
+        BossBestiaryInfo(
+            bossId = "distraction_golem",
+            lorePl = "Sklejony z powiadomień, migających ekranów i przerwanych myśli strażnik progu skupienia.",
+            weaknessPl = "Ciągła lektura i sesje Focus bez zerkania w powiadomienia",
+            trophyNamePl = "Rdzeń Ciszy",
+            passiveBonusPl = "+5% skupienia na starcie sesji Focus"
+        ),
+        BossBestiaryInfo(
+            bossId = "procrastination_dragon",
+            lorePl = "Skrzydlaty gad karmiący się obietnicami «przeczytam jutro» i wiecznie odkładanymi zakładkami.",
+            weaknessPl = "Codzienne otwieranie książki choćby na jeden rozdział",
+            trophyNamePl = "Łuska Wytrwałości",
+            passiveBonusPl = "+10% do pędu codziennej serii lektury"
+        ),
+        BossBestiaryInfo(
+            bossId = "oblivion_archmage",
+            lorePl = "Władca zapomnianych wątków, który zaciera pamięć o bohaterach i dawnych rozdziałach.",
+            weaknessPl = "Notatki na marginesie, fiszki i powtórki w słowniku",
+            trophyNamePl = "Pieczęć Pamięci",
+            passiveBonusPl = "+10% premii mądrości za notatki i słownik"
+        ),
+        BossBestiaryInfo(
+            bossId = "insomnia_leviathan",
+            lorePl = "Głębinowy olbrzym z atramentowej otchłani, pożerający niedokończone tomy o północy.",
+            weaknessPl = "Długie wieczorne rozdziały i domknięte epilogi",
+            trophyNamePl = "Korona Otchłani",
+            passiveBonusPl = "+15% chwały za ukończenie pełnych ksiąg"
         )
     )
 
@@ -378,6 +429,18 @@ internal object ReadingGame {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun sparks(context: Context): Int = prefs(context).getInt(SPARKS, 0).coerceIn(0, MAX_SPARKS)
+
+    /** Awards bonus Sparks clamped to [MAX_SPARKS] and returns the updated balance. */
+    @Synchronized
+    fun awardBonusSparks(context: Context, amount: Int): Int {
+        val safe = amount.coerceAtLeast(0)
+        if (safe == 0) return sparks(context)
+        val next = (sparks(context).toLong() + safe.toLong())
+            .coerceAtMost(MAX_SPARKS.toLong())
+            .toInt()
+        prefs(context).edit(commit = true) { putInt(SPARKS, next) }
+        return next
+    }
 
     @Synchronized
     fun spendSparks(context: Context, cost: Int): Boolean {
@@ -828,7 +891,18 @@ internal object ReadingGame {
     }
 
     fun bossDamageMinutes(context: Context): Map<String, Int> =
-        parseBossDamageJson(prefs(context).getString(BOSS_DAMAGE_MAP, "").orEmpty())
+        parseBossIntMapJson(prefs(context).getString(BOSS_DAMAGE_MAP, "").orEmpty(), maxValue = 100_000)
+
+    fun bossDefeatCounts(context: Context): Map<String, Int> {
+        val p = prefs(context)
+        val stored = parseBossIntMapJson(p.getString(BOSS_DEFEAT_COUNTS, "").orEmpty(), maxValue = 10_000)
+        val defeatedSet = p.getStringSet(DEFEATED_BOSSES, emptySet()).orEmpty()
+        return bosses.associate { boss ->
+            val base = stored[boss.id] ?: 0
+            val count = if (boss.id in defeatedSet) maxOf(base, 1) else base
+            boss.id to count
+        }
+    }
 
     fun isBossDefeated(context: Context, bossId: String): Boolean {
         val valid = bosses.map { it.id }.toSet()
@@ -844,19 +918,29 @@ internal object ReadingGame {
         val p = prefs(context)
         val defeated = p.getStringSet(DEFEATED_BOSSES, emptySet()).orEmpty()
         val updated = bossDamageMinutes(context).toMutableMap()
-        var changed = false
+        val counts = parseBossIntMapJson(p.getString(BOSS_DEFEAT_COUNTS, "").orEmpty(), maxValue = 10_000).toMutableMap()
+        var damageChanged = false
+        var countsChanged = false
         for (boss in bosses) {
-            if (boss.id !in defeated) {
+            if (boss.id in defeated) {
+                if ((counts[boss.id] ?: 0) == 0) {
+                    counts[boss.id] = 1
+                    countsChanged = true
+                }
+            } else {
                 val prev = updated[boss.id] ?: 0
                 val next = (prev.toLong() + addedMinutes).coerceAtMost(100_000L).toInt()
                 if (next != prev) {
                     updated[boss.id] = next
-                    changed = true
+                    damageChanged = true
                 }
             }
         }
-        if (changed) {
-            p.edit(commit = true) { putString(BOSS_DAMAGE_MAP, encodeBossDamageJson(updated)) }
+        if (damageChanged || countsChanged) {
+            p.edit(commit = true) {
+                if (damageChanged) putString(BOSS_DAMAGE_MAP, encodeBossIntMapJson(updated, maxValue = 100_000))
+                if (countsChanged) putString(BOSS_DEFEAT_COUNTS, encodeBossIntMapJson(counts, maxValue = 10_000))
+            }
         }
     }
 
@@ -872,11 +956,14 @@ internal object ReadingGame {
         val p = prefs(context)
         val defeated = (p.getStringSet(DEFEATED_BOSSES, emptySet()).orEmpty() + boss.id).toSet()
         damageMap[boss.id] = maxOf(recorded, boss.targetMinutes)
+        val counts = parseBossIntMapJson(p.getString(BOSS_DEFEAT_COUNTS, "").orEmpty(), maxValue = 10_000).toMutableMap()
+        counts[boss.id] = ((counts[boss.id] ?: 0) + 1).coerceAtMost(10_000)
         val nextSparks = (sparks(context).toLong() + boss.rewardSparks.toLong())
             .coerceAtMost(MAX_SPARKS.toLong()).toInt()
         p.edit(commit = true) {
             putStringSet(DEFEATED_BOSSES, defeated)
-            putString(BOSS_DAMAGE_MAP, encodeBossDamageJson(damageMap))
+            putString(BOSS_DAMAGE_MAP, encodeBossIntMapJson(damageMap, maxValue = 100_000))
+            putString(BOSS_DEFEAT_COUNTS, encodeBossIntMapJson(counts, maxValue = 10_000))
             putInt(SPARKS, nextSparks)
         }
         ReadingRewards.addBonusXpMinutes(context, scaledXpMinutes(context, boss.rewardXpMinutes))
@@ -917,7 +1004,7 @@ internal object ReadingGame {
         )
     }
 
-    private fun parseBossDamageJson(raw: String): Map<String, Int> {
+    private fun parseBossIntMapJson(raw: String, maxValue: Int): Map<String, Int> {
         if (raw.isBlank()) return emptyMap()
         val valid = bosses.map { it.id }.toSet()
         val out = linkedMapOf<String, Int>()
@@ -927,7 +1014,7 @@ internal object ReadingGame {
             while (keys.hasNext()) {
                 val id = keys.next()
                 if (id in valid) {
-                    val v = obj.optInt(id, 0).coerceIn(0, 100_000)
+                    val v = obj.optInt(id, 0).coerceIn(0, maxValue)
                     if (v > 0) out[id] = v
                 }
             }
@@ -935,11 +1022,11 @@ internal object ReadingGame {
         return out
     }
 
-    private fun encodeBossDamageJson(map: Map<String, Int>): String {
+    private fun encodeBossIntMapJson(map: Map<String, Int>, maxValue: Int): String {
         val valid = bosses.map { it.id }.toSet()
         val obj = JSONObject()
         for ((k, v) in map) {
-            if (k in valid && v > 0) obj.put(k, v.coerceIn(0, 100_000))
+            if (k in valid && v > 0) obj.put(k, v.coerceIn(0, maxValue))
         }
         return obj.toString()
     }
@@ -1450,15 +1537,25 @@ internal object ReadingGame {
             .filterTo(linkedSetOf()) { it in validBosses }
         val mergedDefeatedBosses = (localDefeatedBosses + backupDefeatedBosses).toSet()
 
-        val localDamageMap = parseBossDamageJson(p.getString(BOSS_DAMAGE_MAP, "").orEmpty())
-        val backupDamageMap = parseBossDamageJson(readString(source, BOSS_DAMAGE_MAP))
+        val localDamageMap = parseBossIntMapJson(p.getString(BOSS_DAMAGE_MAP, "").orEmpty(), maxValue = 100_000)
+        val backupDamageMap = parseBossIntMapJson(readString(source, BOSS_DAMAGE_MAP), maxValue = 100_000)
         val mergedDamageMap = linkedMapOf<String, Int>()
         for (boss in bosses) {
             val best = maxOf(localDamageMap[boss.id] ?: 0, backupDamageMap[boss.id] ?: 0)
             val floored = if (boss.id in mergedDefeatedBosses) maxOf(best, boss.targetMinutes) else best
             if (floored > 0) mergedDamageMap[boss.id] = floored
         }
-        val mergedDamageJson = encodeBossDamageJson(mergedDamageMap)
+        val mergedDamageJson = encodeBossIntMapJson(mergedDamageMap, maxValue = 100_000)
+
+        val localDefeatCounts = parseBossIntMapJson(p.getString(BOSS_DEFEAT_COUNTS, "").orEmpty(), maxValue = 10_000)
+        val backupDefeatCounts = parseBossIntMapJson(readString(source, BOSS_DEFEAT_COUNTS), maxValue = 10_000)
+        val mergedDefeatCounts = linkedMapOf<String, Int>()
+        for (boss in bosses) {
+            val best = maxOf(localDefeatCounts[boss.id] ?: 0, backupDefeatCounts[boss.id] ?: 0)
+            val floored = if (boss.id in mergedDefeatedBosses) maxOf(best, 1) else best
+            if (floored > 0) mergedDefeatCounts[boss.id] = floored
+        }
+        val mergedDefeatCountsJson = encodeBossIntMapJson(mergedDefeatCounts, maxValue = 10_000)
 
         val mergedGiftDate = maxDateString(
             p.getString(DAILY_PET_GIFT_DATE, "").orEmpty(),
@@ -1511,6 +1608,7 @@ internal object ReadingGame {
             putStringSet(OWNED_AURAS, mergedOwnedAuras)
             putString(EQUIPPED_AURA, mergedAura)
             if (mergedDamageJson != "{}") putString(BOSS_DAMAGE_MAP, mergedDamageJson)
+            if (mergedDefeatCountsJson != "{}") putString(BOSS_DEFEAT_COUNTS, mergedDefeatCountsJson)
             if (mergedDefeatedBosses.isNotEmpty()) putStringSet(DEFEATED_BOSSES, mergedDefeatedBosses)
             for ((k, v) in mergedAchievements) putBoolean(k, v)
             for ((k, v) in mergedSecrets) putBoolean(k, v)

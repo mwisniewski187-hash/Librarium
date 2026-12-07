@@ -323,7 +323,7 @@ class ReadingGameTest {
     }
 
     @Test fun guildBossQuestsTrackDamageAndPreventDoubleVictoryClaims() {
-        assertEquals(3, ReadingGame.bosses.size)
+        assertEquals(4, ReadingGame.bosses.size)
         assertFalse(ReadingGame.isBossDefeated(context, "distraction_golem"))
         assertFalse(ReadingGame.claimBossVictory(context, "distraction_golem", 15L))
 

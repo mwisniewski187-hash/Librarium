@@ -3,6 +3,7 @@ package pl.librarium
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -17,8 +18,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
@@ -55,6 +60,7 @@ internal fun CompanionGallery(
     val equippedAccessory = remember(readerLevel, selectedPetLevel) {
         ReadingGame.equippedAccessory(context)
     }
+    var evoRevision by remember { mutableIntStateOf(0) }
     val wide = LocalConfiguration.current.screenWidthDp >= 720
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         PixelPanelSurface(
@@ -169,6 +175,9 @@ internal fun CompanionGallery(
                 val pet = ReadingRewards.petForLevel(unlock)
                 val available = unlock <= readerLevel
                 val selected = unlock == selectedPetLevel
+                val evoState = remember(unlock, evoRevision) {
+                    CompanionEvolution.stateFor(context, unlock)
+                }
                 val atmosphere = companionAtmospheres[pet.species]
                 val edge = when {
                     selected -> Color(0xFFF3CD8A)
@@ -290,13 +299,20 @@ internal fun CompanionGallery(
                                 }
                             }
 
+                            val portraitSize = if (wide) 135.dp else 121.dp
                             PremiumCompanionPortrait(
                                 pet = pet,
-                                modifier = Modifier.size(if (wide) 135.dp else 121.dp),
+                                modifier = Modifier.size(portraitSize),
                                 animated = false,
                                 reducedMotion = true,
                                 accessoryId = equippedAccessory
                             )
+                            if (available) {
+                                CompanionEvolutionStageOverlay(
+                                    stage = evoState.displayStage.stage,
+                                    modifier = Modifier.size(portraitSize)
+                                )
+                            }
 
                             if (!available) {
                                 Canvas(Modifier.matchParentSize()) {
@@ -352,6 +368,102 @@ internal fun CompanionGallery(
                             fontFamily = FontFamily.Monospace,
                             fontSize = 10.sp
                         )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .background(Color(0xFF281F3A))
+                                    .border(1.dp, Color(0xFFE5BC54))
+                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                            ) {
+                                Text(
+                                    evoState.displayStage.numeral,
+                                    color = Color(0xFFFFE594),
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 8.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                evoState.displayStage.titlePl,
+                                color = Color(0xFFE7DAF8),
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 8.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        PixelSegmentedProgress(
+                            fraction = evoState.progressToNext,
+                            segments = 8,
+                            activeColor = Color(0xFFE5BC54),
+                            trackColor = Color(0xFF151020),
+                            borderColor = edge.copy(alpha = 0.8f),
+                            modifier = Modifier.fillMaxWidth().height(10.dp)
+                        )
+                        Text(
+                            evoState.nextStage?.let { next ->
+                                "Więź ${evoState.bondXp}/${next.requiredBondXp} XP"
+                            } ?: "Więź ${evoState.bondXp} XP · MAX",
+                            color = Color.White.copy(alpha = 0.72f),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 8.sp,
+                            maxLines = 1
+                        )
+                        if (available && evoState.unlockedStage.stage >= 2) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                EvolutionStage.entries.forEach { stageOption ->
+                                    val stageUnlocked = stageOption.stage <= evoState.unlockedStage.stage
+                                    val activeForm = evoState.displayStage == stageOption
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .background(
+                                                when {
+                                                    activeForm -> Color(0xFF473412)
+                                                    stageUnlocked -> Color(0xFF281F3A)
+                                                    else -> Color(0xFF171322)
+                                                }
+                                            )
+                                            .border(
+                                                1.dp,
+                                                when {
+                                                    activeForm -> Color(0xFFF3CD8A)
+                                                    stageUnlocked -> Color(0xFF8C74B3)
+                                                    else -> Color(0xFF3E3552)
+                                                }
+                                            )
+                                            .semantics { role = Role.Button }
+                                            .clickable {
+                                                if (stageUnlocked && CompanionEvolution.setDisplayStage(context, unlock, stageOption.stage)) {
+                                                    evoRevision++
+                                                }
+                                            }
+                                            .padding(vertical = 4.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            stageOption.numeral,
+                                            color = when {
+                                                activeForm -> Color(0xFFFFEEBD)
+                                                stageUnlocked -> Color(0xFFE7DAF8)
+                                                else -> Color.White.copy(alpha = 0.35f)
+                                            },
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

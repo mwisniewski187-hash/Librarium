@@ -10,12 +10,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import pl.librarium.CompanionEvolution
 import pl.librarium.ReadingAlchemy
 import pl.librarium.ReadingGame
 import pl.librarium.ReadingRewards
+import pl.librarium.SanctuaryDailyEvent
+import pl.librarium.reader.EpubArchive
+import pl.librarium.reader.ReadingExpeditionStore
 import java.io.*
 import java.security.MessageDigest
-import pl.librarium.reader.EpubArchive
 import java.util.Locale
 import java.util.UUID
 import java.util.zip.ZipEntry
@@ -102,7 +105,7 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
                 .put("entry", name).put("size", file.length()).put("sha256", sha256(file)))
             files += file to name
         }
-        val manifest = JSONObject().put("app", "Librarium").put("version", 7)
+        val manifest = JSONObject().put("app", "Librarium").put("version", 8)
             .put("exportedAt", System.currentTimeMillis()).put("tables", snapshot)
             .put("files", list).put("preferences", savePreferences())
         val bytes = manifest.toString().toByteArray(Charsets.UTF_8)
@@ -138,7 +141,7 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
                         if (entry.name != "manifest.json") throw IOException("Brak nagłówka Librarium")
                         manifest = JSONObject(String(readBounded(zip, manifestLimit), Charsets.UTF_8))
                         val m = manifest!!
-                        if (m.optString("app") != "Librarium" || m.optInt("version") !in 1..7)
+                        if (m.optString("app") != "Librarium" || m.optInt("version") !in 1..8)
                             throw IOException("Nieobsługiwana wersja kopii")
                         val files = m.getJSONArray("files")
                         val bookRows = m.getJSONObject("tables").getJSONArray("books")
@@ -478,6 +481,9 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
             put(name, body)
         }
         put("reading_alchemy", ReadingAlchemy.prefsSnapshotJson(context))
+        put("companion_evolution", CompanionEvolution.prefsSnapshotJson(context))
+        put("reading_expeditions", ReadingExpeditionStore.prefsSnapshotJson(context))
+        put("sanctuary_events", SanctuaryDailyEvent.prefsSnapshotJson(context))
     }
 
     private fun restorePreferences(input: JSONObject, map: Map<String, String>) {
@@ -499,6 +505,15 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
         }
         input.optJSONObject("reading_alchemy")?.let { alchemyJson ->
             ReadingAlchemy.mergeBackupJson(context, alchemyJson)
+        }
+        input.optJSONObject("companion_evolution")?.let { evoJson ->
+            CompanionEvolution.restoreFromBackup(context, evoJson)
+        }
+        input.optJSONObject("reading_expeditions")?.let { expeditionJson ->
+            ReadingExpeditionStore.restoreFromBackup(context, expeditionJson)
+        }
+        input.optJSONObject("sanctuary_events")?.let { sanctuaryJson ->
+            SanctuaryDailyEvent.restoreFromBackup(context, sanctuaryJson)
         }
         val unlockedLevel = ReadingRewards.progress(
             ReadingRewards.totalEffectiveSeconds(context, mergedSeconds)

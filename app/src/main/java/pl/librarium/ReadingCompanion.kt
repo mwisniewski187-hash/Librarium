@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -41,7 +42,8 @@ internal fun CompanionPortrait(
     animated: Boolean = true,
     reducedMotion: Boolean = false,
     reactionKey: Int = 0,
-    accessoryId: String = ReadingGame.equippedAccessory(LocalContext.current)
+    accessoryId: String = ReadingGame.equippedAccessory(LocalContext.current),
+    evolutionStage: Int = CompanionEvolution.activeDisplayStage(LocalContext.current, pet.unlockLevel)
 ) {
     val motion = animated && !reducedMotion
     val jump = remember(pet.unlockLevel) { Animatable(0f) }
@@ -109,6 +111,9 @@ internal fun CompanionPortrait(
     val gear = remember(accessoryId) {
         if (accessoryId.isBlank()) null else PremiumMascotArt.gearLayer(accessoryId)
     }
+    val evoStageLayer = remember(evolutionStage) {
+        PremiumMascotArt.evolutionStageLayer(evolutionStage)
+    }
     val aura = remember(sprite.auraColor) { parsePixelColor(sprite.auraColor) }
 
     Canvas(modifier) {
@@ -138,6 +143,7 @@ internal fun CompanionPortrait(
             addAll(sprite.layers)
             if (ornament != null) add(ornament)
             if (gear != null) add(gear)
+            if (evoStageLayer != null) add(evoStageLayer)
         }
         for (layer in layers) {
             val isTailOrWing = layer.cssClass == "mascot-tail" || layer.cssClass == "mascot-wing"
@@ -148,37 +154,23 @@ internal fun CompanionPortrait(
                 isTailOrWing -> pixelBob + jumpPx
                 else -> pixelBob + jumpPx
             }
-            for (y in layer.rows.indices) {
-                val row = layer.rows[y]
-                if (isEyes && eyesClosed) {
-                    // Draw a single dark blink row in the middle of the eye band.
-                    if (y == 13) {
-                        var x = 0
-                        while (x < row.length) {
-                            if (row[x] != '.') {
-                                var end = x + 1
-                                while (end < row.length && row[end] != '.') end++
-                                drawPixel(x + dx, y + dy, Color(0xFF281F36), end - x)
-                                x = end
-                            } else x++
-                        }
+            if (isEyes && eyesClosed) {
+                // Draw a single dark blink row in the middle of the eye band.
+                val row = layer.rows.getOrNull(13)
+                if (row != null) {
+                    var x = 0
+                    while (x < row.length) {
+                        if (row[x] != '.') {
+                            var end = x + 1
+                            while (end < row.length && row[end] != '.') end++
+                            drawPixel(x + dx, 13 + dy, Color(0xFF281F36), end - x)
+                            x = end
+                        } else x++
                     }
-                    continue
                 }
-                var x = 0
-                while (x < row.length) {
-                    val ch = row[x]
-                    val hex = layer.palette[ch]
-                    if (hex == null) {
-                        x++
-                        continue
-                    }
-                    var end = x + 1
-                    while (end < row.length && row[end] == ch) end++
-                    drawPixel(x + dx, y + dy, parsePixelColor(hex), end - x)
-                    x = end
-                }
+                continue
             }
+            drawPixelLayer(layer, cell, offsetX, offsetY, dx, dy)
         }
 
         // Floating pixel heart when petted
@@ -193,6 +185,56 @@ internal fun CompanionPortrait(
             drawPixel(25, 7 - rise, heartColor, 3)
             drawPixel(26, 8 - rise, heartColor, 1)
         }
+    }
+}
+
+private fun DrawScope.drawPixelLayer(
+    layer: PremiumMascotArt.PixelLayer,
+    cell: Float,
+    offsetX: Float,
+    offsetY: Float,
+    dx: Int = 0,
+    dy: Int = 0
+) {
+    for (y in layer.rows.indices) {
+        val row = layer.rows[y]
+        var x = 0
+        while (x < row.length) {
+            val ch = row[x]
+            val hex = layer.palette[ch]
+            if (hex == null) {
+                x++
+                continue
+            }
+            var end = x + 1
+            while (end < row.length && row[end] == ch) end++
+            val gx = x + dx
+            val gy = y + dy
+            val w = end - x
+            if (gx + w > 0 && gx < 32 && gy in 0..31) {
+                drawRect(
+                    color = parsePixelColor(hex),
+                    topLeft = Offset(offsetX + gx * cell, offsetY + gy * cell),
+                    size = Size(w * cell + 0.4f, cell + 0.4f)
+                )
+            }
+            x = end
+        }
+    }
+}
+
+/** Static 32x32 evolution stage overlay (guild scroll/clasp or archmage crown & wings). */
+@Composable
+internal fun CompanionEvolutionStageOverlay(
+    stage: Int,
+    modifier: Modifier = Modifier
+) {
+    val layer = remember(stage) { PremiumMascotArt.evolutionStageLayer(stage) } ?: return
+    Canvas(modifier) {
+        val cell = size.minDimension / 32f
+        val offsetX = (size.width - cell * 32f) / 2f
+        val offsetY = (size.height - cell * 32f) / 2f
+        drawPixelLayer(layer, cell, offsetX, offsetY)
     }
 }
 
@@ -306,12 +348,16 @@ internal fun ReadingCompanionCard(
     val unlockedCount = level.level + ReadingRewards.unlockedPetsWithSparks(context).count { it > level.level }
     var collectionVisible by remember { mutableStateOf(false) }
     var petReaction by remember { mutableIntStateOf(0) }
+    var evoRefresh by remember { mutableIntStateOf(0) }
     var sleeping by remember { mutableStateOf(false) }
     val mood = remember(petReaction) { ReadingGame.petCareState(context).mood }
     val dialogue = remember(current.name, latestBookTitle, mood, streakDays) {
         ReadingGame.petDialogueLine(current.name, latestBookTitle, mood, streakDays)
     }
     val stage = ReadingGame.petEvolutionStage(level.level)
+    val evoState = remember(current.unlockLevel, petReaction, evoRefresh) {
+        CompanionEvolution.stateFor(context, current.unlockLevel)
+    }
     val auraId = remember(petReaction) { ReadingGame.equippedAura(context).id }
 
     val info: @Composable (Modifier) -> Unit = { infoModifier ->
@@ -384,6 +430,44 @@ internal fun ReadingCompanionCard(
                 "Jeszcze " + level.remainingMinutes + " min do kolejnego pupila",
                 fontSize = 10.sp,
                 color = scheme.onPrimaryContainer.copy(alpha = 0.88f)
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .background(Color(0xFF2C223E))
+                        .border(1.5.dp, Color(0xFFE5BC54))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        "${evoState.displayStage.numeral} · ${evoState.displayStage.titlePl}",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFFFE594)
+                    )
+                }
+                val bondLabel = evoState.nextStage?.let { next ->
+                    "Więź ${evoState.bondXp}/${next.requiredBondXp} XP"
+                } ?: "Więź ${evoState.bondXp} XP · MAX"
+                Text(
+                    bondLabel,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    color = scheme.onPrimaryContainer.copy(alpha = 0.88f)
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            PixelSegmentedProgress(
+                fraction = evoState.progressToNext,
+                segments = 10,
+                activeColor = Color(0xFFE5BC54),
+                trackColor = scheme.surfaceVariant,
+                borderColor = scheme.outline,
+                modifier = Modifier.fillMaxWidth().height(12.dp)
             )
             if (petReaction > 0) {
                 val reactions = when (current.species) {
@@ -466,6 +550,10 @@ internal fun ReadingCompanionCard(
                             petReaction++
                         }
                     )
+                    CompanionEvolutionStageOverlay(
+                        stage = evoState.displayStage.stage,
+                        modifier = Modifier.matchParentSize()
+                    )
                     PixelPetActivityProps(
                         showCrystal = stage >= 2,
                         modifier = Modifier.matchParentSize(),
@@ -521,7 +609,10 @@ internal fun ReadingCompanionCard(
 
     if (collectionVisible) {
         Dialog(
-            onDismissRequest = { collectionVisible = false },
+            onDismissRequest = {
+                collectionVisible = false
+                evoRefresh++
+            },
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
             PixelPanelSurface(
@@ -562,7 +653,10 @@ internal fun ReadingCompanionCard(
                         }
                         PixelRpgButton(
                             text = "Zamknij",
-                            onClick = { collectionVisible = false },
+                            onClick = {
+                                collectionVisible = false
+                                evoRefresh++
+                            },
                             icon = PixelIconKind.CLOSE,
                             primary = false
                         )
@@ -574,6 +668,7 @@ internal fun ReadingCompanionCard(
                             onChoose = { unlock ->
                                 onChoosePet(unlock)
                                 collectionVisible = false
+                                evoRefresh++
                             }
                         )
                     }

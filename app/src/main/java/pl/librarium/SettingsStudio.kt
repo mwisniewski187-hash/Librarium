@@ -57,6 +57,7 @@ import com.github.skydoves.colorpicker.compose.HsvColorPicker
 import com.github.skydoves.colorpicker.compose.rememberColorPickerController
 import pl.librarium.data.BookReview
 import pl.librarium.data.LocalBook
+import pl.librarium.data.LocalCoverThumbnails
 import pl.librarium.data.ReadingInsights
 import pl.librarium.network.CatalogCredentialsStore
 import pl.librarium.reader.AmbientSoundPreset
@@ -422,6 +423,8 @@ internal fun SettingsStudio(
     uiPalette: Int = 0, onUiPalette: (Int) -> Unit = {},
     uiSkin: AppUiSkin = AppUiSkin.PIXEL_GRIMOIRE,
     onUiSkin: (AppUiSkin) -> Unit = {},
+    pixelCovers16Bit: Boolean? = null,
+    onPixelCovers16Bit: ((Boolean) -> Unit)? = null,
     rewardLevel: ReaderLevel = ReadingRewards.progress(0L),
     readingSeconds: Long, dailySeconds: List<Long>, onImport: () -> Unit,
     dictionaryEntries: Int = 0, onDictionaryImport: () -> Unit = {},
@@ -449,6 +452,10 @@ internal fun SettingsStudio(
     val prefs = remember(ctx) { ctx.getSharedPreferences("reader_settings", Context.MODE_PRIVATE) }
     val goals = remember(ctx) { ctx.getSharedPreferences("reading_goals", Context.MODE_PRIVATE) }
     val wide = LocalConfiguration.current.screenWidthDp >= 880
+    var localPixelCovers by remember(ctx) {
+        mutableStateOf(LocalCoverThumbnails.isPixelCoversEnabled(ctx))
+    }
+    val effectivePixelCovers = pixelCovers16Bit ?: localPixelCovers
     var tab by remember { mutableStateOf(StudioTab.READER) }
     var palette by remember { mutableIntStateOf(prefs.getInt("mode", 0).coerceIn(0, 6)) }
     var customBg by remember { mutableIntStateOf(prefs.getInt("customBg", 0xFFFCFBF7.toInt())) }
@@ -1118,6 +1125,42 @@ internal fun SettingsStudio(
                                     )
                                     Text("Tryb ciemny", modifier = Modifier.weight(1f))
                                     PixelRpgSwitch(checked = darkMode, onCheckedChange = onDarkMode)
+                                }
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    PixelIcon16(
+                                        kind = PixelIconKind.GRID,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        secondaryTint = MaterialTheme.colorScheme.tertiary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Okładki 16-bit (SNES/GBA)",
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 13.sp
+                                        )
+                                        Text(
+                                            text = if (effectivePixelCovers) {
+                                                "Kwantyzacja SNES/GBA z ditherem 2×2 i pikselowym grzbietem"
+                                            } else {
+                                                "Oryginalne okładki w wysokiej rozdzielczości"
+                                            },
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    PixelRpgSwitch(
+                                        checked = effectivePixelCovers,
+                                        onCheckedChange = { enabled ->
+                                            localPixelCovers = enabled
+                                            LocalCoverThumbnails.setPixelCoversEnabled(ctx, enabled)
+                                            onPixelCovers16Bit?.invoke(enabled)
+                                        }
+                                    )
                                 }
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                                 Row(
@@ -2168,7 +2211,7 @@ internal fun SettingsStudio(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Librarium 0.48 · Alchemia i Kronika",
+                            text = "Librarium 0.49 · Ewolucja i Wyprawa",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant

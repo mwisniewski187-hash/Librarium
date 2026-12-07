@@ -67,13 +67,14 @@ internal fun ReadingClubPanel(
     val activeBuffs = remember(revision) { ReadingAlchemy.activeBuffs(context) }
     val shieldCount = remember(revision) { ReadingAlchemy.streakShieldCount(context) }
     val boostCharges = remember(revision) { ReadingAlchemy.sparksBoostCharges(context) }
+    val epochDay = today.toEpochDay()
+    val dailyEncounter = remember(revision, epochDay) {
+        SanctuaryDailyEvent.todayEncounter(context, epochDay)
+    }
     val claimGift: () -> Unit = {
-        val gift = ReadingGame.claimDailyPetGift(context, today)
+        val msg = handleDailyGiftClaim(context, pet.unlockLevel, today)
         revision++
-        if (gift.claimed) {
-            PixelSfxEngine.play(context, SfxTone.GIFT_CHIME)
-            toast = "Dar Chowańca: +${gift.sparksAwarded} ✦ i +${gift.xpMinutesAwarded} min XP!"
-        }
+        if (msg != null) toast = msg
     }
 
     PixelPanelSurface(
@@ -330,14 +331,8 @@ internal fun ReadingClubPanel(
                                 onPetTap = {
                                     sleeping = false
                                     petReaction++
-                                    PixelSfxEngine.play(context, SfxTone.PET_PURR)
-                                    val res = ReadingGame.petPet(context, today)
+                                    toast = handlePetAction(context, pet, today, includeMood = false)
                                     revision++
-                                    toast = if (res.xpMinutesAwarded > 0) {
-                                        "Pogłaskano pupila! +${res.xpMinutesAwarded} min XP"
-                                    } else {
-                                        "Pupil mruczy z radości!"
-                                    }
                                 }
                             )
                             PetTryOnStrip(
@@ -361,19 +356,20 @@ internal fun ReadingClubPanel(
                                 onPet = {
                                     sleeping = false
                                     petReaction++
-                                    PixelSfxEngine.play(context, SfxTone.PET_PURR)
-                                    val res = ReadingGame.petPet(context, today)
+                                    toast = handlePetAction(context, pet, today, includeMood = true)
                                     revision++
-                                    toast = if (res.xpMinutesAwarded > 0) {
-                                        "Pogłaskano pupila! +${res.xpMinutesAwarded} min XP"
-                                    } else {
-                                        "Pupil się cieszy! Humor ${res.state.mood}%"
-                                    }
                                 },
                                 onFeed = {
                                     sleeping = false
                                     petReaction++
                                     val res = ReadingGame.feedPet(context, today)
+                                    if (res.success) {
+                                        CompanionEvolution.awardBondXp(
+                                            context,
+                                            pet.unlockLevel,
+                                            if (res.usedFreeTreat) 6 else 4
+                                        )
+                                    }
                                     revision++
                                     toast = if (res.success) {
                                         val kind = if (res.usedFreeTreat) "Darmowy przysmak" else "Przysmak (-5 ✦)"
@@ -383,6 +379,15 @@ internal fun ReadingClubPanel(
                                     }
                                 },
                                 onToggleSleep = { sleeping = !sleeping }
+                            )
+                            SanctuaryDailyEventCard(
+                                event = dailyEncounter,
+                                onPickChoice = { choice ->
+                                    handleSanctuaryChoice(context, pet.unlockLevel, choice, epochDay)?.let { msg ->
+                                        revision++
+                                        toast = msg
+                                    }
+                                }
                             )
                             AlchemyLabSection(
                                 sparks = sparks,
@@ -523,6 +528,7 @@ internal fun ReadingClubPanel(
                                 }
                             )
                             GuildBossChallengesSection(
+                                context = context,
                                 bossState = bossState,
                                 onClaimVictory = { boss ->
                                     if (ReadingGame.claimBossVictory(context, boss.id, stats.lifetimeMinutes)) {
@@ -598,6 +604,10 @@ internal fun ReadingClubScreen(
     val activeBuffs = remember(revision) { ReadingAlchemy.activeBuffs(context) }
     val shieldCount = remember(revision) { ReadingAlchemy.streakShieldCount(context) }
     val boostCharges = remember(revision) { ReadingAlchemy.sparksBoostCharges(context) }
+    val epochDay = today.toEpochDay()
+    val dailyEncounter = remember(revision, epochDay) {
+        SanctuaryDailyEvent.todayEncounter(context, epochDay)
+    }
 
     Column(
         modifier = modifier
@@ -718,26 +728,17 @@ internal fun ReadingClubScreen(
                     zoomed = zoomed,
                     giftAvailable = giftReady,
                     onClaimGift = {
-                        val gift = ReadingGame.claimDailyPetGift(context, today)
+                        val msg = handleDailyGiftClaim(context, currentPet.unlockLevel, today)
                         revision++
                         onStateChanged()
-                        if (gift.claimed) {
-                            PixelSfxEngine.play(context, SfxTone.GIFT_CHIME)
-                            toast = "Dar Chowańca: +${gift.sparksAwarded} ✦ i +${gift.xpMinutesAwarded} min XP!"
-                        }
+                        if (msg != null) toast = msg
                     },
                     onPetTap = {
                         sleeping = false
                         petReaction++
-                        PixelSfxEngine.play(context, SfxTone.PET_PURR)
-                        val res = ReadingGame.petPet(context, today)
+                        toast = handlePetAction(context, currentPet, today, includeMood = true)
                         revision++
                         onStateChanged()
-                        toast = if (res.xpMinutesAwarded > 0) {
-                            "Pogłaskano ${currentPet.name}! +${res.xpMinutesAwarded} min XP · Humor ${res.state.mood}%"
-                        } else {
-                            "${currentPet.name} merda z radości! Humor ${res.state.mood}%"
-                        }
                     }
                 )
 
@@ -765,20 +766,21 @@ internal fun ReadingClubScreen(
                     onPet = {
                         sleeping = false
                         petReaction++
-                        PixelSfxEngine.play(context, SfxTone.PET_PURR)
-                        val res = ReadingGame.petPet(context, today)
+                        toast = handlePetAction(context, currentPet, today, includeMood = true)
                         revision++
                         onStateChanged()
-                        toast = if (res.xpMinutesAwarded > 0) {
-                            "Pogłaskano ${currentPet.name}! +${res.xpMinutesAwarded} min XP · Humor ${res.state.mood}%"
-                        } else {
-                            "${currentPet.name} cieszy się z Twojej uwagi! Humor ${res.state.mood}%"
-                        }
                     },
                     onFeed = {
                         sleeping = false
                         petReaction++
                         val res = ReadingGame.feedPet(context, today)
+                        if (res.success) {
+                            CompanionEvolution.awardBondXp(
+                                context,
+                                currentPet.unlockLevel,
+                                if (res.usedFreeTreat) 6 else 4
+                            )
+                        }
                         revision++
                         onStateChanged()
                         toast = if (res.success) {
@@ -880,6 +882,16 @@ internal fun ReadingClubScreen(
 
         when (selectedTab) {
             0 -> {
+                SanctuaryDailyEventCard(
+                    event = dailyEncounter,
+                    onPickChoice = { choice ->
+                        handleSanctuaryChoice(context, currentPet.unlockLevel, choice, epochDay)?.let { msg ->
+                            revision++
+                            onStateChanged()
+                            toast = msg
+                        }
+                    }
+                )
                 RoomAtmosphereSelector(
                     selected = atmosphere,
                     onSelect = { next ->
@@ -1017,6 +1029,7 @@ internal fun ReadingClubScreen(
                     }
                 )
                 GuildBossChallengesSection(
+                    context = context,
                     bossState = bossState,
                     onClaimVictory = { boss ->
                         if (ReadingGame.claimBossVictory(context, boss.id, stats.lifetimeMinutes)) {
@@ -1360,6 +1373,7 @@ private fun QuestsList(
 
 @Composable
 private fun GuildBossChallengesSection(
+    context: Context,
     bossState: GuildBossState,
     onClaimVictory: (BossQuest) -> Unit
 ) {
@@ -1420,7 +1434,7 @@ private fun GuildBossChallengesSection(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        PixelBossPortrait(
+                        BossPixelSprite(
                             bossId = boss.id,
                             defeated = entry.defeated,
                             modifier = Modifier.size(56.dp)
@@ -1513,6 +1527,8 @@ private fun GuildBossChallengesSection(
                 }
             }
         }
+        Spacer(Modifier.height(6.dp))
+        BossBestiarySection(context = context, bossState = bossState)
     }
 }
 
@@ -1770,145 +1786,57 @@ private fun PixelRelicIcon(
     }
 }
 
-private val BOSS_GOLEM_GRID = listOf(
-    "....11111111....",
-    "...1222222221...",
-    "..122332233221..",
-    "..122442244221..",
-    "..122222222221..",
-    ".11222555522211.",
-    "1221225665221221",
-    "1231225555221321",
-    "1221222222221221",
-    "111.12233221.111",
-    "....12222221....",
-    "....12211221....",
-    "...1221..1221...",
-    "...1221..1221...",
-    "..11111..11111..",
-    "................"
-)
+private fun handleDailyGiftClaim(
+    context: Context,
+    petUnlockLevel: Int,
+    today: java.time.LocalDate
+): String? {
+    val gift = ReadingGame.claimDailyPetGift(context, today)
+    if (!gift.claimed) return null
+    CompanionEvolution.awardBondXp(context, petUnlockLevel, 10)
+    PixelSfxEngine.play(context, SfxTone.GIFT_CHIME)
+    return "Dar Chowańca: +${gift.sparksAwarded} ✦, +${gift.xpMinutesAwarded} min XP i +10 więzi!"
+}
 
-private val BOSS_DRAGON_GRID = listOf(
-    "..5..........5..",
-    "..55..1111..55..",
-    "...5122222215...",
-    "..112232232211..",
-    ".12224422442221.",
-    ".12222222222221.",
-    "1221226666221221",
-    "12.1266556621.21",
-    "1..1226666221..1",
-    "...1222552221...",
-    "....12255221....",
-    "...1221..1221...",
-    "...1221..1221...",
-    "..1551....1551..",
-    "................",
-    "................"
-)
-
-private val BOSS_ARCHMAGE_GRID = listOf(
-    "......1111......",
-    ".....122221.....",
-    "....12233221..5.",
-    "...1222222221565",
-    "..11111111111.5.",
-    "...177777771..4.",
-    "..17744774471.4.",
-    "..17777777771.4.",
-    "..12225555221.4.",
-    ".12222255222214.",
-    ".12212222221214.",
-    ".12.12255221.14.",
-    "....12222221..4.",
-    "...1222222221.4.",
-    "...1111111111...",
-    "................"
-)
-
-@Composable
-private fun PixelBossPortrait(
-    bossId: String,
-    defeated: Boolean,
-    modifier: Modifier = Modifier
-) {
-    val grid = when (bossId) {
-        "distraction_golem" -> BOSS_GOLEM_GRID
-        "oblivion_archmage" -> BOSS_ARCHMAGE_GRID
-        else -> BOSS_DRAGON_GRID
+private fun handlePetAction(
+    context: Context,
+    pet: ReaderPet,
+    today: java.time.LocalDate,
+    includeMood: Boolean
+): String {
+    PixelSfxEngine.play(context, SfxTone.PET_PURR)
+    val res = ReadingGame.petPet(context, today)
+    if (res.xpMinutesAwarded > 0) {
+        CompanionEvolution.awardBondXp(context, pet.unlockLevel, 4)
+        return if (includeMood) {
+            "Pogłaskano ${pet.name}! +${res.xpMinutesAwarded} min XP · +4 więzi · Humor ${res.state.mood}%"
+        } else {
+            "Pogłaskano pupila! +${res.xpMinutesAwarded} min XP · +4 więzi"
+        }
     }
-    val palette = when (bossId) {
-        "distraction_golem" -> mapOf(
-            '1' to Color(0xFF1A1E2B),
-            '2' to Color(0xFF68728C),
-            '3' to Color(0xFF94A0BE),
-            '4' to Color(0xFF5CE8FF),
-            '5' to Color(0xFF39A6C8),
-            '6' to Color(0xFFD6FFFF)
-        )
-        "oblivion_archmage" -> mapOf(
-            '1' to Color(0xFF161028),
-            '2' to Color(0xFF472C75),
-            '3' to Color(0xFF6B48A8),
-            '4' to Color(0xFFE5BC54),
-            '5' to Color(0xFFE67AFF),
-            '6' to Color(0xFF8CE8FF),
-            '7' to Color(0xFF1F1638)
-        )
-        else -> mapOf(
-            '1' to Color(0xFF280D16),
-            '2' to Color(0xFFC83546),
-            '3' to Color(0xFFEA5B64),
-            '4' to Color(0xFFFFEA78),
-            '5' to Color(0xFFE5BC54),
-            '6' to Color(0xFFF08A3C)
-        )
+    return if (includeMood) {
+        "${pet.name} cieszy się z Twojej uwagi! Humor ${res.state.mood}%"
+    } else {
+        "Pupil mruczy z radości!"
     }
-    Canvas(
-        modifier
-            .background(if (defeated) Color(0xFF1C3028) else Color(0xFF241722))
-            .border(2.dp, if (defeated) Color(0xFF58C88C) else Color(0xFFE5BC54))
-    ) {
-        val unit = size.minDimension / 16f
-        val ox = (size.width - unit * 16f) / 2f
-        val oy = (size.height - unit * 16f) / 2f
+}
 
-        // Subtle pixel checkerboard dungeon backdrop
-        for (y in 0 until 16) {
-            for (x in 0 until 16) {
-                if ((x + y) % 2 == 0) {
-                    drawRect(
-                        color = Color.White.copy(alpha = 0.04f),
-                        topLeft = Offset(ox + x * unit, oy + y * unit),
-                        size = Size(unit, unit)
-                    )
-                }
-            }
-        }
-
-        for (y in grid.indices) {
-            val row = grid[y]
-            for (x in row.indices) {
-                val baseColor = palette[row[x]] ?: continue
-                val drawColor = if (defeated) baseColor.copy(alpha = 0.55f) else baseColor
-                drawRect(
-                    color = drawColor,
-                    topLeft = Offset(ox + x * unit, oy + y * unit),
-                    size = Size(unit + 0.4f, unit + 0.4f)
-                )
-            }
-        }
-        if (defeated) {
-            // Crisp diagonal pixel victory slash
-            for (i in 2..13) {
-                drawRect(
-                    color = Color(0xFF58C88C),
-                    topLeft = Offset(ox + i * unit, oy + (15 - i) * unit),
-                    size = Size(unit * 1.4f, unit * 1.4f)
-                )
-            }
-        }
+private fun handleSanctuaryChoice(
+    context: Context,
+    petUnlockLevel: Int,
+    choice: DailyEventChoice,
+    epochDay: Long
+): String? {
+    val resolution = SanctuaryDailyEvent.resolveChoice(context, choice.id, epochDay) ?: return null
+    if (resolution.bondXpAwarded > 0) {
+        CompanionEvolution.awardBondXp(context, petUnlockLevel, resolution.bondXpAwarded)
+    }
+    PixelSfxEngine.play(context, SfxTone.GIFT_CHIME)
+    return buildString {
+        append("Sanktuarium: ${resolution.choice.labelPl}")
+        if (resolution.sparksAwarded > 0) append(" · +${resolution.sparksAwarded} ✦")
+        if (resolution.bondXpAwarded > 0) append(" · +${resolution.bondXpAwarded} więzi")
+        if (resolution.bossDamageAwarded > 0) append(" · +${resolution.bossDamageAwarded} dmg")
     }
 }
 

@@ -49,8 +49,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -97,6 +99,7 @@ import pl.librarium.data.CatalogWishlistItem
 import pl.librarium.data.LibraryBackup
 import pl.librarium.data.LibraryDb
 import pl.librarium.data.LocalBook
+import pl.librarium.data.LocalCoverThumbnails
 import pl.librarium.data.PixelQuoteCardExporter
 import pl.librarium.data.ReaderNote
 import pl.librarium.data.ReadingInsights
@@ -143,6 +146,16 @@ private val IMPORT_MIME_TYPES = arrayOf(
     "application/octet-stream",
     "*/*"
 )
+
+internal val LocalPixelCovers16Bit = compositionLocalOf { true }
+
+private fun claimHomeDailyPetGift(context: android.content.Context, petUnlockLevel: Int) {
+    val gift = ReadingGame.claimDailyPetGift(context)
+    if (gift.claimed) {
+        CompanionEvolution.awardBondXp(context, petUnlockLevel, 10)
+        PixelSfxEngine.play(context, SfxTone.GIFT_CHIME)
+    }
+}
 
 private val Brass = Color(0xFFD4A74A)
 private val ParchmentInk = Color(0xFFF6E7CE)
@@ -479,6 +492,7 @@ private fun LibrariumApp(
     }
     var equippedRelics by remember { mutableStateOf(ReadingGame.equippedRelics(context)) }
     var equippedAura by remember { mutableStateOf(ReadingGame.equippedAura(context)) }
+    var pixelCovers16Bit by remember { mutableStateOf(LocalCoverThumbnails.isPixelCoversEnabled(context)) }
     var clubRefreshKey by remember { mutableIntStateOf(0) }
     var stateRevision by remember { mutableIntStateOf(0) }
     var levelToCelebrate by remember { mutableIntStateOf(0) }
@@ -543,6 +557,7 @@ private fun LibrariumApp(
         selectedPetLevel = ReadingRewards.selectedPet(context, level)
         equippedRelics = ReadingGame.equippedRelics(context)
         equippedAura = ReadingGame.equippedAura(context)
+        pixelCovers16Bit = LocalCoverThumbnails.isPixelCoversEnabled(context)
         dictionaryCount = db.dictionarySize()
         stateRevision++
         onReloadTheme()
@@ -550,6 +565,13 @@ private fun LibrariumApp(
     fun celebrateBookFinished(target: LocalBook, awardedFinish: Boolean, playVictorySfx: Boolean = true) {
         if (playVictorySfx) {
             PixelSfxEngine.play(context, SfxTone.BOOK_VICTORY)
+        }
+        if (awardedFinish) {
+            CompanionEvolution.awardBondXp(
+                context,
+                ReadingRewards.petForLevel(selectedPetLevel).unlockLevel,
+                25
+            )
         }
         val xpMult = ReadingAlchemy.xpMultiplier(context)
         val finishXp = if (awardedFinish) {
@@ -755,6 +777,11 @@ private fun LibrariumApp(
                 val sessionMinutes = elapsedSeconds / 60
                 if (sessionMinutes > 0) {
                     ReadingGame.recordBossReadingProgress(context, sessionMinutes)
+                    CompanionEvolution.awardBondXp(
+                        context,
+                        ReadingRewards.petForLevel(selectedPetLevel).unlockLevel,
+                        sessionMinutes * 2
+                    )
                 }
                 val dailyGoal = context.getSharedPreferences("reading_goals", android.content.Context.MODE_PRIVATE)
                     .getInt("daily_minutes", 30).coerceAtLeast(1)
@@ -768,6 +795,11 @@ private fun LibrariumApp(
                 val finishedAwarded = db.readingStatuses()[current.id] == ReadingStatus.FINISHED &&
                     ReadingGame.recordBookFinished(context, current.id)
                 if (finishedAwarded) {
+                    CompanionEvolution.awardBondXp(
+                        context,
+                        ReadingRewards.petForLevel(selectedPetLevel).unlockLevel,
+                        25
+                    )
                     PixelSfxEngine.play(context, SfxTone.BOOK_VICTORY)
                 }
                 val nextEffective = ReadingRewards.totalEffectiveSeconds(context) { db.readingTimeSeconds() }
@@ -799,6 +831,11 @@ private fun LibrariumApp(
                 val oldLevel = ReadingRewards.progress(rewardedSeconds).level
                 val currentChapter = db.allBooks().firstOrNull { it.id == current.id }?.chapter ?: current.chapter
                 if (ReadingGame.recordChapterCompleted(context, current.id, currentChapter)) {
+                    CompanionEvolution.awardBondXp(
+                        context,
+                        ReadingRewards.petForLevel(selectedPetLevel).unlockLevel,
+                        6
+                    )
                     val nextEffective = ReadingRewards.totalEffectiveSeconds(context) { db.readingTimeSeconds() }
                     val nextLevel = ReadingRewards.progress(nextEffective).level
                     val unlockedSecrets = ReadingGame.checkAndUnlockSecret(
@@ -824,6 +861,11 @@ private fun LibrariumApp(
                 val oldLevel = ReadingRewards.progress(rewardedSeconds).level
                 val awardedXp = ReadingGame.completeFocusSession(context, minutes)
                 val awardedSparks = ReadingGame.focusSparksReward(minutes)
+                CompanionEvolution.awardBondXp(
+                    context,
+                    ReadingRewards.petForLevel(selectedPetLevel).unlockLevel,
+                    minutes.coerceAtLeast(1) * 2
+                )
                 val nextEffective = ReadingRewards.totalEffectiveSeconds(context) { db.readingTimeSeconds() }
                 val nextLevel = ReadingRewards.progress(nextEffective).level
                 val unlockedSecrets = ReadingGame.checkAndUnlockSecret(
@@ -971,6 +1013,7 @@ private fun LibrariumApp(
                     }
                 }
             ) { padding ->
+                CompositionLocalProvider(LocalPixelCovers16Bit provides pixelCovers16Bit) {
                 Box(Modifier.fillMaxSize().padding(padding)) {
                     val reducedMotion = context.getSharedPreferences(
                         "reader_settings", android.content.Context.MODE_PRIVATE
@@ -993,6 +1036,11 @@ private fun LibrariumApp(
                             reducedMotion = reducedMotion,
                             equippedRelicsCount = equippedRelics.size,
                             equippedAura = equippedAura,
+                            pixelCovers16Bit = pixelCovers16Bit,
+                            onPixelCovers16Bit = { enabled ->
+                                pixelCovers16Bit = enabled
+                                LocalCoverThumbnails.setPixelCoversEnabled(context, enabled)
+                            },
                             onOpen = { reading = it },
                             onImport = { picker.launch(IMPORT_MIME_TYPES) },
                             remove = { db.deleteBook(it); refresh() },
@@ -1107,6 +1155,11 @@ private fun LibrariumApp(
                             onUiPalette = onUiPalette,
                             uiSkin = uiSkin,
                             onUiSkin = onUiSkin,
+                            pixelCovers16Bit = pixelCovers16Bit,
+                            onPixelCovers16Bit = { enabled ->
+                                pixelCovers16Bit = enabled
+                                LocalCoverThumbnails.setPixelCoversEnabled(context, enabled)
+                            },
                             rewardLevel = rewardLevel,
                             readingSeconds = db.readingTimeSeconds(),
                             dailySeconds = dailySeries,
@@ -1369,6 +1422,7 @@ private fun LibrariumApp(
                         }
                     }
                 }
+            }
             }
         }
         val celebratingBook = bookToCelebrate
@@ -1738,10 +1792,7 @@ private fun CompanionMiniBar(
                             selected = true,
                             leadingIcon = PixelIconKind.SPARK,
                             onClick = {
-                                val gift = ReadingGame.claimDailyPetGift(context)
-                                if (gift.claimed) {
-                                    PixelSfxEngine.play(context, SfxTone.GIFT_CHIME)
-                                }
+                                claimHomeDailyPetGift(context, pet.unlockLevel)
                                 petReaction++
                                 onPetStateChanged()
                             }
@@ -2035,10 +2086,7 @@ internal fun ContinueReadingCard(
                                         .background(Color(0xFF281F36))
                                         .border(1.5.dp, Color(0xFFE5BC54))
                                         .clickable {
-                                            val gift = ReadingGame.claimDailyPetGift(context)
-                                            if (gift.claimed) {
-                                                PixelSfxEngine.play(context, SfxTone.GIFT_CHIME)
-                                            }
+                                            claimHomeDailyPetGift(context, pet.unlockLevel)
                                             petReaction++
                                             onPetStateChanged()
                                         }
@@ -2454,6 +2502,8 @@ internal fun LibraryScreen(
     reducedMotion: Boolean = false,
     equippedRelicsCount: Int = 0,
     equippedAura: PetAura = PetAura.NONE,
+    pixelCovers16Bit: Boolean? = null,
+    onPixelCovers16Bit: ((Boolean) -> Unit)? = null,
     onOpen: (LocalBook) -> Unit,
     onImport: () -> Unit,
     remove: (LocalBook) -> Unit,
@@ -2470,6 +2520,16 @@ internal fun LibraryScreen(
     val libraryContext = androidx.compose.ui.platform.LocalContext.current
     val libraryPrefs = remember(libraryContext) {
         libraryContext.getSharedPreferences("library_view", android.content.Context.MODE_PRIVATE)
+    }
+    var localPixelCovers by remember(libraryContext) {
+        mutableStateOf(LocalCoverThumbnails.isPixelCoversEnabled(libraryContext))
+    }
+    val effectivePixelCovers = pixelCovers16Bit ?: localPixelCovers
+    fun togglePixelCovers() {
+        val next = !effectivePixelCovers
+        localPixelCovers = next
+        LocalCoverThumbnails.setPixelCoversEnabled(libraryContext, next)
+        onPixelCovers16Bit?.invoke(next)
     }
     var sort by remember {
         mutableStateOf(
@@ -2569,6 +2629,7 @@ internal fun LibraryScreen(
         }
         context.startActivity(Intent.createChooser(intent, "Eksportuj notatki"))
     }
+    CompositionLocalProvider(LocalPixelCovers16Bit provides effectivePixelCovers) {
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val shelfInnerWidthDp = ((maxWidth.coerceAtMost(1390.dp).value) - (if (wide) 72f else 40f) - 24f).coerceAtLeast(180f)
         val spineRows = remember(filtered, shelfInnerWidthDp) {
@@ -2839,7 +2900,8 @@ internal fun LibraryScreen(
                     }
                     Spacer(Modifier.height(8.dp))
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = if (wide) Modifier.fillMaxWidth()
+                        else Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -2869,7 +2931,12 @@ internal fun LibraryScreen(
                                 }
                             }
                         }
-                        Spacer(Modifier.weight(1f))
+                        if (wide) Spacer(Modifier.weight(1f))
+                        PixelRpgChip(
+                            label = if (effectivePixelCovers) "16-bit" else "Oryg.",
+                            selected = effectivePixelCovers,
+                            onClick = { togglePixelCovers() }
+                        )
                         PixelRpgButton(
                             text = if (multiSelect) "Anuluj wybór" else "Zaznacz",
                             onClick = {
@@ -3049,6 +3116,7 @@ internal fun LibraryScreen(
                                     Box {
                                         LocalBookCover(
                                             book = book,
+                                            pixelCovers16Bit = effectivePixelCovers,
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .aspectRatio(0.71f)
@@ -3174,6 +3242,7 @@ internal fun LibraryScreen(
                                 }
                                 LocalBookCover(
                                     book = book,
+                                    pixelCovers16Bit = effectivePixelCovers,
                                     modifier = Modifier
                                         .width(61.dp)
                                         .height(86.dp)
@@ -3410,6 +3479,7 @@ internal fun LibraryScreen(
             }
         }
     }
+    }
 
     if (showCollections) CollectionManagementDialog(
         collections = collections,
@@ -3479,13 +3549,17 @@ internal fun LibraryScreen(
 
 /** Crisp, asynchronous, offline covers with Coil's image memory cache and 16-bit procedural fallback. */
 @Composable
-internal fun LocalBookCover(book: LocalBook, modifier: Modifier) {
+internal fun LocalBookCover(
+    book: LocalBook,
+    modifier: Modifier,
+    pixelCovers16Bit: Boolean = LocalPixelCovers16Bit.current
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val lastModified = remember(book.filePath) { java.io.File(book.filePath).lastModified() }
     val cachedCover by produceState<java.io.File?>(
-        initialValue = null, book.filePath, book.format, lastModified
+        initialValue = null, book.filePath, book.format, lastModified, pixelCovers16Bit
     ) {
-        value = pl.librarium.data.LocalCoverThumbnails.get(context, book)
+        value = LocalCoverThumbnails.get(context, book, pixelized = pixelCovers16Bit)
     }
     Box(modifier) {
         BookCover(

@@ -1,5 +1,40 @@
 # Historia zmian Librarium
 
+## 0.49.0-evolution-expedition — Ewolucja Towarzysza 2.0, Wyprawy Czytelnicze, Okładki 16-bit SNES/GBA, Bestiariusz 4 Bossów i Zdarzenie w Sanktuarium (07.12.2026)
+
+### Najważniejsze nowości (`versionCode = 49`)
+1. **Ewolucja Towarzysza 2.0 i System Więzi (`CompanionEvolution.kt`, `PremiumMascotArt.kt`, `ReadingCompanion.kt`, `CompanionGallery.kt`, `ReadingClubPanel.kt`, `MainActivity.kt`):**
+   - 3 stadia ewolucji per chowaniec oparte o punkty więzi (`bondXp`): **Stadium I** (`0 XP` — *Młody Chowaniec*), **Stadium II** (`120 XP` — *Strażnik Ksiąg*, premia `+10%` do łupów z wypraw) oraz **Stadium III** (`360 XP` — *Astralny Mistrz*).
+   - Automatyczne naliczanie więzi (`CompanionEvolution.awardBondXp`) za czytane minuty (`+2 XP/min`), ukończone rozdziały (`+6 XP`), sesje Focus (`+2 XP/min`), ukończenie tomu (`+25 XP`), głaskanie (`+4 XP`), karmienie (`+6/+4 XP`), dzienny dar (`+10 XP`), wyprawy czytelnicze i zdarzenia w Sanktuarium.
+   - Warstwa pixel-art 32×32 (`evolutionStageLayer` w `PremiumMascotArt.kt` i nakładka `CompanionEvolutionStageOverlay`) na portrecie towarzysza, pasek więzi `PixelSegmentedProgress` oraz przełącznik odblokowanych form `I / II / III` (`setDisplayStage`) w Bestiariuszu `CompanionGallery`.
+2. **Wyprawy Czytelnicze w Czytniku (`ReadingExpedition.kt`, `ExpeditionHudBar.kt`, `ReaderScreen.kt`):**
+   - 4 presety wypraw focusowych: **15 min · Zwiad**, **25 min · Wyprawa**, **45 min · Głęboki Loch** oraz **Do końca rozdziału** (`UNTIL_CHAPTER`).
+   - Przycisk **„Wyprawa”** w pasku narzędzi czytnika (oraz w menu overflow) otwierający `ExpeditionPickerDialog`, zarządzanie stanem `activeExpedition` + `pendingExpeditionLoot` i 1-sekundowy ticker w `LaunchedEffect` działający wyłącznie na pierwszym planie (`paused == false`, deterministyczny dla `reducedMotion = true`).
+   - Zwijana 1 tapnięciem listwa `ReaderExpeditionStrip` u dołu `ReaderScreen` (nie zasłania tekstu) z kamienną ścieżką lochu i maszerującym chowańcem; po ukończeniu czasu lub rozdziału naliczenie bonusu `+10%` dla stadium `>= 2`, zapis w `ReadingExpeditionStore`, przyznanie Iskier, Więzi i obrażeń Bossa, dźwięk `SfxTone.CHEST_OPEN` oraz modal `ExpeditionChestDialog`.
+3. **16-bitowa Pixelizacja Okładek SNES/GBA (`PixelCoverFilter.kt`, `LocalCoverThumbnails.kt`, `MainActivity.kt`, `SettingsStudio.kt`):**
+   - Czysto bitmapowy pipeline (`PixelCoverFilter.pixelize16Bit`): skalowanie proporcjonalne, kwantyzacja 8 poziomów RGB z ditherem Bayera 2×2, powiększenie nearest-neighbor (`isFilterBitmap = false`), 3-pasmowy grzbiet księgi i złoto-ciemne nity w narożnikach; bezstratny cache `_px16.png` obok oryginalnego `.jpg`.
+   - Kompaktowy 1-tap przełącznik **`16-bit` / `Oryg.` ** w pasku półki biblioteki oraz zsynchronizowany przełącznik **„Okładki 16-bit (SNES/GBA)”** w `Ustawienia -> Wygląd`.
+4. **Bestiariusz 4 Bossów & Codzienne Zdarzenie w Sanktuarium (`ReadingGame.kt`, `BossBestiaryArt.kt`, `SanctuaryDailyEvent.kt`, `ReadingClubPanel.kt`):**
+   - Dodano 4. Bossa Gildii: **Lewiatan Bezsenności** (*Pożeracz Niedokończonych Rozdziałów*, `480 min`, `120✦`, `100 XP`, min. poz. `6`) oraz pełny katalog `bestiaryCatalog()` ze słabościami, lore, trofeami i licznikiem pokonań `bossDefeatCounts`.
+   - W sekcji Bossów w `ReadingClubPanel` zastąpiono stare portrety nowymi sprite'ami 24×24 `BossPixelSprite` i umieszczono poniżej `BossBestiarySection`.
+   - Codzienne zdarzenie `SanctuaryDailyEventCard` (3 archetypy rotowane przez `epochDay % 3`: *Wędrowny Kupiec Zwojów*, *Tajemnicza Skrzynia Run*, *Zagadka Mędrca*) w sekcji Sanktuarium z blokadą 1×/dzień, nagrodami Iskier, Więzi i obrażeń Bossów oraz dźwiękiem `SfxTone.GIFT_CHIME`.
+5. **Backup JSON v8, Wersjonowanie i Podpora Wizualna `edition49`:**
+   - Wersja manifestu `LibraryBackup` podbita z `7` na **`8`** (akceptuje `1..8`), z eksportem i bezpiecznym scalaniem (`max`) dla `companion_evolution`, `reading_expeditions`, `sanctuary_events` i `library_view` oraz nowymi testami round-trip v8 w `LibraryBackupTest.kt`.
+   - Wersja aplikacji podbita do `versionCode = 49`, `versionName = "0.49.0-evolution-expedition"`, etykiety `LIBRARIUM • v0.49` oraz stopka `"Librarium 0.49 · Ewolucja i Wyprawa"`.
+   - Zaktualizowano `scripts/verify_visual.py` oraz zestaw bazowy `app/src/test/snapshots/edition49/` (`edition49.sha256`).
+
+### Zweryfikowana jakość (`07.12.2026`, lokalny build Windows)
+- `gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:recordRoborazziDebug`: **BUILD SUCCESSFUL**
+- Testy jednostkowe JVM / Robolectric: **58 zestawów XML, 228 testów — 228 PASS**, `0` failures, `0` errors, `0` skipped
+- Android Lint (`lint-results-debug.xml`): **0 błędów, 0 ostrzeżeń** (`LINT issues: 0`) oraz **0 ostrzeżeń kompilatora Kotlin**
+- Roborazzi (`scripts/verify_visual.py` + `edition49.sha256`): **15/15 PASS** (20 wygenerowanych plików PNG, zestaw `edition49/` przejrzany wzrokowo)
+- APK debug (`app/build/outputs/apk/debug/app-debug.apk`): **65 527 809 B**, SHA-256 `55d071a434d8b13d38f1f5f7e98e6d5b227a38002d989a646b97ed6c0f9479a3`, `apksigner verify`: **Verifies** (v2 scheme, `CN=Android Debug`, cert SHA-256 `891b599e78b4bb53ef0bdada4d459432081021f237d7064d69510faab463b170`)
+
+### Elementy `NOT TESTED`
+- Fizyczny tablet ~13″ i telefon (ewolucja towarzysza I/II/III i nakładki na ekranie, wyprawy czytelnicze i `ExpeditionChestDialog` na żywo w czytniku, pixelizacja okładek 16-bit na realnych plikach EPUB/PDF/CBZ i przełącznik `16-bit`/`Oryg.`, Codzienne Zdarzenie w Sanktuarium, Bestiariusz 4 Bossów, dźwięki `AudioTrack` w `PixelSfxEngine`).
+- Żywe logowanie do Z-Library, pobieranie z kluczem członkowskim Anna’s Archive, pomiary luster w sieci na żywo i bramki Cloudflare.
+- Żywa synchronizacja WebDAV z serwerem, przywracanie backupu v8 z danymi produkcyjnymi na tablecie oraz podpis release keystore.
+
 ## 0.48.0-alchemy-chronicle — Pracownia Alchemii RPG, Dźwięki 8-bit Chiptune SFX, Kronika Tomów, Karty Cytatów PNG i Katalogi 3.0 (20.11.2026)
 
 ### Najważniejsze nowości (`versionCode = 48`)
