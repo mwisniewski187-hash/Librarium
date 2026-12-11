@@ -2,9 +2,9 @@
 
 ## Changes
 - User-initiated offline ZIP export and restore using Android Storage Access Framework.
-- Versioned manifest.json first; snapshot of tables: books, bookmarks, reader_notes, reading_sessions, collections and collection_books, plus whitelisted preferences, EPUB/PDF files.
+- Versioned manifest.json first; snapshot of tables: books, bookmarks, reader_notes, reading_sessions, collections, collection_books, book_tags and dictionary_entries, plus whitelisted preferences (`settings.darkUi`, `settings.uiPalette`, `reader_settings`, `reading_goals`, `library_shelf`, `library_view`, `reading_rewards`) and EPUB/PDF files.
 - Book content bounded to 150 MiB each, 1 GiB total archive. The importer checks exact lengths and SHA-256 before touching the library.
-- Restore performs **merge only**, never deletes existing books. Already-present files are deduplicated by hash; missing notes, bookmarks, sessions, collections and favorites are merged. New book files are removed if the SQLite transaction rolls back.
+- Restore performs **merge only**, never deletes existing books. Already-present files are deduplicated by hash; missing notes, bookmarks, sessions, collections and favorites are merged. Companion/gamification rewards (`reading_rewards`) merge monotonically (`lifetime_credited_seconds = max`, `spark_balance = max` idempotently without re-crediting milestones, union of owned room items, achievements and quest claims; `uiPalette` clamped to unlocked level). New book files are removed if the SQLite transaction rolls back.
 - Network source domains, credentials and transient setup flags are not exported.
 - Tablet and phone: Ustawienia → Biblioteka → Zapisz kopię / Przywróć kopię.
 - Robolectric tests: round-trip, idempotent second import and tampered archive rejection.

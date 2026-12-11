@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   screenshots:
-    name: Six approved native Compose screenshots
+    name: Eight reviewed native Compose screenshots
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -31,7 +31,7 @@ jobs:
           set -o pipefail
           mkdir -p build-logs
           gradle --no-daemon --stacktrace :app:recordRoborazziDebug 2>&1 | tee build-logs/roborazzi-record.log
-      - name: Pixel-perfect comparison with committed references
+      - name: Compare native screenshots to reviewed Edition 31 SHA-256 baselines
         shell: bash
         run: |
           set -euo pipefail
@@ -44,8 +44,9 @@ jobs:
           name: Librarium-natywne-UI-Roborazzi
           path: |
             app/src/test/snapshots/*.png
+            app/src/test/snapshots/edition31.sha256
             app/build/outputs/roborazzi/*.png
             app/build/outputs/roborazzi/diffs/*.png
             build-logs/roborazzi-record.log
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 3

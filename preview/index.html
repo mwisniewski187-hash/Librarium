@@ -2,7 +2,7 @@
 <html lang="pl">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Librarium 0.10 — Reader Studio | podgląd interaktywny</title>
+<title>Librarium 0.33 — rytm czytania i ostatnie książki | podgląd</title>
 <style>
 :root{font-family:Inter,"Segoe UI",system-ui,-apple-system,sans-serif;font-size:14px;color-scheme:light;--bg:#f5f5f0;--panel:#fffefa;--panel2:#f0f1e9;--ink:#24372f;--muted:#67796d;--line:#dfe5db;--accent:#9b7642;--forest:#244536;--forestText:#fffef7;--faint:#edf1e9;--shadow:0 10px 40px rgba(31,49,40,.06)}
 :root[data-app-theme="dark"]{color-scheme:dark;--bg:#141c19;--panel:#1e2a24;--panel2:#27352c;--ink:#f3f1e9;--muted:#afc1b2;--line:#36473c;--accent:#d8bc88;--forest:#2e4d3c;--forestText:#fffef7;--faint:#28352c;--shadow:0 10px 45px rgba(0,0,0,.18)}
@@ -39,11 +39,222 @@
 @media(max-width:1100px){.sidebar{width:64px;flex-basis:64px;padding:22px 8px}.brand{margin:0 0 27px}.brand>div:last-child,.side-caption,.navbtn b,.side-end{display:none}.navbtn{justify-content:center}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.shelf{grid-template-columns:repeat(4,minmax(0,1fr))}.topbar{padding:0 20px}}
 @media(max-width:760px){.intro{flex-wrap:wrap}.shell{border:0;border-radius:0;height:calc(100dvh - 120px);min-height:620px}.content{padding:25px 15px}.hero{padding:15px;gap:12px}.cover.feature{height:131px;width:89px;flex-basis:89px}.hero h2{font-size:21px}.hero p{font-size:10px}.shelf{grid-template-columns:repeat(2,minmax(0,1fr))}.setting-layout{grid-template-columns:1fr}.setting-menu{position:static;display:flex;overflow:auto}.setting-menu button{white-space:nowrap}.book-spread{grid-template-columns:1fr}.paperpage:nth-child(2){display:none}.reader-drawer{position:absolute;inset:0 0 0 auto;max-width:90%;width:90%;z-index:5;box-shadow:-10px 0 30px #0003}.top-actions .pill{display:none}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+
+/* Release 0.16: native-inspired whole-book reading timeline */
+.reader-timeline{padding:8px clamp(17px,3vw,38px) 3px;border-top:1px solid var(--paper-rule);background:var(--paper);flex-shrink:0}
+.reader-timeline-header{display:flex;justify-content:space-between;align-items:center;gap:14px;color:var(--paper-muted);font-size:9px;font-weight:700;letter-spacing:1.2px}
+.reader-timeline-header strong{color:var(--paper-ink);font-size:13px;letter-spacing:0}
+.reader-timeline input[type=range]{width:100%;display:block;height:24px;margin:0;accent-color:var(--reader-accent);cursor:pointer}
+.reader-timeline small{font-size:10px;color:var(--paper-muted);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.reader.focus .reader-timeline{display:none}
+
+/* Editorial Edition 31 — visual design mirrors native Android chrome. */
+:root{
+ --bg:#f3f0e8;--panel:#fffbf3;--panel2:#e7e1d6;--ink:#191d23;
+ --muted:#777770;--line:#d9d3c9;--accent:#d95238;--forest:#191d23;
+ --forestText:#fff;--faint:#eee9df;--shadow:0 8px 22px #191d2314
+}
+:root[data-app-theme="dark"]{
+ --bg:#14171d;--panel:#22262d;--panel2:#333840;--ink:#f0efea;
+ --muted:#b5b6bb;--line:#42454f;--accent:#ffa181;--forest:#30343c;
+ --forestText:#fff;--faint:#333840
+}
+body{background:#e3dfd6}
+.intro b{color:#191d23;font-weight:400}
+.intro button{border-color:#b9b2a7;background:#f8f5ed;border-radius:3px;color:#191d23}
+.shell{border:4px solid #191d23;border-radius:5px;box-shadow:0 18px 45px #191d2326}
+.sidebar{background:#191d23;border:0;color:#fff;padding:31px 19px 20px}
+.brand strong{color:#fff;font-weight:800;letter-spacing:1.7px}
+.brand small{color:#ffffff83;font-size:7px}
+.mark{height:43px;width:43px;border-radius:2px;box-shadow:none;background:#d95238;color:#fff;font:32px Georgia,serif}
+.brand{margin-bottom:41px}
+.side-caption{color:#ffffff70;font-size:9px;margin:23px 10px 12px}
+.navbtn{color:#ffffffa9;border-radius:1px;padding:13px 10px;font-size:13px}
+.navbtn span{color:#ffa181}
+.navbtn.active{color:white;background:#ffffff1a;border-left:3px solid #d95238}
+.side-end{color:#ffffff76;border-color:#ffffff2b}
+.topbar{background:var(--bg);border-color:#191d2326;height:65px}
+.crumb{color:var(--ink);font-weight:700;letter-spacing:1.1px;text-transform:uppercase;font-size:10px}
+.top-actions .pill{border-radius:2px;background:var(--panel2)}
+.avatar{border-radius:2px;background:#d95238}
+.content{padding-top:31px}
+.eyebrow{color:var(--accent);font-size:10px}
+.headline{font:normal clamp(34px,3.5vw,46px)/1.08 Georgia,serif;letter-spacing:-1.5px}
+.sub{padding-bottom:18px;border-bottom:1px solid var(--line)}
+.hero{background:linear-gradient(90deg,#191d23 0 73%,#d95238 73% 100%);border-radius:3px;
+ gap:18px;padding:24px 30px;min-height:247px;justify-content:space-between}
+.hero:before{content:"";position:absolute;left:0;top:0;bottom:0;width:7px;background:#d95238}
+.hero:after{display:none}
+.hero-copy{order:1;flex:1;min-width:0}
+.hero>.cover.feature{order:2}
+.hero-label{color:#ffbea9}
+.hero h2{font-size:clamp(23px,3vw,34px);margin-top:12px}
+.hero p,.hero small{color:#b4b7bb}
+.progress{border-radius:0;background:#ffffff38}
+.progress i{background:#ffad93}
+.btn{border-radius:3px}
+.btn.light{background:#ffad93;color:#191d23}
+.btn.ghost{border-radius:3px}
+.iconbtn{border-radius:3px}
+.metric{border-radius:0;background:transparent;padding:17px;border-color:var(--line)}
+.metric .symbol{background:none;color:#d95238;font-size:15px;height:20px;width:22px;margin:0 0 8px}
+.metric b{font:normal 31px Georgia,serif;color:var(--ink)}
+.metric small{text-transform:uppercase;letter-spacing:1px;font-size:9px}
+.section-title{margin-top:30px;border-bottom:1px solid var(--line);padding-bottom:12px}
+.section-title h2{font-size:31px}
+.search,.select{border-radius:3px}
+.segmented{border-radius:3px}
+.segmented button{border-radius:2px}
+.chip{border-radius:3px}
+.chip.sel{background:#d95238;border-color:#d95238;color:white}
+.cover{border-radius:2px;align-items:flex-start;justify-content:space-between;text-align:left;
+ padding:13px 12px;box-shadow:4px 6px 10px #0002,inset 6px 0 0 #ffad93;
+ border-right:8px solid #ffad93}
+.cover:after{display:none}
+.cover .imprint{font-weight:800;color:#ffbb9c;letter-spacing:1.2px}
+.cover .ornament{display:none}
+.cover .book-title{font-size:clamp(14px,1.35vw,22px);margin:0;text-align:left;line-height:1.15}
+.cover .book-author{font-size:9px;color:#ffd4be}
+.book .tinyprogress{border-radius:0}
+.book .tinyprogress i{background:#d95238}
+.panel,.settings-section,.setting-menu{border-radius:3px}
+.panel h3{border-left:4px solid #d95238;padding-left:12px}
+.setting-menu button,.swatch,.select{border-radius:2px}
+.setting-menu button.sel{border-left:3px solid #d95238}
+.settings-section{border-top:4px solid #d95238}
+.switch.on{background:#d95238}
+.range{accent-color:#d95238}
+.toast{background:#191d23;border-radius:2px}
+@media(max-width:760px){
+ .hero{gap:11px;padding:17px}
+ .hero .cover.feature{width:84px;flex-basis:84px;height:130px}
+ .hero h2{font-size:20px}
+}
+
+
+/* Librarium 0.32 / Balanced Library — visual companion to native Compose. */
+:root{
+ --bg:#f3f5f9;--panel:#ffffff;--panel2:#eaf0f7;--ink:#19283d;
+ --muted:#65738b;--line:#dce3ee;--accent:#7696cd;--forest:#425f91;
+ --forestText:#ffffff;--faint:#e2eaf9;--shadow:0 14px 28px #23395513
+}
+:root[data-app-theme="dark"]{
+ --bg:#131d2c;--panel:#1c2a40;--panel2:#2b3d55;--ink:#eff3fa;
+ --muted:#bac6d5;--line:#374960;--accent:#bdccf4;--forest:#4a6797;
+ --forestText:#f8faff;--faint:#304765;--shadow:0 14px 29px #0003
+}
+body{background:#e9edf4}
+.shell{border:4px solid #243958;border-radius:20px;box-shadow:0 22px 55px #22395c36}
+.sidebar{background:linear-gradient(180deg,#243c60,#192940);border:0;
+ color:#fff;padding:27px 17px 20px}
+.brand{margin-bottom:42px}
+.brand strong{font:700 19px Georgia,serif;letter-spacing:0;color:white}
+.brand small{color:#d3dff0;font-size:9px}
+.mark{background:linear-gradient(135deg,#9db8e7,#6689c4);border-radius:13px;
+ color:#203657;box-shadow:none;font:29px Georgia,serif}
+.side-caption{color:#c8d5e7;font-size:10px}
+.navbtn{color:#d2deef;border-radius:15px;padding:14px 12px;margin:3px 0}
+.navbtn span{color:#c6dbfc}
+.navbtn.active{background:#ffffff27;color:white;border:0}
+.side-end{color:#cbd8eb;border-color:#ffffff33;background:#ffffff16;
+ border-radius:15px;padding:17px 12px;font-size:10px}
+.topbar{background:var(--bg);border-bottom:1px solid var(--line)}
+.crumb{letter-spacing:.5px;font-size:11px}
+.avatar{background:var(--forest);border-radius:12px}
+.top-actions .pill{border-radius:13px}
+.headline{font:500 clamp(32px,3vw,41px) Georgia,serif;letter-spacing:-.8px}
+.sub{border:0;padding:0}
+.eyebrow{color:var(--forest)}
+.hero{background:linear-gradient(105deg,#1c3252,#355481 60%,#5475a8);
+ border-radius:22px;padding:27px 35px;gap:26px;min-height:250px}
+.hero:before{display:none}
+.hero:after{display:block;border-color:#ffffff22;right:-90px;top:-170px}
+.hero-label{color:#dfebff}
+.hero h2{font-size:32px}
+.hero p,.hero small{color:#d9e5f5}
+.hero>.cover.feature{box-shadow:7px 12px 22px #10203777}
+.progress{background:#ffffff35;border-radius:6px}
+.progress i{background:#c7d9f8}
+.btn{background:#425f91;color:#fff;border-radius:12px;box-shadow:0 3px 10px #425f9126}
+.btn.light{background:#eef3fc;color:#203657}
+.btn.ghost{border-radius:12px}
+.iconbtn{border-radius:12px}
+.metric{background:var(--panel);border-radius:17px;padding:17px;border-color:var(--line);
+ box-shadow:0 4px 16px #223b5710}
+.metric .symbol{height:34px;width:34px;border-radius:11px;
+ background:var(--faint);color:var(--forest);margin-bottom:9px}
+.metric b{font:700 24px system-ui,sans-serif;color:var(--ink)}
+.metric small{font-size:11px;text-transform:none;letter-spacing:0}
+.section-title{border:0;padding:0;margin-top:31px}
+.section-title h2{font-size:27px}
+.search,.select{border-radius:12px}
+.search{background:var(--panel);box-shadow:0 3px 11px #2239580e}
+.segmented{border-radius:12px}
+.segmented button{border-radius:10px}
+.chip{border-radius:30px}
+.chip.sel{background:#425f91;border-color:#425f91}
+.cover{border-radius:8px;text-align:left;align-items:flex-start;
+ background-color:#273c60;padding:12px;
+ border-right:5px solid #b9c9ee;box-shadow:4px 8px 16px #0002;
+}
+.cover:after{display:none}
+.cover .imprint{color:#c9d9f3}
+.cover .ornament{display:none}
+.cover .book-title{font-size:clamp(13px,1.3vw,19px);line-height:1.17}
+.cover .book-author{color:#c9d9f3}
+.shelf{gap:17px 14px}
+.book{background:var(--panel);padding:10px;border:1px solid var(--line);
+ border-radius:17px;box-shadow:0 4px 13px #2439580b}
+.book b{font-size:15px}
+.book .tinyprogress i{background:#7696cd}
+.panel,.settings-section,.setting-menu{border-radius:18px;
+ box-shadow:0 4px 14px #2439580b;border-color:var(--line)}
+.panel h3{border:0;padding:0}
+.setting-menu button{border-radius:12px}
+.setting-menu button.sel{background:var(--faint);border:0}
+.settings-section{border:1px solid var(--line)}
+.switch.on{background:#5a79ae}
+.range{accent-color:#5a79ae}
+.swatch,.select{border-radius:11px}
+.toast{background:#243c60;border-radius:12px}
+@media(max-width:760px){
+ .hero{gap:12px;padding:18px}
+ .hero h2{font-size:22px}
+ .hero .cover.feature{width:89px;flex-basis:89px}
+}
+
+
+.reading-rhythm{margin-top:17px;padding:20px;border-radius:19px;border:1px solid var(--line);
+  background:var(--panel);box-shadow:0 4px 15px #2439580d}
+.rhythm-title{display:flex;justify-content:space-between;align-items:center}
+.rhythm-title h3{margin:0;font:22px Georgia,serif;color:var(--ink)}
+.rhythm-title p{font-size:11px;color:var(--muted);margin:5px 0}
+.rhythm-icon{font-size:23px;color:#526e9d}
+.reading-bars{display:flex;gap:8px;margin:15px 0 13px;align-items:end}
+.reading-day{flex:1;text-align:center;min-width:0}
+.reading-day strong{display:block;font-size:10px;color:var(--muted);margin-bottom:5px}
+.reading-track{height:54px;border-radius:7px;background:var(--panel2);display:flex;align-items:end;overflow:hidden}
+.reading-track i{display:block;width:100%;border-radius:6px}
+.reading-day span{font-size:10px;color:var(--muted);display:block;margin-top:5px}
+.rhythm-foot{border-top:1px solid var(--line);padding-top:11px;display:flex;
+ justify-content:space-between;gap:10px;font-size:11px;color:var(--muted)}
+.rhythm-foot b{color:var(--ink)}
+.recent-demo{display:flex;gap:12px;overflow-x:auto;padding:3px 0 8px}
+.recent-card{display:flex;gap:12px;align-items:center;min-width:213px;width:213px;height:125px;appearance:none;text-align:left;font:inherit;
+ padding:10px;background:var(--panel);border:1px solid var(--line);border-radius:16px;
+ cursor:pointer;box-shadow:0 4px 15px #2439580c}
+.recent-card .cover{width:70px;height:100px;flex:0 0 70px}
+.recent-card .cover .book-title{font-size:11px}
+.recent-card>div:last-child{display:flex;flex-direction:column;align-self:stretch;flex:1;min-width:0}
+.recent-card b{font-size:12px;line-height:1.35;max-height:50px;overflow:hidden;color:var(--ink)}
+.recent-card small{color:var(--muted);font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.recent-card span{margin-top:auto;color:#526e9d;font-size:10px;font-weight:700}
+
 </style>
 </head>
 <body>
-<div class="intro"><div><b>Librarium <em style="font:normal 13px system-ui;color:#6c756e"> / Reader Experience 0.10</em></b><div><span>Podgląd UI 0.10 · tablet 13″ · symulacja, nie Android</span></div></div><div style="display:flex;gap:9px"><button id="toggle-device">▣ Tablet / telefon</button><button id="reset-demo">↺ Przywróć ustawienia</button></div></div>
-<div class="shell" id="shell"><aside class="sidebar"><div class="brand"><div class="mark">L</div><div><strong>LIBRARIUM</strong><small>PERSONAL READING SPACE</small></div></div><div class="side-caption">CZYTELNIA</div><div id="nav-main"></div><div class="side-caption">NARZĘDZIA</div><div id="nav-extra"></div><div class="side-end">READER EXPERIENCE 0.10<br>WERSJA INTERAKTYWNA<br>Przechowywanie ustawień lokalne</div></aside><section class="workspace"><header class="topbar"><div class="crumb" id="breadcrumb">Moja biblioteka / Wszystkie książki</div><div class="top-actions"><span class="pill">✧ Tryb tabletowy 13″</span><button class="iconbtn" id="quick-theme" title="Przełącz motyw aplikacji">☾</button><div class="avatar">L</div></div></header><main class="main" id="view"></main></section></div>
+<div class="intro"><div><b>Librarium <em style="font:normal 13px system-ui;color:#777770"> / Reading Experience 0.33</em></b><div><span>Podgląd UI 0.33 · tablet 13″ · symulacja, nie Android</span></div></div><div style="display:flex;gap:9px"><button id="toggle-device">▣ Tablet / telefon</button><button id="reset-demo">↺ Przywróć ustawienia</button></div></div>
+<div class="shell" id="shell"><aside class="sidebar"><div class="brand"><div class="mark">L</div><div><strong>LIBRARIUM</strong><small>TWÓJ CZYTNIK</small></div></div><div class="side-caption">CZYTELNIA</div><div id="nav-main"></div><div class="side-caption">NARZĘDZIA</div><div id="nav-extra"></div><div class="side-end">BALANCED LIBRARY 0.32<br>WERSJA INTERAKTYWNA<br>Przechowywanie ustawień lokalne</div></aside><section class="workspace"><header class="topbar"><div class="crumb" id="breadcrumb">Moja biblioteka / Wszystkie książki</div><div class="top-actions"><span class="pill">✧ Tryb tabletowy 13″</span><button class="iconbtn" id="quick-theme" title="Przełącz motyw aplikacji">☾</button><div class="avatar">L</div></div></header><main class="main" id="view"></main></section></div>
 <script>
 (()=>{
 const root=document.documentElement, shell=document.getElementById('shell'),view=document.getElementById('view');
@@ -64,7 +275,7 @@ const passages=[
 ['Dobra typografia jest niewidzialną częścią historii. Nie przyciąga uwagi do siebie, lecz pozwala skupić ją na zdaniach.', 'Kiedy tablet obraca się do pionu, rozkładówka zmienia się w pojedynczą stronę. Odstępy pozostają harmonijne, a tekst sam znajduje nowe miejsce.', 'Motyw nocny nie powinien być po prostu czarnym ekranem z białymi literami. Odpowiednio dobrany kontrast pomaga utrzymać czytelność także podczas długiej lektury.', 'A gdy znów przyjdzie dzień, wystarczy jeden ruch, aby wrócić do papierowej bieli.'],
 ['Czytnik powinien podążać za czytelnikiem, nie odwrotnie. Gesty, dotknięcia krawędzi i przyciski klawiatury są tylko różnymi sposobami wykonania tego samego, prostego ruchu.', 'W prywatnej bibliotece każda książka ma swoje miejsce. Pozostaje tam również zapamiętana strona, notatka i zakładka.', 'Przewróć kartkę i zobacz delikatny cień przechodzący przez środek rozkładówki. Możesz wyłączyć animację, gdy wolisz natychmiastowe przejścia.', 'Na koniec zostaje najprostsza czynność: czytanie.']
 ];
-const initial={adaptive:true,customProfile:null,pdfCrop:0,appTheme:'light',paper:'paper',font:20,leading:1.76,tracking:0,margin:36,columns:2,fontFamily:'Georgia',animation:'leaf',duration:660,focus:false,progress:true,bookmark:false,tab:'library',settingTab:'reader',filter:'Wszystkie',sort:'Ostatnio czytane',grid:true,search:'',book:null,page:0,drawer:'',device:'tablet',source:'Gutenberg',dailyGoal:30,brightness:100,autoNight:false,tapZones:true,volumeButtons:true,hyphenation:true,contrast:true,notifications:false,ttsSpeed:1,readProgress:36,notes:[]};
+const initial={adaptive:true,customProfile:null,pdfCrop:0,appTheme:'light',paper:'paper',font:20,leading:1.76,tracking:0,margin:36,columns:2,fontFamily:'Georgia',animation:'slide',duration:350,focus:false,progress:true,bookmark:false,tab:'library',settingTab:'reader',filter:'Wszystkie',sort:'Ostatnio czytane',grid:true,search:'',book:null,page:0,drawer:'',device:'tablet',source:'Wszystkie',dailyGoal:30,brightness:100,autoNight:false,tapZones:true,volumeButtons:true,hyphenation:true,contrast:true,notifications:false,ttsSpeed:1,readProgress:36,notes:[]};
 let saved={};try{saved=JSON.parse(localStorage.getItem('librarium-v09')||'{}')||{}}catch(e){};let s={...initial,...saved,tab:'library',book:null,drawer:'',focus:false};let animating=false;
 function persist(){const {tab,book,drawer,focus,search,...data}=s;try{localStorage.setItem('librarium-v09',JSON.stringify(data))}catch(e){}}
 const html=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -75,8 +286,22 @@ const headings={library:'Biblioteka / Wszystkie książki',discover:'Odkrywaj / 
 function nav(){const entries=[['library','▤','Biblioteka'],['discover','⌕','Odkrywaj'],['downloads','⇩','Pobieranie'],['notes','▧','Notatki i zakładki'],['stats','◷','Statystyki']];const extras=[['settings','⚙','Ustawienia']];const mk=([id,ico,name])=>`<button class="navbtn ${s.tab===id&&!s.book?'active':''}" data-tab="${id}"><span>${ico}</span><b>${name}</b></button>`;document.getElementById('nav-main').innerHTML=entries.map(mk).join('');document.getElementById('nav-extra').innerHTML=extras.map(mk).join('')}
 function item(b){return `<button class="book" data-book="${b.id}">${cover(b)}<div class="book-meta"><b>${html(b.t)}</b><small>${html(b.a)} · ${b.type}</small><div class="tinyprogress"><i style="width:${b.p}%"></i></div></div></button>`}
 function shelf(){const q=s.search.toLowerCase();let books=booklist.filter(b=>(s.filter==='Wszystkie'||s.filter==='Czytane'&&b.p>0||s.filter==='Nieprzeczytane'&&b.p===0||s.filter===b.type)&&`${b.t} ${b.a}`.toLowerCase().includes(q));if(s.sort==='Tytuł A–Z')books.sort((a,b)=>a.t.localeCompare(b.t,'pl'));if(s.sort==='Autor A–Z')books.sort((a,b)=>a.a.localeCompare(b.a,'pl'));return books.length?`<div class="shelf ${!s.grid?'list':''}" id="book-shelf">${books.map(item).join('')}</div>`:`<div class="empty">Nie znaleziono książek pasujących do filtrów.</div>`}
-function library(){return `<div class="content">${title('TWOJA PRZESTRZEŃ DO CZYTANIA','Dzień dobry, czytelniku.','Wszystkie historie, które mają swoje miejsce na Twojej półce.')}<section class="hero">${cover(booklist[1],true)}<div class="hero-copy"><div class="hero-label">KONTYNUUJ LEKTURĘ</div><h2>Duma i uprzedzenie</h2><p>Jane Austen · rozdział 12 z 61</p><button class="btn light" data-book="1">Czytaj dalej &nbsp; →</button><div class="progress"><i style="width:68%"></i></div><small>68% książki · 2 godz. 18 min pozostało (demo)</small></div></section><div class="cards"><div class="metric"><div class="symbol">▤</div><b>8</b><small>Książek w bibliotece</small></div><div class="metric"><div class="symbol">◷</div><b>42 min</b><small>Dzisiaj (demo)</small></div><div class="metric"><div class="symbol">✦</div><b>4 dni</b><small>Seria czytania (demo)</small></div><div class="metric"><div class="symbol">◒</div><b>3</b><small>Rozpoczęte książki</small></div></div><div class="section-title"><h2>Twoja półka</h2><small>Układ zoptymalizowany dla tabletu 13″</small></div><div class="toolbar"><label class="search">⌕ <input id="library-search" placeholder="Tytuł, autor lub ISBN..." value="${html(s.search)}" autocomplete="off"></label><select class="select" id="sort">${['Ostatnio czytane','Tytuł A–Z','Autor A–Z'].map(v=>`<option ${s.sort===v?'selected':''}>${v}</option>`).join('')}</select><div class="segmented"><button class="${s.grid?'sel':''}" data-grid="true">▦ Siatka</button><button class="${!s.grid?'sel':''}" data-grid="false">☷ Lista</button></div></div><div class="chipset">${['Wszystkie','Czytane','Nieprzeczytane','EPUB','PDF'].map(x=>`<button class="chip ${s.filter===x?'sel':''}" data-filter="${x}">${x}</button>`).join('')}</div><div id="shelf-holder">${shelf()}</div></div>`}
-function discover(){return `<div class="content">${title('ODKRYWAJ KSIĄŻKI','Nowa historia czeka.','Przeglądaj katalogi i odkrywaj literaturę.')}<div class="panel"><h3>Znajdź książkę</h3><p>Integracje online w tym podglądzie są demonstracyjne. Wersja Android wymaga połączenia z aktywnym źródłem.</p><label class="search">⌕ <input id="catalog-search" placeholder="Tytuł, autor, język lub ISBN" style="padding:3px"></label><div class="chipset">${['Gutenberg','Z-Library','OPDS'].map(x=>`<button class="chip ${s.source===x?'sel':''}" data-source="${x}">${x}${x==='Z-Library'?' β':''}</button>`).join('')}</div><p class="hint">${s.source==='Z-Library'?'Adapter eksperymentalny. W podglądzie nie ma logowania ani pobierania plików.':s.source==='OPDS'?'Docelowo można dodawać własne adresy katalogów OPDS.':'W aplikacji Android dostępny jest adapter katalogu Gutenberg.'}</p></div><div class="section-title"><h2>Klasyka literatury</h2><small>Przykładowe okładki</small></div><div class="shelf">${booklist.slice(1,7).map(item).join('')}</div></div>`}
+
+function readingWidget(){
+  const minutes=[18,28,42,0,33,26,42];
+  const bars=minutes.map((m,i)=>'<div class="reading-day"><strong>'+(m||'·')+'</strong><div class="reading-track"><i style="height:'+(m?Math.max(10,Math.min(100,m/30*100)):0)+'%;background:'+(m>=30?'#526e9d':'#a9bfd7')+'"></i></div><span>'+(i===6?'Dziś':'-'+(6-i)+'d')+'</span></div>').join('');
+  return '<section class="reading-rhythm"><div class="rhythm-title"><div><h3>Twój rytm czytania</h3><p>Aktywność z ostatnich 7 dni · dane demonstracyjne</p></div><span class="rhythm-icon">◷</span></div><div class="reading-bars">'+bars+'</div><div class="rhythm-foot"><b>4 dni serii</b><span>6/7 dni aktywności</span></div></section>';
+}
+function recentWidget(){
+  return '<div class="section-title"><h2>Ostatnio otwierane</h2><small>Powrót do książki jednym dotknięciem</small></div>'+
+    '<div class="recent-demo">'+
+      [booklist[1],booklist[0],booklist[2]].map((b,i)=>
+        '<button type="button" class="recent-card" data-book="'+(i===0?1:i===1?0:2)+'">'+
+        cover(b,true)+'<div><b>'+html(b.title)+'</b><small>'+html(b.author)+'</small><span>'+(i===0?'Rozdz. 12':i===1?'Rozdz. 4':'Str. 32')+'</span></div></button>'
+      ).join('')+'</div>';
+}
+function library(){return `<div class="content">${title('WYDANIE PRYWATNE / NR 01','Moja biblioteka.','Wszystkie światy, które chcesz mieć pod ręką.')}<section class="hero">${cover(booklist[1],true)}<div class="hero-copy"><div class="hero-label">TERAZ CZYTASZ / 001</div><h2>Duma i uprzedzenie</h2><p>Jane Austen · rozdział 12 z 61</p><button class="btn light" data-book="1">Czytaj dalej &nbsp; →</button><div class="progress"><i style="width:68%"></i></div><small>68% książki · 2 godz. 18 min pozostało (demo)</small></div></section><div class="cards"><div class="metric"><div class="symbol">▤</div><b>8</b><small>Książek w bibliotece</small></div><div class="metric"><div class="symbol">◷</div><b>42 min</b><small>Dzisiaj (demo)</small></div><div class="metric"><div class="symbol">✦</div><b>4 dni</b><small>Seria czytania (demo)</small></div><div class="metric"><div class="symbol">◒</div><b>3</b><small>Rozpoczęte książki</small></div></div>${readingWidget()}${recentWidget()}<div class="section-title"><h2>Na półce.</h2><small>Układ zoptymalizowany dla tabletu 13″</small></div><div class="toolbar"><label class="search">⌕ <input id="library-search" placeholder="Tytuł, autor lub ISBN..." value="${html(s.search)}" autocomplete="off"></label><select class="select" id="sort">${['Ostatnio czytane','Tytuł A–Z','Autor A–Z'].map(v=>`<option ${s.sort===v?'selected':''}>${v}</option>`).join('')}</select><div class="segmented"><button class="${s.grid?'sel':''}" data-grid="true">▦ Siatka</button><button class="${!s.grid?'sel':''}" data-grid="false">☷ Lista</button></div></div><div class="chipset">${['Wszystkie','Czytane','Nieprzeczytane','EPUB','PDF'].map(x=>`<button class="chip ${s.filter===x?'sel':''}" data-filter="${x}">${x}</button>`).join('')}</div><div id="shelf-holder">${shelf()}</div></div>`}
+function discover(){return `<div class="content">${title('ODKRYWAJ KSIĄŻKI','Nowa historia czeka.','Przeglądaj katalogi i odkrywaj literaturę.')}<div class="panel"><h3>Znajdź książkę</h3><p>Integracje online w tym podglądzie są demonstracyjne. Wersja Android wymaga połączenia z aktywnym źródłem.</p><label class="search">⌕ <input id="catalog-search" placeholder="Tytuł, autor, język lub ISBN" style="padding:3px"></label><div class="chipset">${['Wszystkie','Gutenberg','Wolne Lektury','Open Library','OPDS','Z-Library','Anna’s Archive'].map(x=>`<button class="chip ${s.source===x?'sel':''}" data-source="${x}">${x}${x==='Z-Library'?' β':''}</button>`).join('')}</div><p class="hint">${s.source==='Z-Library'?'Android obsługuje EAPI, weryfikację sesji i pobieranie przez /file. Ten podgląd nie przesyła danych logowania.':s.source==='OPDS'?'W Androidzie skonfigurujesz OPDS 1.2/2.0 i prywatne Calibre-Web (HTTP Basic po HTTPS).':'W Androidzie: wspólne wyszukiwanie, filtry EPUB/PDF, prywatne OPDS, Z-Library i Anna’s Archive. Ten podgląd nie pobiera plików.'}</p></div><div class="section-title"><h2>Klasyka literatury</h2><small>Przykładowe okładki</small></div><div class="shelf">${booklist.slice(1,7).map(item).join('')}</div></div>`}
 function downloads(){return `<div class="content">${title('TWOJE TRANSFERY','Pobieranie','Monitoruj pobierane książki i dostępne pliki.')}<div class="twocol"><div class="panel"><h3>Lista pobierania</h3><p>Brak aktywnych transferów. W podglądzie nie uruchamiamy fikcyjnego pobierania z Z-Library.</p><button class="btn" data-tab="discover">Odkrywaj książki →</button></div><div class="panel"><h3>Automatyczny import</h3><p>Docelowo książki pobrane z obsługiwanych źródeł trafiają do biblioteki, zachowując okładki i metadane.</p></div></div></div>`}
 function notes(){return `<div class="content">${title('TWOJE MYŚLI','Notatki i zakładki','Zachowaj ważne fragmenty bez opuszczania książki.')}<div class="twocol"><div class="panel"><h3>Zakładki</h3><div class="rows">${s.bookmark?`<div class="row"><div><b>Witaj w Librarium · strona ${s.page+1}</b><small>Zakładka z podglądu</small></div><button class="btn small ghost" data-open-bookmark="1">Otwórz</button></div>`:'<p>Brak zapisanych zakładek. Podczas czytania kliknij ikonę zakładki.</p>'}</div></div><div class="panel"><h3>Moje adnotacje</h3>${s.notes.length?s.notes.map(n=>`<div class="row"><div><b>${html(n.text)}</b><small>${html(n.book)} · strona ${n.page+1}</small></div></div>`).join(''):'<p>Dodawaj krótkie notatki do aktualnej strony w panelu czytnika.</p>'}</div></div></div>`}
 function stats(){const d=[19,44,0,31,28,57,42];return `<div class="content">${title('TWOJE NAWYKI','Statystyki','Dobre nawyki budują się po jednej stronie.')}<div class="cards"><div class="metric"><div class="symbol">◷</div><b>3 h 41 m</b><small>Ten tydzień · demo</small></div><div class="metric"><div class="symbol">✦</div><b>4 dni</b><small>Seria dni · demo</small></div><div class="metric"><div class="symbol">▤</div><b>2</b><small>Ukończone książki · demo</small></div><div class="metric"><div class="symbol">◒</div><b>${s.dailyGoal} min</b><small>Cel dzienny</small></div></div><div class="panel"><h3>Ostatnie 7 dni</h3><p>Wartości przykładowe. W aplikacji Android statystyki pochodzą z lokalnych sesji.</p><div style="height:210px;display:flex;align-items:flex-end;gap:18px;padding:15px 10px">${d.map((n,i)=>`<div style="flex:1;min-width:0;text-align:center;color:var(--muted);font-size:10px"><b>${n}m</b><div style="height:${Math.max(4,n*2.1)}px;background:${n>=s.dailyGoal?'#9f8156':'#bbcbc0'};border-radius:8px 8px 3px 3px;margin:5px 0"></div>${['Pon','Wt','Śr','Czw','Pt','Sob','Nd'][i]}</div>`).join('')}</div></div></div>`}
@@ -89,12 +314,12 @@ function settingsSection(){if(s.settingTab==='reader')return `<h2>Komfort czytan
 if(s.settingTab==='typography')return `<h2>Typografia</h2><p>Każda zmiana wpływa na czytelność tekstu. W czytniku zobaczysz efekt na żywo.</p>${selectRow('fontFamily','Krój pisma','Dobierz charakter liter',[['Georgia','Georgia — klasyczny'],['Palatino','Palatino — książkowy'],['Arial','Arial — prosty'],['Times New Roman','Times — tradycyjny']])}${rangeRow('font','Rozmiar liter','Wygodnie na 13-calowym ekranie',15,29,1,'px')}${rangeRow('leading','Interlinia','Odstęp między wierszami',1.35,2.2,.05,'×')}${rangeRow('tracking','Odstęp między literami','Dodatkowy oddech dla tekstu',0,1.5,.1,'px')}${rangeRow('margin','Marginesy','Przestrzeń dookoła treści',17,65,1,'px')}${toggle('hyphenation','Dzielenie wyrazów','Dopasuj tekst w kolumnach')}`;
 if(s.settingTab==='appearance')return `<h2>Kolory i motywy</h2><p>Sześć rzeczywistych wariantów kolorów z osobnym kolorem liter. Motyw aplikacji nie zmienia automatycznie motywu książki.</p><div class="eyebrow" style="margin-top:20px">MOTYW STRONY</div>${swatches()}${selectRow('appTheme','Wygląd aplikacji','Osobno od kolorów stron książki',[['light','Jasny interfejs'],['dark','Ciemny interfejs']])}<div class="panel" style="background:var(--panel2)"><h3>Kontrola czytelności</h3><p>Wszystkie sześć par kolorów zostało dobranych do długiego czytania z dużym kontrastem.</p></div>`;
 if(s.settingTab==='gestures')return `<h2>Nawigacja i animacje</h2><p>Wybierz naturalny sposób przewracania stron. Animację „Kartka 3D” zobaczysz w podglądzie.</p>${selectRow('animation','Efekt zmiany strony','Animowana kartka, przesunięcie, zanikanie lub brak',[['leaf','Kartka 3D'],['slide','Przesuwanie'],['fade','Przenikanie'],['none','Bez animacji']])}${rangeRow('duration','Czas animacji','Krótko = bardziej responsywnie',250,1000,50,'ms')}${toggle('tapZones','Dotknięcie krawędzi','Kliknięcie po prawej i lewej stronie')}${toggle('volumeButtons','Przyciski głośności','Przewracanie stron w aplikacji Android')}${toggle('focus','Tryb skupienia','Ukrywa elementy sterujące (w czytniku)')}`;
-if(s.settingTab==='library')return `<h2>Biblioteka</h2><p>Zarządzanie półką i sposobem prezentacji książek.</p>${selectRow('sort','Domyślne sortowanie','Kolejność książek',[['Ostatnio czytane','Ostatnio czytane'],['Tytuł A–Z','Tytuł A–Z'],['Autor A–Z','Autor A–Z']])}${toggle('grid','Domyślny widok siatki','Zamiast listy')}<div class="panel" style="background:var(--panel2)"><h3>Import i organizacja</h3><p>Obsługa lokalnych EPUB/PDF należy do projektu Android, nie podglądu HTML. Możliwości biblioteki zależą od implementacji natywnej.</p></div>`;
-if(s.settingTab==='sources')return `<h2>Katalogi online</h2><p>Źródła i zaufane katalogi. Pobieranie w podglądzie pozostaje wyłączone.</p>${selectRow('source','Domyślny katalog','Wybierany na karcie Odkrywaj',[['Gutenberg','Project Gutenberg'],['Z-Library','Z-Library β'],['OPDS','Własny OPDS']])}<div class="panel" style="background:var(--panel2)"><h3>Z-Library</h3><p>Nieoficjalna integracja wymaga sprawdzenia dostępności i poprawnego autoryzowania dostępu. Podgląd nie omija ograniczeń usługi i nie pobiera książek.</p></div>`;
-return `<h2>Prywatność i dostępność</h2><p>Przygotowane z myślą o czytaniu offline i minimalizacji przesyłania danych.</p>${toggle('contrast','Wysoki kontrast tekstu','Nadrzędna zasada dla tematów czytnika')}${toggle('notifications','Powiadomienia o pobieraniu','Przydatne tylko podczas rzeczywistych pobrań')}<div class="panel" style="background:var(--panel2)"><h3>Dane podglądu</h3><p>Preferencje zapisują się lokalnie w tej przeglądarce. Przycisk „Przywróć ustawienia” usuwa je z podglądu.</p></div>`}
+if(s.settingTab==='library')return `<h2>Biblioteka</h2><p>Zarządzanie półką i sposobem prezentacji książek.</p>${selectRow('sort','Domyślne sortowanie','Kolejność książek',[['Ostatnio czytane','Ostatnio czytane'],['Tytuł A–Z','Tytuł A–Z'],['Autor A–Z','Autor A–Z']])}${toggle('grid','Domyślny widok siatki','Zamiast listy')}<div class="panel" style="background:var(--panel2)"><h3>Import i organizacja</h3><p>Android: import EPUB/PDF, serie, tagi, podkreślenia i notatki Markdown. Słownik offline TSV jest importowany lokalnie.</p></div>`;
+if(s.settingTab==='sources')return `<h2>Katalogi online</h2><p>Źródła i zaufane katalogi. Pobieranie w podglądzie pozostaje wyłączone.</p>${selectRow('source','Domyślny katalog','Wybierany na karcie Odkrywaj',[['Gutenberg','Project Gutenberg'],['Wolne Lektury','Wolne Lektury'],['Open Library','Open Library'],['OPDS','Własny OPDS'],['Z-Library','Z-Library β'],['Anna’s Archive','Anna’s Archive']])}<div class="panel" style="background:var(--panel2)"><h3>Z-Library i Anna’s Archive</h3><p>Nieoficjalna integracja wymaga sprawdzenia dostępności i poprawnego autoryzowania dostępu. Anna’s Archive korzysta z wyszukiwania w przeglądarce oraz API członkowskiego po MD5. Podgląd nie loguje się ani nie pobiera książek.</p></div><div class="panel" style="background:var(--panel2)"><h3>WebDAV — prywatny serwer</h3><p>Android: zaszyfrowane kopie .lbr AES-256-GCM, ręczne przywracanie i opcjonalna automatyczna kopia co 24 h. Loginy do automatycznych kopii zabezpiecza Android Keystore.</p></div>`;
+return `<h2>Prywatność i dostępność</h2><p>Czytnik offline: OCR PDF na urządzeniu, słownik lokalny oraz szyfrowane kopie na wybranym WebDAV.</p>${toggle('contrast','Wysoki kontrast tekstu','Nadrzędna zasada dla tematów czytnika')}${toggle('notifications','Powiadomienia o pobieraniu','Przydatne tylko podczas rzeczywistych pobrań')}<div class="panel" style="background:var(--panel2)"><h3>Podgląd demonstracyjny</h3><p>Preferencje zapisują się lokalnie w tej przeglądarce. Przycisk „Przywróć ustawienia” usuwa je z podglądu.</p></div>`}
 function settings(){return `<div class="content">${title('DOPASOWANE DO CIEBIE','Centrum ustawień','Ponad 20 opcji, uporządkowanych według sposobu użytkowania.')}<div class="setting-layout"><nav class="setting-menu">${sections.map(([id,ic,n])=>`<button class="${s.settingTab===id?'sel':''}" data-setting-tab="${id}"><span style="font-size:18px;width:24px">${ic}</span>${n}</button>`).join('')}</nav><section class="settings-section">${settingsSection()}</section></div></div>`}
 function drawReader(){const b=booklist[s.book]||booklist[0];const pct=Math.min(100,Math.round((s.page+1)*100/24));const cols=(shell.classList.contains('narrow')||innerWidth<760)?1:(s.adaptive?2:Number(s.columns));const pageCount=cols===2?2:1;const makePage=(i)=>{const content=passages[(s.page*pageCount+i)%passages.length];return `<article class="paperpage" style="hyphens:${s.hyphenation?'auto':'none'}"><div class="chapter-label">Rozdział ${Math.floor(s.page/3)+1} · ${i===0?'Początek historii':'Dalszy ciąg'}</div>${i===0?'<h2>Czas dla historii</h2>':'<h2 style="font-size:1.05em">&nbsp;</h2>'}${content.map(v=>`<p>${v}</p>`).join('')}<div class="page-number">— ${s.page*pageCount+i+1} —</div></article>`};
-root.dataset.appTheme=s.appTheme;document.getElementById('breadcrumb').textContent=`Czytnik / ${b.t}`;view.innerHTML=`<div class="reader ${s.focus?'focus':''}" data-paper="${s.paper}" style="--font-size:${s.font}px;--line-height:${s.leading};--tracking:${s.tracking}px;--page-margin:${s.margin}px;--reader-font:'${s.fontFamily}';"><div class="reader-head"><button data-action="closeReader">← Biblioteka</button><strong>${html(b.t)}</strong><div class="actions"><button data-action="bookmark" title="Dodaj zakładkę">${s.bookmark?'◆':'♧'}</button><button data-drawer="toc" title="Spis treści">☷</button><button data-drawer="footnote" title="Przykładowy przypis">¹</button><button data-drawer="note" title="Nowa notatka">✎</button><button data-drawer="notes" title="Zapisane notatki">▤</button><button data-drawer="appearance" title="Wygląd strony">Aa</button><button data-action="focus" title="Tryb skupienia">⛶</button></div></div><div class="reader-mid"><section class="paper-stage" style="filter:brightness(${s.brightness}%)"><div class="book-spread" data-cols="${cols}" style="--spread-cols:${cols}" id="spread">${Array.from({length:pageCount},(_,i)=>makePage(i)).join('')}<div class="turn-overlay"></div></div>${s.focus?`<button data-action="focus" style="position:absolute;top:14px;right:14px;background:var(--paper);color:var(--paper-ink);border:1px solid var(--paper-rule);border-radius:50%;width:37px;height:37px">⛶</button>`:''}</section>${s.drawer?drawer():''}</div><div class="reader-foot"><button data-action="prev" ${s.page<=0?'disabled':''}>‹ Poprzednia</button><div class="reader-center"><div>Strona ${s.page+1} z 24 · ${pct}%</div>${s.progress?`<div class="reading-progress"><i style="width:${pct}%"></i></div>`:''}<small>~ ${Math.max(1,42-s.page*2)} min do końca (demo)</small></div><button data-action="next" ${s.page>=23?'disabled':''}>Następna ›</button></div></div>`}
+root.dataset.appTheme=s.appTheme;document.getElementById('breadcrumb').textContent=`Czytnik / ${b.t}`;view.innerHTML=`<div class="reader ${s.focus?'focus':''}" data-paper="${s.paper}" style="--font-size:${s.font}px;--line-height:${s.leading};--tracking:${s.tracking}px;--page-margin:${s.margin}px;--reader-font:'${s.fontFamily}';"><div class="reader-head"><button data-action="closeReader">← Biblioteka</button><strong>${html(b.t)}</strong><div class="actions"><button data-action="bookmark" title="Dodaj zakładkę">${s.bookmark?'◆':'♧'}</button><button data-drawer="toc" title="Spis treści">☷</button><button data-drawer="footnote" title="Przykładowy przypis">¹</button><button data-drawer="note" title="Nowa notatka">✎</button><button data-drawer="notes" title="Zapisane notatki">▤</button><button data-drawer="appearance" title="Wygląd strony">Aa</button><button data-action="focus" title="Tryb skupienia">⛶</button></div></div><div class="reader-mid"><section class="paper-stage" style="filter:brightness(${s.brightness}%)"><div class="book-spread" data-cols="${cols}" style="--spread-cols:${cols}" id="spread">${Array.from({length:pageCount},(_,i)=>makePage(i)).join('')}<div class="turn-overlay"></div></div>${s.focus?`<button data-action="focus" style="position:absolute;top:14px;right:14px;background:var(--paper);color:var(--paper-ink);border:1px solid var(--paper-rule);border-radius:50%;width:37px;height:37px">⛶</button>`:''}</section>${s.drawer?drawer():''}</div>${s.progress?`<div class="reader-timeline"><div class="reader-timeline-header"><span>POSTĘP KSIĄŻKI · PRZEJDŹ DO MIEJSCA</span><strong id="reader-seek-label">${pct}%</strong></div><input id="reader-seek" aria-label="Przejdź do wybranego miejsca książki" type="range" min="0" max="23" value="${s.page}"><small>Rozdział ${Math.floor(s.page/3)+1} z 8 · ${s.page+1} / 24 (podgląd)</small></div>`:''}<div class="reader-foot"><button data-action="prev" ${s.page<=0?'disabled':''}>‹ Poprzednia</button><div class="reader-center"><div>Strona ${s.page+1} z 24 · ${pct}%</div>${s.progress?`<div class="reading-progress"><i style="width:${pct}%"></i></div>`:''}<small>~ ${Math.max(1,42-s.page*2)} min do końca (demo)</small></div><button data-action="next" ${s.page>=23?'disabled':''}>Następna ›</button></div></div>`}
 function drawer(){let body='';if(s.drawer==='appearance')body=`<div class="eyebrow">PERSONALIZACJA</div><h3>Twoja strona</h3><p>Dopasuj czytnik na żywo.</p>${swatches()}${rangeRow('font','Rozmiar liter','',15,29,1,'px')}${rangeRow('leading','Interlinia','',1.35,2.2,.05,'×')}${rangeRow('margin','Marginesy','',17,65,1,'px')}${selectRow('columns','Układ','',[[1,'Jedna strona'],[2,'Dwie strony']])}${selectRow('animation','Animacja','', [['leaf','Kartka 3D'],['slide','Przesuwanie'],['fade','Przenikanie'],['none','Bez animacji']])}<button class="btn small ghost" data-action="allsettings">Wszystkie ustawienia →</button>`;
 else if(s.drawer==='footnote')body=`<div class="eyebrow">PRZYPISY</div><h3>Przypis przy tekście</h3><p>W aplikacji Android 0.10 przypisy z bieżącego dokumentu EPUB otwierają się w bocznym panelu.</p><div class="panel" style="background:var(--paper);color:var(--paper-ink);border:1px solid var(--paper-rule)"><b style="color:var(--paper-ink)">1. Notatka redakcyjna</b><p style="color:var(--paper-ink)">Przykładowa treść przypisu. W rzeczywistej książce pojawi się tekst powiązany z odnośnikiem.</p></div><button class="btn ghost" data-action="drawerClose">Powrót do czytania</button>`;
 else if(s.drawer==='notes')body=`<div class="eyebrow">MARGINALIA</div><h3>Twoje notatki</h3><p>Notatki zapisane w tej przeglądarce, nie w bazie Android.</p><button class="btn" data-drawer="note">Dodaj notatkę</button>${s.notes.length?s.notes.map((n,i)=>`<div class="panel" style="margin-top:12px;background:var(--paper);border:1px solid var(--paper-rule)"><b style="color:var(--paper-ink)">Strona ${n.page+1}</b><p style="color:var(--paper-ink)">${html(n.text)}</p></div>`).join(''):'<p>Brak zapisanych notatek.</p>'}`;
@@ -103,7 +328,41 @@ else body=`<div class="eyebrow">MARGINALIA</div><h3>Twoja notatka</h3><p>Dodaj n
 return `<aside class="reader-drawer"><button class="drawer-close" data-action="drawerClose">×</button>${body}</aside>`}
 function render(){root.dataset.appTheme=s.appTheme;shell.classList.toggle('narrow',s.device==='phone');nav();if(s.book!==null)drawReader();else{document.getElementById('breadcrumb').textContent=headings[s.tab];view.innerHTML=({library,discover,downloads,notes,stats,settings}[s.tab]||library)()} }
 function toast(msg){const b=document.createElement('div');b.className='toast';b.textContent=msg;shell.appendChild(b);setTimeout(()=>b.remove(),2000)}
-function flip(dir){if(animating)return;let next=s.page+dir;if(next<0||next>23)return;const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;const update=()=>{s.page=next;s.readProgress=Math.round((s.page+1)/24*100);persist();drawReader()};if(s.animation==='none'||reduced){update();return}const spread=document.getElementById('spread');if(!spread){update();return}animating=true;spread.classList.add(s.animation==='leaf'?(dir>0?'turn-leaf':'turn-back'):s.animation==='slide'?'turn-slide':'turn-fade');setTimeout(()=>{update();const s2=document.getElementById('spread');if(s2&&s.animation==='leaf'){s2.classList.add(dir>0?'turn-leaf':'turn-back')}},Math.min(s.duration*.52,350));setTimeout(()=>{const s2=document.getElementById('spread');if(s2)s2.classList.remove('turn-leaf','turn-back','turn-slide','turn-fade');animating=false},s.duration)}
+function flip(dir){
+ if(animating)return;
+ const next=s.page+dir;
+ if(next<0||next>23)return;
+ const update=()=>{s.page=next;s.readProgress=Math.round((s.page+1)/24*100);persist();drawReader()};
+ const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+ const before=document.getElementById('spread');
+ if(s.animation==='none'||reduced||!before){update();return}
+ animating=true;
+ const duration=Math.max(120,Math.min(850,Number(s.duration)||350));
+ const direction=dir>0?-1:1;
+ const displacement=s.animation==='leaf'?26:18;
+ const exit=before.animate([
+   {opacity:1,transform:'translateX(0)'},
+   {opacity:.12,transform:'translateX('+(direction*displacement)+'px)'}
+ ],{duration:duration/2,easing:'cubic-bezier(.5,0,1,1)',fill:'forwards'});
+ const edge=before.querySelector('.turn-overlay');
+ if(s.animation==='leaf'&&edge){
+   edge.style.display='block';
+   edge.animate([
+     {opacity:0,transform:'perspective(1100px) rotateY(0deg)'},
+     {opacity:.8,transform:'perspective(1100px) rotateY('+(direction*65)+'deg)'}
+   ],{duration:duration/2,easing:'ease-in',fill:'forwards'});
+ }
+ exit.finished.then(()=>{
+   update();
+   const fresh=document.getElementById('spread');
+   if(!fresh)return;
+   return fresh.animate([
+     {opacity:.12,transform:'translateX('+(-direction*displacement)+'px)'},
+     {opacity:1,transform:'translateX(0)'}
+   ],{duration:duration/2,easing:'cubic-bezier(0,0,.5,1)'})
+   .finished;
+ }).catch(()=>update()).finally(()=>{animating=false});
+}
 function applyChange(k,v,rerender=true){s[k]=v;persist();if(rerender)render()}
 shell.addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b)return;const d=b.dataset;
 if(d.tab){s.tab=d.tab;s.book=null;s.drawer='';s.focus=false;render();return}
@@ -119,8 +378,8 @@ if(d.jump!==undefined){s.page=Number(d.jump);s.drawer='';drawReader();return}
 if(d.openBookmark){s.book=0;render();return}
 if(d.action){const a=d.action;if(a==='next'||a==='prev')flip(a==='next'?1:-1);else if(a==='closeReader'){s.book=null;s.drawer='';s.focus=false;render()}else if(a==='drawerClose'){s.drawer='';drawReader()}else if(a==='bookmark'){s.bookmark=!s.bookmark;persist();drawReader();toast(s.bookmark?'Dodano zakładkę':'Usunięto zakładkę')}else if(a==='focus'){s.focus=!s.focus;drawReader()}else if(a==='allsettings'){s.book=null;s.drawer='';s.tab='settings';s.settingTab='typography';render()}else if(a==='preset'){Object.assign(s,{font:20,leading:1.76,margin:36,columns:2,paper:'paper',animation:'leaf'});persist();render();toast('Zastosowano profil tablet 13″')}else if(a==='saveProfile'){s.customProfile={font:s.font,leading:s.leading,margin:s.margin,paper:s.paper,fontFamily:s.fontFamily,columns:s.columns};persist();render();toast('Profil zapisany w podglądzie')}else if(a==='loadProfile'){if(s.customProfile){Object.assign(s,s.customProfile);persist();render();toast('Wczytano własny profil')}}else if(a==='dictionaryDemo'||a==='translateDemo'){toast('W APK 0.10 działanie otwiera zewnętrzną przeglądarkę.')}else if(a==='saveNote'){const t=(document.getElementById('note-text')?.value||'').trim();if(t){s.notes.unshift({text:t,book:booklist[s.book].t,page:s.page});persist();s.drawer='';drawReader();toast('Notatka zapisana lokalnie')}else toast('Wpisz treść notatki')}return}
 });
-shell.addEventListener('input',ev=>{const e=ev.target;if(e.id==='library-search'){s.search=e.value;document.getElementById('shelf-holder').innerHTML=shelf();return}if(e.dataset.range){const k=e.dataset.range;s[k]=Number(e.value);const lab=shell.querySelector(`[data-range-label="${k}"]`);if(lab)lab.textContent=`${s[k]}${['font','margin','tracking'].includes(k)?'px':k==='brightness'?'%':k==='duration'?'ms':k==='leading'?'×':''}`;persist();if(s.book!==null){const reader=document.querySelector('.reader');if(reader){reader.style.setProperty('--font-size',`${s.font}px`);reader.style.setProperty('--line-height',s.leading);reader.style.setProperty('--page-margin',`${s.margin}px`);reader.style.setProperty('--tracking',`${s.tracking}px`);const stage=reader.querySelector('.paper-stage');if(stage)stage.style.filter=`brightness(${s.brightness}%)`}}return}});
-shell.addEventListener('change',ev=>{const e=ev.target;if(e.id==='sort'){applyChange('sort',e.value);return}if(e.dataset.select){const k=e.dataset.select;applyChange(k,k==='columns'?Number(e.value):e.value)}});
+shell.addEventListener('input',ev=>{const e=ev.target;if(e.id==='reader-seek'){const label=document.getElementById('reader-seek-label');if(label)label.textContent=Math.round((Number(e.value)+1)/24*100)+'%';return}if(e.id==='library-search'){s.search=e.value;document.getElementById('shelf-holder').innerHTML=shelf();return}if(e.dataset.range){const k=e.dataset.range;s[k]=Number(e.value);const lab=shell.querySelector(`[data-range-label="${k}"]`);if(lab)lab.textContent=`${s[k]}${['font','margin','tracking'].includes(k)?'px':k==='brightness'?'%':k==='duration'?'ms':k==='leading'?'×':''}`;persist();if(s.book!==null){const reader=document.querySelector('.reader');if(reader){reader.style.setProperty('--font-size',`${s.font}px`);reader.style.setProperty('--line-height',s.leading);reader.style.setProperty('--page-margin',`${s.margin}px`);reader.style.setProperty('--tracking',`${s.tracking}px`);const stage=reader.querySelector('.paper-stage');if(stage)stage.style.filter=`brightness(${s.brightness}%)`}}return}});
+shell.addEventListener('change',ev=>{const e=ev.target;if(e.id==='reader-seek'){s.page=Math.max(0,Math.min(23,Math.round(Number(e.value))));s.readProgress=Math.round((s.page+1)/24*100);persist();drawReader();return}if(e.id==='sort'){applyChange('sort',e.value);return}if(e.dataset.select){const k=e.dataset.select;applyChange(k,k==='columns'?Number(e.value):e.value)}});
 document.getElementById('quick-theme').addEventListener('click',()=>applyChange('appTheme',s.appTheme==='light'?'dark':'light'));
 document.getElementById('toggle-device').addEventListener('click',()=>{applyChange('device',s.device==='tablet'?'phone':'tablet')});
 document.getElementById('reset-demo').addEventListener('click',()=>{try{localStorage.removeItem('librarium-v09')}catch(e){};s={...initial,notes:[]};render();toast('Przywrócono ustawienia')});

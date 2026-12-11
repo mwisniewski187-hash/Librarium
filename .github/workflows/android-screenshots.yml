@@ -50,4 +50,4 @@ jobs:
           name: Librarium-Android-prawdziwe-ekrany
           path: build/android-preview/
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 3

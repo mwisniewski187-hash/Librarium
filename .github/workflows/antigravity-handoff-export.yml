@@ -1,0 +1,34 @@
+name: Export Librarium sources for Antigravity handoff
+
+on:
+  push:
+    branches:
+      - ops/antigravity-handoff-v041-20261113
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout complete source tree
+        uses: actions/checkout@v4
+      - name: Archive tracked project files
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p export
+          git archive --format=zip --output=export/Librarium-v0.41-sources.zip HEAD
+          git rev-parse HEAD > export/SOURCE_COMMIT.txt
+          printf '%s\n' 'Base Librarium v0.41: bf658ad02fac9f2f026b18da49199d04925b78d7' > export/BASE_VERSION.txt
+          sha256sum export/Librarium-v0.41-sources.zip > export/SOURCE_SHA256.txt
+      - name: Upload versioned source archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: Librarium-v041-full-sources
+          path: export/
+          if-no-files-found: error
+          retention-days: 3

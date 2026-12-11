@@ -23,6 +23,28 @@ class EpubArchive(file: File) : Closeable {
     private val manifest: Map<String, String>
     val chapters: List<String>
     private val coverPath: String?
+    // Small bounded cache avoids ZIP decompression during adjacent chapter turns.
+    // Never cache huge XHTML pages or persist book text outside the EPUB.
+    private val chapterCache = object : LinkedHashMap<Int, String>(4, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, String>?) =
+            size > 3
+    }
+
+    @Synchronized
+    fun rawChapter(index: Int): String {
+        require(index in chapters.indices) { "Rozdział poza książką" }
+        chapterCache[index]?.let { return it }
+        val raw = String(readEntry(chapters[index]), StandardCharsets.UTF_8)
+        if (raw.length <= 800_000) chapterCache[index] = raw
+        return raw
+    }
+
+    fun prefetchNearby(index: Int) {
+        listOf(index + 1, index - 1).filter { it in chapters.indices }.forEach { next ->
+            runCatching { rawChapter(next) }
+        }
+    }
+
 
     init {
         try {
@@ -54,6 +76,23 @@ class EpubArchive(file: File) : Closeable {
             coverPath = explicitCover ?: legacyCover
                 ?: mapped.entries.firstOrNull { it.key.contains("cover", true) &&
                     it.value.substringAfterLast('.').lowercase() in listOf("png", "jpg", "jpeg") }?.value
+            // Fail early on malicious archives before exposing any content to the reader.
+            // A compressed EPUB may otherwise contain thousands of entries or an extreme
+            // decompression ratio even when the original file is below the import limit.
+            if (zip.size() > 10000) throw IOException("EPUB zawiera zbyt wiele plików")
+            val entries = zip.entries()
+            var declaredTotal = 0L
+            while (entries.hasMoreElements()) {
+                val entry = entries.nextElement()
+                if (safeEntry(entry.name.removeSuffix("/")) != entry.name.removeSuffix("/"))
+                    throw IOException("Niebezpieczna ścieżka EPUB")
+                if (entry.size > 16L * 1024L * 1024L) throw IOException("Za duży element EPUB")
+                if (entry.size >= 0) {
+                    declaredTotal += entry.size
+                    if (declaredTotal > 300L * 1024L * 1024L)
+                        throw IOException("EPUB przekracza limit rozpakowania")
+                }
+            }
             val spine = opf.getElementsByTagNameNS("*", "itemref")
             chapters = buildList {
                 for (i in 0 until spine.length) {
@@ -147,6 +186,45 @@ class EpubArchive(file: File) : Closeable {
         }
     }
 
+    /**
+     * Resolve a footnote inside this EPUB, including references to another XHTML file.
+     * External links, traversal, missing fragments and non-manifest targets are refused.
+     */
+    fun footnoteText(sourceChapter: Int, href: String): String? {
+        if (sourceChapter !in chapters.indices || href.length !in 2..600 ||
+            href.startsWith("http:", true) || href.startsWith("https:", true) ||
+            href.startsWith("//")) return null
+        val fragment = href.substringAfter('#', "").takeIf { it.isNotBlank() } ?: return null
+        val targetId = runCatching {
+            java.net.URLDecoder.decode(fragment, "UTF-8")
+        }.getOrNull()?.takeIf { it.length in 1..160 } ?: return null
+        val filePath = href.substringBefore('#')
+        val path = if (filePath.isEmpty()) chapters[sourceChapter]
+            else resolveRelative(chapters[sourceChapter], filePath) ?: return null
+        return footnoteEntryText(path, targetId)
+    }
+
+    fun footnoteEntryText(entry: String, fragment: String): String? {
+        val path = safeEntry(entry) ?: return null
+        if (path !in manifest.values && path !in chapters) return null
+        if (fragment.length !in 1..160 ||
+            path.substringAfterLast('.').lowercase() !in listOf("xhtml", "html", "htm")) return null
+        val targetId = fragment
+        return runCatching {
+            val document = xml(readEntry(path))
+            val elements = document.getElementsByTagName("*")
+            for (i in 0 until elements.length) {
+                val element = elements.item(i) as? Element ?: continue
+                if (element.getAttribute("id") == targetId ||
+                    element.getAttribute("xml:id") == targetId) {
+                    return@runCatching element.textContent.replace(Regex("\\s+"), " ")
+                        .trim().take(4000).takeIf { it.isNotEmpty() }
+                }
+            }
+            null
+        }.getOrNull()
+    }
+
     fun coverBytes(): ByteArray? = coverPath?.let { runCatching { readEntry(it) }.getOrNull() }
 
     fun metadata(): Pair<String, String> {
@@ -179,7 +257,7 @@ class EpubArchive(file: File) : Closeable {
         paginated: Boolean = false, spreadColumns: Int = 1, themeMode: Int = if (dark) 1 else if (sepia) 2 else 0,
         overridePalette: ReadingPalette? = null
     ): String {
-        val raw = String(readEntry(chapters[index]), StandardCharsets.UTF_8)
+        val raw = rawChapter(index)
         val palette = overridePalette ?: ReadingPalettes.byId(themeMode)
         val bg = palette.backgroundCss()
         val fg = palette.foregroundCss()
@@ -226,20 +304,9 @@ class EpubArchive(file: File) : Closeable {
             html body :is(a,a span) { color:${palette.accentCss()}!important;
                -webkit-text-fill-color:${palette.accentCss()}!important; }
             p, li {line-height:${lineHeight}!important;}
-            @keyframes librariumLeaf { 0%{ opacity:1; filter:brightness(1); transform:perspective(1400px) rotateY(0deg); }
-               38%{opacity:.83; filter:brightness(.94); transform:perspective(1400px) rotateY(-2.3deg);}
-               100%{opacity:1; filter:brightness(1); transform:perspective(1400px) rotateY(0deg);} }
-            body.librarium-leaf { animation:librariumLeaf 380ms ease-in-out!important; }
-            body.librarium-leaf::after {content:"";position:fixed;right:0;top:0;bottom:0;
-              width:48%;z-index:20;pointer-events:none;
-              background:linear-gradient(95deg,transparent 10%,rgba(0,0,0,.10) 45%,rgba(255,255,255,.10) 82%);
-              transform-origin:left center;backface-visibility:hidden;
-              animation:librariumPageEdge 380ms ease-in-out forwards!important;}
-            @keyframes librariumPageEdge {0%{opacity:0;transform:perspective(1100px) rotateY(0deg)}
-              28%{opacity:.9;transform:perspective(1100px) rotateY(-25deg)}
-              100%{opacity:0;transform:perspective(1100px) rotateY(-80deg)}}
-            @media (prefers-reduced-motion:reduce){ body.librarium-leaf,
-              body.librarium-leaf::after {animation:none!important;} }
+            /* Smooth page-turning is handled by host rAF animation, not body transforms. */
+            @media (prefers-reduced-motion:reduce) { *,*::before,*::after {
+              scroll-behavior:auto!important; animation-duration:0ms!important; } }
             img,svg,video,table {max-width:100%!important;height:auto!important;}
             pre, code {overflow-wrap:anywhere;white-space:pre-wrap;}
             a {color:${palette.accentCss()}!important;}
@@ -266,7 +333,11 @@ class EpubArchive(file: File) : Closeable {
         else -> "application/octet-stream"
     }
 
-    override fun close() = zip.close()
+    @Synchronized
+    override fun close() {
+        chapterCache.clear()
+        zip.close()
+    }
 
     companion object {
         /** Resolves a relative EPUB path; refuses traversal beyond the ZIP root. */
