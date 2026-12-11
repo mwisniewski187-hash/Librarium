@@ -8,6 +8,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.After
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -20,6 +22,9 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w1100dp-h700dp-land")
 class CompanionGalleryScreenshotTest {
     @get:Rule val rule = createComposeRule()
+
+    @Before fun pinDeterministicHour() { ReadingGame.fixedHourOfDayForTests = 14 }
+    @After fun clearDeterministicHour() { ReadingGame.fixedHourOfDayForTests = null }
 
     @Test fun actualEightNativePetsOnTablet() {
         rule.setContent {

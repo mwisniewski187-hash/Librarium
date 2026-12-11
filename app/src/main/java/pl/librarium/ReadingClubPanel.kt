@@ -26,7 +26,6 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
 import pl.librarium.reader.PixelSfxEngine
 import pl.librarium.reader.SfxTone
-import java.time.LocalTime
 
 /** Device-local reading club summary card + 16-bit RPG modal dialog (compatible with existing home & UI tests). */
 @Composable
@@ -2680,7 +2679,7 @@ internal fun ReadingHabitatPreview(
         ReadingGame.petDialogueLine(pet.name, latestBookTitle, mood, streak)
     }
     val resolvedAtm = remember(atmosphere) {
-        RoomAtmosphere.resolveForHour(atmosphere, LocalTime.now().hour)
+        RoomAtmosphere.resolveForHour(atmosphere, ReadingGame.currentHourOfDay())
     }
     val dusk = when (resolvedAtm) {
         RoomAtmosphere.MORNING, RoomAtmosphere.GOLDEN_HOUR -> false

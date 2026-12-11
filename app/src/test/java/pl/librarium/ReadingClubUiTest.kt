@@ -11,7 +11,9 @@ import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.time.LocalDate
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Rule
 import pl.librarium.data.LocalBook
 import org.junit.Test
@@ -25,6 +27,9 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w1100dp-h700dp-land")
 class ReadingClubTabletUiTest {
     @get:Rule val rule = createComposeRule()
+
+    @Before fun pinDeterministicHour() { ReadingGame.fixedHourOfDayForTests = 14 }
+    @After fun clearDeterministicHour() { ReadingGame.fixedHourOfDayForTests = null }
     private val demo = GameStats(
         185L, listOf(0L, 1200L, 1600L, 1800L, 1900L, 1500L, 2700L),
         9, 3, 5, 7, LocalDate.of(2026, 11, 15)
@@ -51,6 +56,9 @@ class ReadingClubTabletUiTest {
 @Config(sdk = [35], qualifiers = "w390dp-h844dp-port")
 class ReadingClubPhoneUiTest {
     @get:Rule val rule = createComposeRule()
+
+    @Before fun pinDeterministicHour() { ReadingGame.fixedHourOfDayForTests = 14 }
+    @After fun clearDeterministicHour() { ReadingGame.fixedHourOfDayForTests = null }
     @Test fun phoneClubShowsAchievementsAndAllowsNavigation() {
         rule.setContent {
             LibrariumTheme(dark = false, palette = 1) {

@@ -11,7 +11,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,6 +29,9 @@ import pl.librarium.data.LocalBook
 @Config(sdk = [35])
 class EditorialLibraryScreenshotTest {
     @get:Rule val rule = createComposeRule()
+
+    @Before fun pinDeterministicHour() { ReadingGame.fixedHourOfDayForTests = 14 }
+    @After fun clearDeterministicHour() { ReadingGame.fixedHourOfDayForTests = null }
 
     private val books = listOf(
         LocalBook("e1", "Atlas rzeczy utraconych", "Anna Nowak",

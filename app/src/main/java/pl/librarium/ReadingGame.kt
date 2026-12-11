@@ -218,6 +218,11 @@ internal data class HeroAttributes(
 )
 
 internal object ReadingGame {
+    @Volatile
+    internal var fixedHourOfDayForTests: Int? = null
+
+    internal fun currentHourOfDay(): Int = fixedHourOfDayForTests ?: LocalTime.now().hour
+
     private const val PREFS = "reading_rewards"
     private const val DAILY_PET_GIFT_DATE = "daily_pet_gift_date"
     private const val CLAIMED_WORLD_CHESTS = "claimed_world_chests"
@@ -522,7 +527,7 @@ internal object ReadingGame {
     }
 
     @Synchronized
-    fun recordReadingHour(context: Context, hourOfDay: Int = LocalTime.now().hour): List<String> {
+    fun recordReadingHour(context: Context, hourOfDay: Int = currentHourOfDay()): List<String> {
         val hour = hourOfDay.coerceIn(0, 23)
         val newlyUnlocked = mutableListOf<String>()
         if ((hour == 23 || hour in 0..4) && unlockSecretFlag(context, "secret_night_owl")) {
@@ -773,7 +778,7 @@ internal object ReadingGame {
         prefs(context).edit(commit = true) { putString(ROOM_ATMOSPHERE, atmosphere.id) }
     }
 
-    fun resolvedRoomAtmosphere(context: Context, hourOfDay: Int = LocalTime.now().hour): RoomAtmosphere =
+    fun resolvedRoomAtmosphere(context: Context, hourOfDay: Int = currentHourOfDay()): RoomAtmosphere =
         RoomAtmosphere.resolveForHour(roomAtmosphere(context), hourOfDay)
 
     fun focusXpReward(minutes: Int): Int =
@@ -1236,7 +1241,7 @@ internal object ReadingGame {
         bookTitle: String,
         mood: Int,
         streak: Int,
-        hourOfDay: Int = LocalTime.now().hour
+        hourOfDay: Int = currentHourOfDay()
     ): String {
         val hour = hourOfDay.coerceIn(0, 23)
         val name = petName.trim().ifBlank { "Chowaniec" }
