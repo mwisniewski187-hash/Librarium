@@ -155,7 +155,7 @@ class LibraryDbMigrationTest {
         oldDb.close()
 
         LibraryDb(context).use { db ->
-            assertEquals(10, db.readableDatabase.version)
+            assertEquals(LibraryDb.DB_VERSION, db.readableDatabase.version)
             assertEquals(2, db.allBooks().size)
 
             db.saveBookReview("v9-book", 5, "  Wspaniała powieść o Warszawie  ", 123456789L)
@@ -216,12 +216,105 @@ class LibraryDbMigrationTest {
         oldDb.close()
 
         LibraryDb(context).use { db ->
-            assertEquals(10, db.readableDatabase.version)
+            assertEquals(LibraryDb.DB_VERSION, db.readableDatabase.version)
             db.saveBookReview("v4-book", 5, "Arcydzieło SF", 555L)
             assertEquals(1, db.allBookReviews().size)
             val wishId = db.addToWishlist("Niezwyciężony", "Stanisław Lem", "epub", "Katalog")
             assertTrue(wishId > 0L)
             assertEquals(1, db.wishlistItems().size)
+        }
+        context.deleteDatabase("librarium.db")
+    }
+
+    @Test fun migrationFromV10ToV11AddsBookCharactersWithoutDataLoss() {
+        val context = RuntimeEnvironment.getApplication()
+        context.deleteDatabase("librarium.db")
+        val oldDb = context.openOrCreateDatabase("librarium.db", Context.MODE_PRIVATE, null)
+        oldDb.execSQL("""CREATE TABLE books (
+            id TEXT PRIMARY KEY, title TEXT NOT NULL, author TEXT NOT NULL,
+            path TEXT NOT NULL, format TEXT NOT NULL, added_at INTEGER NOT NULL,
+            chapter INTEGER NOT NULL DEFAULT 0, scroll_y INTEGER NOT NULL DEFAULT 0,
+            pdf_page INTEGER NOT NULL DEFAULT 0, last_read_at INTEGER NOT NULL DEFAULT 0,
+            checksum TEXT, reading_status TEXT NOT NULL DEFAULT 'PLANNED',
+            series TEXT NOT NULL DEFAULT '', series_index REAL NOT NULL DEFAULT 0)""")
+        oldDb.execSQL("""CREATE TABLE bookmarks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, book_id TEXT NOT NULL,
+            chapter INTEGER NOT NULL, scroll_y INTEGER NOT NULL, label TEXT NOT NULL,
+            fraction REAL)""")
+        oldDb.execSQL("CREATE UNIQUE INDEX idx_books_checksum ON books(checksum)")
+        oldDb.execSQL("""CREATE TABLE reading_sessions (id INTEGER PRIMARY KEY AUTOINCREMENT,
+            book_id TEXT NOT NULL, seconds INTEGER NOT NULL, started_at INTEGER NOT NULL)""")
+        oldDb.execSQL("""CREATE TABLE reader_notes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, book_id TEXT NOT NULL, chapter INTEGER NOT NULL,
+            fraction REAL NOT NULL, quote TEXT NOT NULL, comment TEXT NOT NULL,
+            created_at INTEGER NOT NULL, highlight_color TEXT NOT NULL DEFAULT 'yellow')""")
+        oldDb.execSQL("""CREATE TABLE collections (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+            created_at INTEGER NOT NULL)""")
+        oldDb.execSQL("""CREATE TABLE collection_books (
+            collection_id INTEGER NOT NULL,
+            book_id TEXT NOT NULL,
+            PRIMARY KEY (collection_id, book_id))""")
+        oldDb.execSQL("""CREATE TABLE book_tags (
+            book_id TEXT NOT NULL, tag TEXT NOT NULL COLLATE NOCASE,
+            PRIMARY KEY (book_id, tag))""")
+        oldDb.execSQL("CREATE TABLE dictionary_entries (term TEXT PRIMARY KEY COLLATE NOCASE, definition TEXT NOT NULL)")
+        oldDb.execSQL("""CREATE TABLE vocab_flashcards (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            term TEXT NOT NULL COLLATE NOCASE UNIQUE,
+            definition TEXT NOT NULL,
+            book_title TEXT NOT NULL DEFAULT '',
+            mastery INTEGER NOT NULL DEFAULT 0,
+            next_review_at INTEGER NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL)""")
+        oldDb.execSQL("""CREATE TABLE book_reviews (
+            book_id TEXT PRIMARY KEY,
+            rating INTEGER NOT NULL DEFAULT 0,
+            review TEXT NOT NULL DEFAULT '',
+            finished_at INTEGER NOT NULL DEFAULT 0)""")
+        oldDb.execSQL("""CREATE TABLE catalog_wishlist (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            author TEXT NOT NULL DEFAULT '',
+            format TEXT NOT NULL DEFAULT '',
+            source_hint TEXT NOT NULL DEFAULT '',
+            created_at INTEGER NOT NULL,
+            UNIQUE(title COLLATE NOCASE, author COLLATE NOCASE))""")
+        oldDb.execSQL("""INSERT INTO books(id,title,author,path,format,added_at,last_read_at,reading_status)
+            VALUES ('v10-book','Wiedźmin','Andrzej Sapkowski','/wiedzmin.epub','epub',100,200,'READING')""")
+        oldDb.execSQL("""INSERT INTO book_reviews(book_id,rating,review,finished_at)
+            VALUES ('v10-book',5,'Świetne opowiadania',300)""")
+        oldDb.execSQL("""INSERT INTO catalog_wishlist(title,author,format,source_hint,created_at)
+            VALUES ('Sezon Burz','Andrzej Sapkowski','epub','Katalog',400)""")
+        oldDb.version = 10
+        oldDb.close()
+
+        LibraryDb(context).use { db ->
+            assertEquals(11, db.readableDatabase.version)
+            assertEquals(1, db.allBooks().size)
+            assertEquals("Wiedźmin", db.allBooks().single().title)
+            assertEquals(5, db.bookReview("v10-book")?.rating)
+            assertEquals("Sezon Burz", db.wishlistItems().single().title)
+            assertEquals(0, db.characterCountForBook("v10-book"))
+
+            val geraltId = db.upsertCharacter(
+                bookId = "v10-book",
+                name = "Geralt z Rivii",
+                category = "character",
+                description = "Biały Wilk",
+                emblemColor = 7,
+                firstChapter = 0
+            )
+            assertTrue(geraltId > 0L)
+            assertEquals(1, db.characterCountForBook("v10-book"))
+            assertEquals(1, db.allCharactersSnapshot().size)
+            assertEquals("Geralt z Rivii", db.charactersForBook("v10-book").single().name)
+
+            val book = db.allBooks().single()
+            db.deleteBook(book)
+            assertEquals(0, db.characterCountForBook("v10-book"))
+            assertTrue(db.allCharactersSnapshot().isEmpty())
         }
         context.deleteDatabase("librarium.db")
     }

@@ -17,6 +17,7 @@
         <activity
             android:name=".MainActivity"
             android:configChanges="keyboardHidden|orientation|screenSize"
+            android:launchMode="singleTop"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -32,5 +33,27 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+        <receiver
+            android:name=".widget.LibrariumLargeWidgetProvider"
+            android:exported="false"
+            android:label="Librarium 4×2 · Towarzysz i Tom">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_librarium_large_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.LibrariumCompactWidgetProvider"
+            android:exported="false"
+            android:label="Librarium 2×2 · Zwierzak i Seria">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_librarium_compact_info" />
+        </receiver>
     </application>
 </manifest>

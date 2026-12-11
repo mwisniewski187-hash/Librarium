@@ -84,6 +84,20 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
             )
         }
         snapshot.put("catalog_wishlist", wishlistRows)
+        val characterRows = JSONArray()
+        for (entry in helper.allCharactersSnapshot()) {
+            characterRows.put(
+                JSONObject()
+                    .put("book_id", entry.bookId)
+                    .put("name", entry.name)
+                    .put("category", entry.category)
+                    .put("description", entry.description)
+                    .put("emblem_color", entry.emblemColor)
+                    .put("first_chapter", entry.firstChapter)
+                    .put("updated_at", entry.updatedAt)
+            )
+        }
+        snapshot.put("book_characters", characterRows)
         val books = snapshot.getJSONArray("books")
         if (books.length() > 2500) throw IOException("Przekroczono limit liczby książek")
         val list = JSONArray()
@@ -105,7 +119,7 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
                 .put("entry", name).put("size", file.length()).put("sha256", sha256(file)))
             files += file to name
         }
-        val manifest = JSONObject().put("app", "Librarium").put("version", 8)
+        val manifest = JSONObject().put("app", "Librarium").put("version", 9)
             .put("exportedAt", System.currentTimeMillis()).put("tables", snapshot)
             .put("files", list).put("preferences", savePreferences())
         val bytes = manifest.toString().toByteArray(Charsets.UTF_8)
@@ -141,7 +155,7 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
                         if (entry.name != "manifest.json") throw IOException("Brak nagłówka Librarium")
                         manifest = JSONObject(String(readBounded(zip, manifestLimit), Charsets.UTF_8))
                         val m = manifest!!
-                        if (m.optString("app") != "Librarium" || m.optInt("version") !in 1..8)
+                        if (m.optString("app") != "Librarium" || m.optInt("version") !in 1..9)
                             throw IOException("Nieobsługiwana wersja kopii")
                         val files = m.getJSONArray("files")
                         val bookRows = m.getJSONObject("tables").getJSONArray("books")
@@ -396,6 +410,41 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
                     helper.addToWishlist(title, author, format, sourceHint)
                 }
             }
+            val characterRows = data.optJSONArray("book_characters") ?: JSONArray()
+            if (characterRows.length() > 0 && hasTable(sql, "book_characters")) {
+                val validCategories = setOf("character", "faction", "location", "artifact")
+                val seenCharacters = helper.allCharactersSnapshot()
+                    .map { entry ->
+                        val cat = entry.category.trim().lowercase(Locale.ROOT)
+                            .takeIf { it in validCategories } ?: "character"
+                        Triple(
+                            entry.bookId,
+                            entry.name.trim().replace(Regex("\\s+"), " ").take(120).lowercase(Locale.ROOT),
+                            cat
+                        )
+                    }
+                    .toMutableSet()
+                for (i in 0 until minOf(characterRows.length(), 25_000)) {
+                    val row = characterRows.optJSONObject(i) ?: continue
+                    val mappedBookId = idMap[row.optString("book_id")] ?: continue
+                    val cleanName = row.optString("name", "").trim()
+                        .replace(Regex("\\s+"), " ")
+                        .take(120)
+                    if (cleanName.isBlank()) continue
+                    val rawCategory = row.optString("category", "character").trim().lowercase(Locale.ROOT)
+                    val cleanCategory = rawCategory.takeIf { it in validCategories } ?: "character"
+                    val key = Triple(mappedBookId, cleanName.lowercase(Locale.ROOT), cleanCategory)
+                    if (!seenCharacters.add(key)) continue
+                    helper.upsertCharacter(
+                        bookId = mappedBookId,
+                        name = cleanName,
+                        category = cleanCategory,
+                        description = row.optString("description", ""),
+                        emblemColor = row.optInt("emblem_color", 0),
+                        firstChapter = row.optInt("first_chapter", 0)
+                    )
+                }
+            }
             }
             committed = true
         } finally {
@@ -484,6 +533,7 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
         put("companion_evolution", CompanionEvolution.prefsSnapshotJson(context))
         put("reading_expeditions", ReadingExpeditionStore.prefsSnapshotJson(context))
         put("sanctuary_events", SanctuaryDailyEvent.prefsSnapshotJson(context))
+        put("hero_profile", HeroProfilePrefs.prefsSnapshotJson(context))
     }
 
     private fun restorePreferences(input: JSONObject, map: Map<String, String>) {
@@ -514,6 +564,9 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
         }
         input.optJSONObject("sanctuary_events")?.let { sanctuaryJson ->
             SanctuaryDailyEvent.restoreFromBackup(context, sanctuaryJson)
+        }
+        input.optJSONObject("hero_profile")?.let { heroJson ->
+            HeroProfilePrefs.restoreFromBackup(context, heroJson)
         }
         val unlockedLevel = ReadingRewards.progress(
             ReadingRewards.totalEffectiveSeconds(context, mergedSeconds)

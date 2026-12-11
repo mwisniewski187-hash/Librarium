@@ -46,7 +46,8 @@ class LibraryBackupTest {
             "reading_alchemy",
             "companion_evolution",
             "reading_expeditions",
-            "sanctuary_events"
+            "sanctuary_events",
+            "hero_profile"
         ).forEach {
             context.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit()
         }
@@ -340,7 +341,7 @@ class LibraryBackupTest {
             assertTrue(rewards.has("boss_damage_map"))
             assertTrue(rewards.has("defeated_bosses"))
         }
-        assertEquals(8, manifestVersion)
+        assertEquals(9, manifestVersion)
 
         clearData()
 
@@ -445,7 +446,7 @@ class LibraryBackupTest {
             val entry = zip.nextEntry
             assertNotNull(entry)
             val manifest = JSONObject(String(zip.readBytes(), Charsets.UTF_8))
-            assertEquals(8, manifest.getInt("version"))
+            assertEquals(9, manifest.getInt("version"))
             assertTrue(manifest.getJSONObject("tables").has("book_reviews"))
             assertTrue(manifest.getJSONObject("tables").has("catalog_wishlist"))
             assertTrue(manifest.getJSONObject("preferences").has("reading_alchemy"))
@@ -560,7 +561,7 @@ class LibraryBackupTest {
             val entry = zip.nextEntry
             assertNotNull(entry)
             val manifest = JSONObject(String(zip.readBytes(), Charsets.UTF_8))
-            assertEquals(8, manifest.getInt("version"))
+            assertEquals(9, manifest.getInt("version"))
             val prefs = manifest.getJSONObject("preferences")
             assertTrue(prefs.has("companion_evolution"))
             assertTrue(prefs.has("reading_expeditions"))
@@ -600,6 +601,67 @@ class LibraryBackupTest {
             assertEquals(400, CompanionEvolution.stateFor(context, 1).bondXp)
             assertEquals(2, ReadingExpeditionStore.completedCount(context))
             assertEquals(70, ReadingExpeditionStore.totalFocusMinutes(context))
+        }
+        File(book.filePath).delete()
+        clearData()
+    }
+
+    @Test fun v9DramatisCharactersAndHeroProfileRoundTripIdempotently() {
+        val (db, book) = sample()
+        db.upsertCharacter(
+            bookId = book.id,
+            name = "Stanisław Wokulski",
+            category = "character",
+            description = "Kupiec warszawski zakochany w Izabeli",
+            emblemColor = 3,
+            firstChapter = 0
+        )
+        db.upsertCharacter(
+            bookId = book.id,
+            name = "Sklep na Krakowskim Przedmieściu",
+            category = "location",
+            description = "Główny punkt akcji powieści",
+            emblemColor = 1,
+            firstChapter = 2
+        )
+        HeroProfilePrefs.setNickname(context, "Kronikarz Prus")
+
+        val backup = ByteArrayOutputStream()
+        assertEquals(1, LibraryBackup(context, db).exportTo(backup))
+        db.close()
+
+        ZipInputStream(ByteArrayInputStream(backup.toByteArray())).use { zip ->
+            val entry = zip.nextEntry
+            assertNotNull(entry)
+            val manifest = JSONObject(String(zip.readBytes(), Charsets.UTF_8))
+            assertEquals(9, manifest.getInt("version"))
+            assertTrue(manifest.getJSONObject("tables").has("book_characters"))
+            assertTrue(manifest.getJSONObject("preferences").has("hero_profile"))
+        }
+
+        clearData()
+
+        LibraryDb(context).use { restored ->
+            val manager = LibraryBackup(context, restored)
+            val result = manager.restoreFrom(ByteArrayInputStream(backup.toByteArray()))
+            assertEquals(1, result.booksAdded)
+
+            val restoredBook = restored.allBooks().single()
+            val characters = restored.charactersForBook(restoredBook.id)
+            assertEquals(2, characters.size)
+            assertEquals("Stanisław Wokulski", characters[0].name)
+            assertEquals("character", characters[0].category)
+            assertEquals(3, characters[0].emblemColor)
+            assertEquals("Sklep na Krakowskim Przedmieściu", characters[1].name)
+            assertEquals("location", characters[1].category)
+            assertEquals(2, characters[1].firstChapter)
+            assertEquals("Kronikarz Prus", HeroProfilePrefs.nickname(context))
+
+            // Repeat restore must deduplicate characters and preserve non-blank local nickname.
+            HeroProfilePrefs.setNickname(context, "Mistrz Lektury")
+            manager.restoreFrom(ByteArrayInputStream(backup.toByteArray()))
+            assertEquals(2, restored.charactersForBook(restoredBook.id).size)
+            assertEquals("Mistrz Lektury", HeroProfilePrefs.nickname(context))
         }
         File(book.filePath).delete()
         clearData()

@@ -80,6 +80,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import kotlinx.coroutines.delay
 import pl.librarium.CompanionEvolution
 import pl.librarium.CompanionPortrait
+import pl.librarium.DramatisPersonaeDialog
 import pl.librarium.LocalUiSkin
 import pl.librarium.PetAura
 import pl.librarium.PixelAuraCanvas
@@ -93,6 +94,7 @@ import pl.librarium.PixelRpgIconButton
 import pl.librarium.PixelRpgSlider
 import pl.librarium.PixelRpgSwitch
 import pl.librarium.PixelRpgTextField
+import pl.librarium.widget.LibrariumWidgets
 import pl.librarium.PixelSegmentedProgress
 import pl.librarium.PixelSpeechBubble
 import pl.librarium.ReadingGame
@@ -396,6 +398,10 @@ fun ReaderScreen(
     var activeExpedition by remember(book.id) { mutableStateOf<ActiveExpedition?>(null) }
     var pendingExpeditionLoot by remember(book.id) { mutableStateOf<ExpeditionLoot?>(null) }
     var showExpeditionPicker by remember(book.id) { mutableStateOf(false) }
+    var focusConfig by remember(book.id) { mutableStateOf(ReadingFocusPrefs.load(context)) }
+    var showFocusToolsDialog by remember(book.id) { mutableStateOf(false) }
+    var showDramatisDialog by remember(book.id) { mutableStateOf(false) }
+    var dramatisPrefillName by remember(book.id) { mutableStateOf("") }
     var localRpgBanner by remember(book.id) { mutableStateOf("") }
     var notesExportFeedback by remember(book.id) { mutableStateOf("") }
     val exportNotesLauncher = rememberLauncherForActivityResult(
@@ -547,6 +553,7 @@ fun ReaderScreen(
                 "cbz" -> db.updatePdfPage(book.id, cbzPage)
                 else -> db.updatePdfPage(book.id, pdfPage)
             }
+            LibrariumWidgets.refreshAll(context)
             onClose()
         }
     }
@@ -612,6 +619,7 @@ fun ReaderScreen(
             if (seconds >= 5) {
                 db.logReadingSession(book.id, seconds)
                 onReadingLogged(seconds)
+                LibrariumWidgets.refreshAll(context)
             }
         }
         val observer = LifecycleEventObserver { _, event ->
@@ -710,6 +718,7 @@ fun ReaderScreen(
             "cbz" -> db.updatePdfPage(book.id, cbzPage)
             else -> db.updatePdfPage(book.id, pdfPage)
         }
+        LibrariumWidgets.refreshAll(context)
     }
     fun finishBookNow() {
         noteReaderActivity()
@@ -729,6 +738,7 @@ fun ReaderScreen(
         persistFraction()
         prefs.edit { putInt("page_${book.id}", 0) }
         db.updateEpubPosition(book.id, chapter, position)
+        LibrariumWidgets.refreshAll(context)
     }
     /**
      * Search results and bookmarks target a location in the destination chapter,
@@ -810,6 +820,7 @@ fun ReaderScreen(
             val next = (fraction * (pdfCount - 1).coerceAtLeast(0)).roundToInt()
             pdfPage = PdfSpread.start(next, pdfCount, pdfColumns == 2)
             db.updatePdfPage(book.id, pdfPage)
+            LibrariumWidgets.refreshAll(context)
             return
         }
         if (book.format == "cbz") {
@@ -818,6 +829,7 @@ fun ReaderScreen(
             val next = (fraction * (cbzCount - 1).coerceAtLeast(0)).roundToInt()
             cbzPage = PdfSpread.start(next, cbzCount, cbzColumns == 2)
             db.updatePdfPage(book.id, cbzPage)
+            LibrariumWidgets.refreshAll(context)
             return
         }
         val epub = archive ?: return
@@ -911,6 +923,7 @@ fun ReaderScreen(
         if (target != pdfPage) {
             pdfPage = target
             db.updatePdfPage(book.id, target)
+            LibrariumWidgets.refreshAll(context)
         }
     }
 
@@ -932,6 +945,7 @@ fun ReaderScreen(
         if (target != cbzPage) {
             cbzPage = target
             db.updatePdfPage(book.id, target)
+            LibrariumWidgets.refreshAll(context)
         }
     }
 
@@ -1369,6 +1383,21 @@ fun ReaderScreen(
                                     }
                                 )
                                 DropdownMenuItem(
+                                    text = { Text("Skupienie (Bionic / Linijka)") },
+                                    onClick = {
+                                        showReaderMenu = false
+                                        showFocusToolsDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Postacie") },
+                                    onClick = {
+                                        showReaderMenu = false
+                                        dramatisPrefillName = ""
+                                        showDramatisDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
                                     text = { Text("Wyprawa") },
                                     onClick = {
                                         showReaderMenu = false
@@ -1393,6 +1422,22 @@ fun ReaderScreen(
                             }
                         }
                     } else {
+                        PixelRpgIconButton(
+                            icon = PixelIconKind.CANDLE,
+                            contentDescription = "Skupienie",
+                            active = focusConfig.bionicStrength != BionicStrength.OFF || focusConfig.rulerEnabled,
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            onClick = { showFocusToolsDialog = true }
+                        )
+                        PixelRpgIconButton(
+                            icon = PixelIconKind.SHIELD,
+                            contentDescription = "Postacie",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            onClick = {
+                                dramatisPrefillName = ""
+                                showDramatisDialog = true
+                            }
+                        )
                         PixelRpgIconButton(
                             icon = PixelIconKind.SCROLL,
                             contentDescription = if (showTimeline) "Ukryj postęp" else "Pokaż postęp",
@@ -1445,7 +1490,7 @@ fun ReaderScreen(
                     if (chapter >= archive.chapters.size) chapter = 0
                     val chapterPath = archive.chapters[chapter]
                     val customFontKey = activeCustomFontFile?.name.orEmpty()
-                    val marker = "$chapter:$fontSize:$mode:$restoreScroll:$textWidth:$innerPadding:$lineHeight:$fontChoice:$pageMode:$columnCount:$availableWidthDp:${palette.background}:${palette.foreground}:${palette.accent}:$customFontKey"
+                    val marker = "$chapter:$fontSize:$mode:$restoreScroll:$textWidth:$innerPadding:$lineHeight:$fontChoice:$pageMode:$columnCount:$availableWidthDp:${palette.background}:${palette.foreground}:${palette.accent}:$customFontKey:${focusConfig.bionicStrength.level}"
                     val latestVolumeKeys by rememberUpdatedState(volumeKeysTurnPages)
                     val latestTapZonePercent by rememberUpdatedState(tapZonePercent)
                     val latestPageMode by rememberUpdatedState(pageMode)
@@ -1790,9 +1835,10 @@ fun ReaderScreen(
                                     textWidth.toInt(), innerPadding.toInt(), lineHeight, fontChoice,
                                     pageMode, columnCount, mode, if (mode == 6) palette else null
                                 )
+                                val bionicHtml = BionicHtmlProcessor.apply(rawHtml, focusConfig.bionicStrength)
                                 val content = activeCustomFontFile?.let { fontFile ->
-                                    CustomFontLoader.injectFontCss(rawHtml, fontFile)
-                                } ?: rawHtml
+                                    CustomFontLoader.injectFontCss(bionicHtml, fontFile)
+                                } ?: bionicHtml
                                 view.loadDataWithBaseURL(
                                     "https://librarium.local/${chapterPath}", content,
                                     "text/html", "UTF-8", null
@@ -1898,6 +1944,17 @@ fun ReaderScreen(
                 foreground = foreground,
                 modifier = Modifier.fillMaxSize()
             )
+            if (book.format == "epub" || book.format == "pdf") {
+                ReadingRulerOverlay(
+                    config = focusConfig,
+                    onPositionChange = { nextPos ->
+                        val nextConfig = focusConfig.copy(rulerPositionFraction = nextPos)
+                        focusConfig = nextConfig
+                        ReadingFocusPrefs.save(context, nextConfig)
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
             if (bookmarkCompanion) {
                 BookmarkMiniPetRibbon(
                     pet = activePet,
@@ -2146,6 +2203,15 @@ fun ReaderScreen(
                         noteColor = "yellow"
                         editingNoteId = null
                         showNoteEditor = true
+                    }
+                )
+                PixelRpgButton(
+                    text = "+ Postać",
+                    icon = PixelIconKind.PLUS,
+                    primary = false,
+                    onClick = {
+                        dramatisPrefillName = selectionSnippet.trim().take(60)
+                        showDramatisDialog = true
                     }
                 )
                 PixelRpgIconButton(
@@ -2504,6 +2570,53 @@ fun ReaderScreen(
             reducedMotion = reducedMotion
         )
     }
+    if (showFocusToolsDialog) {
+        ReaderRpgDialog(
+            onDismiss = { showFocusToolsDialog = false },
+            title = "Skupienie i czytanie",
+            icon = PixelIconKind.CANDLE,
+            actions = {
+                PixelRpgButton(
+                    text = "Gotowe",
+                    onClick = { showFocusToolsDialog = false },
+                    primary = true
+                )
+            }
+        ) {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 480.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                FocusToolsSheetSection(
+                    config = focusConfig,
+                    showBionicControls = book.format == "epub",
+                    onConfigChange = { next ->
+                        if (next.bionicStrength != focusConfig.bionicStrength) {
+                            restoreScroll = webView?.scrollY ?: scroll
+                        }
+                        focusConfig = next
+                        ReadingFocusPrefs.save(context, next)
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
+    if (showDramatisDialog) {
+        DramatisPersonaeDialog(
+            db = db,
+            bookId = book.id,
+            bookTitle = book.title,
+            currentChapter = chapter,
+            onDismiss = {
+                showDramatisDialog = false
+                dramatisPrefillName = ""
+            },
+            prefillName = dramatisPrefillName
+        )
+    }
     if (showFocusTimerDialog) {
         ReaderRpgDialog(
             onDismiss = { showFocusTimerDialog = false },
@@ -2567,6 +2680,19 @@ fun ReaderScreen(
                         )
                     }
                 }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                FocusToolsSheetSection(
+                    config = focusConfig,
+                    showBionicControls = book.format == "epub",
+                    onConfigChange = { next ->
+                        if (next.bionicStrength != focusConfig.bionicStrength) {
+                            restoreScroll = webView?.scrollY ?: scroll
+                        }
+                        focusConfig = next
+                        ReadingFocusPrefs.save(context, next)
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 AmbientSoundscapeControls(
                     selectedPreset = ambientPreset,
@@ -3445,6 +3571,19 @@ fun ReaderScreen(
                         }
                     )
                 }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                FocusToolsSheetSection(
+                    config = focusConfig,
+                    showBionicControls = book.format == "epub",
+                    onConfigChange = { next ->
+                        if (next.bionicStrength != focusConfig.bionicStrength) {
+                            restoreScroll = webView?.scrollY ?: scroll
+                        }
+                        focusConfig = next
+                        ReadingFocusPrefs.save(context, next)
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 AmbientSoundscapeControls(
                     selectedPreset = ambientPreset,

@@ -434,7 +434,8 @@ internal fun BookOrganizerDialog(
     onExportJson: () -> Unit = {},
     bookReview: BookReview? = null,
     onOpenCompletionReview: (() -> Unit)? = null,
-    onExportQuoteCard: ((ReaderNote) -> Unit)? = null
+    onExportQuoteCard: ((ReaderNote) -> Unit)? = null,
+    onOpenCharacters: (() -> Unit)? = null
 ) {
     RpgOrganizerDialog(
         onDismiss = onDismiss,
@@ -532,17 +533,25 @@ internal fun BookOrganizerDialog(
                 text = if (book.format == "pdf") "Strona ${book.pdfPage + 1}" else "Rozdział ${book.chapter + 1}",
                 fontSize = 12.sp
             )
-            if (onOpenCompletionReview != null) {
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PixelRpgButton(
+                    text = "Popraw tytuł i autora",
+                    onClick = onEditMetadata,
+                    icon = PixelIconKind.EDIT,
+                    primary = false
+                )
+                if (onOpenCharacters != null) {
                     PixelRpgButton(
-                        text = "Popraw tytuł i autora",
-                        onClick = onEditMetadata,
-                        icon = PixelIconKind.EDIT,
+                        text = "Postacie",
+                        onClick = onOpenCharacters,
+                        icon = PixelIconKind.SHIELD,
                         primary = false
                     )
+                }
+                if (onOpenCompletionReview != null) {
                     PixelRpgButton(
                         text = "Oceń tom",
                         onClick = onOpenCompletionReview,
@@ -550,13 +559,6 @@ internal fun BookOrganizerDialog(
                         primary = false
                     )
                 }
-            } else {
-                PixelRpgButton(
-                    text = "Popraw tytuł i autora",
-                    onClick = onEditMetadata,
-                    icon = PixelIconKind.EDIT,
-                    primary = false
-                )
             }
             if (bookReview != null) {
                 PixelPanelSurface(

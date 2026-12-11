@@ -6,7 +6,7 @@ Ten plik jest automatycznym punktem wejścia dla agentów kodu (OpenAI Codex) pr
 
 ## 1. Stan projektu i gałęzie Git
 - **Aplikacja:** `Librarium` (`applicationId = "pl.librarium.reader"`), Android / Jetpack Compose (Material 3 + własny spójny styl **16-bit Pixel-Art RPG**).
-- **Bieżąca wersja:** `0.49.0-evolution-expedition` (`versionCode = 49`).
+- **Bieżąca wersja:** `0.50.0-jubilee-flagship` (`versionCode = 50`).
 - **Repozytorium GitHub:** `https://github.com/mwisniewski187-hash/Librarium`
 - **Aktywna gałąź robocza:** `feature/companion-stability-backup-v042`
 - **Otwarty Pull Request:** Draft PR #26 — https://github.com/mwisniewski187-hash/Librarium/pull/26
@@ -34,7 +34,7 @@ Po zmianach uruchom pełną weryfikację i nie raportuj sukcesu bez dokładnych 
    ```powershell
    gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:recordRoborazziDebug
    ```
-2. Bramka regresji wizualnej (15 natywnych zrzutów Compose w `app/src/test/snapshots/edition49/`):
+2. Bramka regresji wizualnej (15 natywnych zrzutów Compose w `app/src/test/snapshots/edition50/`):
    ```powershell
    python scripts/verify_visual.py
    ```
@@ -44,7 +44,7 @@ Po zmianach uruchom pełną weryfikację i nie raportuj sukcesu bez dokładnych 
    ```
 4. **Wymagane progi:**
    - **0 błędów i 0 ostrzeżeń** kompilatora Kotlin oraz Android Lint (`app/build/reports/lint-results-debug.xml`).
-   - **100% PASS** testów jednostkowych i Robolectric (`app/build/test-results/testDebugUnitTest/TEST-*.xml`, w `v0.49.0`: `58` plików XML / `228` testów PASS, `0` failures/errors/skipped).
+   - **100% PASS** testów jednostkowych i Robolectric (`app/build/test-results/testDebugUnitTest/TEST-*.xml`, w `v0.50.0`: `62` pliki XML / `252` testy PASS, `0` failures/errors/skipped).
    - `python scripts/verify_visual.py`: **15/15 PASS**.
 
 Po weryfikacji zaktualizuj **`CHANGELOG.md`** i **`STATUS.md`** po polsku, wypchnij commit na gałąź `feature/*` i zaktualizuj opis PR (`gh pr edit 26`). Zawsze wyraźnie oddzielaj testy automatyczne od sekcji **`NOT TESTED`** (fizyczny tablet 13″, żywe konta Z-Library/Anna's Archive, serwer WebDAV, produkcyjny release keystore).
@@ -54,20 +54,22 @@ Po weryfikacji zaktualizuj **`CHANGELOG.md`** i **`STATUS.md`** po polsku, wypch
 ## 4. Mapa architektury (`app/src/main/java/pl/librarium/`)
 
 ### Główne ekrany, nawigacja i styl 16-bit Pixel-Art RPG
-- `MainActivity.kt` — punkt wejścia, główna nawigacja (Biblioteka, Klub RPG, Katalogi, Pobrania, Ustawienia), półka z książkami, obsługa eksportu kart cytatów PNG oraz Katalogów 3.0.
-- `EditorialChrome.kt` — górny pasek HUD RPG (`PixelRpgPartyHudBar`, aktywne buffy alchemiczne), lewy pasek boczny z towarzyszem oraz etykieta wersji **`LIBRARIUM • v0.49`** (linia ok. `1015`).
+- `MainActivity.kt` — punkt wejścia (`singleTop`, `EXTRA_WIDGET_BOOK_ID`), główna nawigacja (Biblioteka, Klub RPG, Katalogi, Pobrania, Ustawienia), półka z książkami, obsługa eksportu kart cytatów PNG, Karty Bohatera PNG (`HeroCardDialog`), Księgi Postaci (`DramatisPersonaeDialog`) oraz Katalogów 3.0.
+- `EditorialChrome.kt` — górny pasek HUD RPG (`PixelRpgPartyHudBar`, aktywne buffy alchemiczne), lewy pasek boczny z towarzyszem oraz etykieta wersji **`LIBRARIUM • v0.50`** (linia ok. `1015`).
 - `PixelUiSkin.kt` — pełny silnik pikselowych ramek `PixelPanelSurface`, cieni, siatki tła i 4 światów `AppUiSkin` (`LocalUiSkin`).
 - `LibrariumTheme.kt` — definicje typografii i kolorystyki bazowej spiętej z `AppUiSkin`.
-- `SettingsStudio.kt` — studio ustawień z zakładkami **Wygląd**, **Czytanie**, **Statystyki** (tam osadzony jest `ReaderChroniclePanel`, przełącznik SFX i przełącznik „Okładki 16-bit”) oraz stopka wersji **`Librarium 0.49 · Ewolucja i Wyprawa`**.
+- `SettingsStudio.kt` — studio ustawień z zakładkami **Wygląd** (m.in. sekcja „Widżety Ekranu Głównego (4×2 i 2×2)”), **Czytanie** (`FocusToolsSheetSection`), **Statystyki** (`ReaderChroniclePanel`, przycisk „Karta Bohatera PNG”), przełącznik SFX i przełącznik „Okładki 16-bit” oraz stopka wersji **`Librarium 0.50 · Jubileuszowa Edycja`**.
 
-### Półka, organizacja i okładki 16-bit (`v0.49`)
+### Półka, organizacja i okładki 16-bit (`v0.49–v0.50`)
 - `LibraryShelf.kt` — komponenty półki, kart książek i grupowania.
-- `LibraryOrganizer.kt` — notatnik, cytaty, tagi, oceny 1–5 kryształów oraz akcja generowania karty cytatu `"Karta PNG"`.
+- `LibraryOrganizer.kt` — notatnik, cytaty, tagi, oceny 1–5 kryształów, akcja `"Postacie"` oraz akcja generowania karty cytatu `"Karta PNG"`.
+- `DramatisPersonaeDialog.kt` — Księga Postaci (*Dramatis Personae*) per książka z 4 kategoriami, 12×12 herbami w 8 kolorach RPG, wyszukiwarką i edytorem wpisów.
 - `data/LocalCoverThumbnails.kt` — lokalny cache miniatur EPUB/PDF/CBZ + przełącznik `PREF_PIXEL_COVERS` (`isPixelCoversEnabled`, `setPixelCoversEnabled`) oraz oddzielne pliki `.jpg` vs bezstratne `_px16.png`.
 - `data/PixelCoverFilter.kt` — deterministyczny filtr `pixelize16Bit` (siatka `~48 px`, dithering 2×2 Bayera, kwantyzacja SNES/GBA, nearest-neighbor, 3-pasmowy grzbiet księgi i nity).
 
 ### Czytnik, audio i Wyprawy Czytelnicze (`reader/`)
-- `ReaderScreen.kt` — silnik czytnika EPUB/PDF/CBZ/FB2/MOBI/TXT, kotwice lektury, TTS, akcje `"Karta PNG"`, `"Wyprawa"` (`ExpeditionPickerDialog` + `ReaderExpeditionStrip` + `ExpeditionChestDialog`) oraz triggery SFX i więzi.
+- `ReaderScreen.kt` — silnik czytnika EPUB/PDF/CBZ/FB2/MOBI/TXT, kotwice lektury, TTS, akcje `"Karta PNG"`, `"Wyprawa"`, `"Skupienie"` (`FocusToolsSheetSection`), `"Postacie"` (`DramatisPersonaeDialog`), `"+ Postać"` z zaznaczenia EPUB, nakładka `ReadingRulerOverlay` oraz triggery SFX i więzi.
+- `ReadingFocusTools.kt` & `ReadingRulerOverlay.kt` — Bionic Reading w EPUB (`BionicHtmlProcessor`, `Wył.`/`Lekki`/`Średni`/`Mocny`) oraz pikselowa linijka czytania dla EPUB/PDF (`ReadingFocusPrefs`).
 - `ReadingExpedition.kt` & `ExpeditionHudBar.kt` — presety wypraw (`15 min · Zwiad`, `25 min · Wyprawa`, `45 min · Głęboki Loch`, `Do końca rozdziału`), zwijana listwa trasy na dole czytnika i dialog „SKRZYNIA WYPRAWY!”.
 - `PixelSfxEngine.kt` — syntezator 8-bit chiptune PCM (`CLICK`, `PET_PURR`, `GIFT_CHIME`, `BREW_POTION`, `CHEST_OPEN`, `CHAPTER_DONE`, `BOOK_VICTORY`, `LEVEL_UP`).
 - `AmbientSoundscape.kt` — generator tła dźwiękowego w lekturze.
@@ -85,9 +87,12 @@ Po weryfikacji zaktualizuj **`CHANGELOG.md`** i **`STATUS.md`** po polsku, wypch
 - `BookCompletionDialog.kt` — dialog ukończenia tomu z oceną 1–5 kryształów oraz oś `ReaderChroniclePanel`.
 - `ReadingDashboard.kt` & `ReadingLevelCelebration.kt` — podsumowania i celebracja awansu poziomu.
 
+- `HeroCardDialog.kt` & `data/PixelHeroCardExporter.kt` — Karta Bohatera 16-bit PNG (`1080×1350`) z edycją przydomka (`HeroProfilePrefs`) oraz udostępnianiem/zapisem PNG.
+- `widget/LibrariumWidgetProviders.kt` & `widget/PixelWidgetRenderer.kt` — pikselowe widżety ekranu głównego `4×2` (`LibrariumLargeWidgetProvider`) i `2×2` (`LibrariumCompactWidgetProvider`) z odświeżaniem `LibrariumWidgets.refreshAll` i przypinaniem `requestPinWidget`.
+
 ### Baza SQLite, Backup JSON i Eksport (`data/`)
-- `data/LibraryDb.kt` — **SQLite wersja 10** (tabele m.in. `books`, `bookmarks`, `highlights`, `reading_notes`, `book_reviews`, `catalog_wishlist`; m.in. `findDuplicateBook`). Zachowuj kompatybilność migracji i testuj ją w `LibraryDbMigrationTest.kt`!
-- `data/LibraryBackup.kt` — **manifest JSON wersja 8** (akceptuje `1..8` przy przywracaniu; obejmuje prefy aplikacji + `reading_alchemy`, `companion_evolution`, `reading_expeditions`, `sanctuary_events` oraz tabele DB).
+- `data/LibraryDb.kt` — **SQLite wersja 11** (tabele m.in. `books`, `bookmarks`, `highlights`, `reading_notes`, `book_reviews`, `catalog_wishlist`, `book_characters`; m.in. `findDuplicateBook`, `allCharactersSnapshot`). Zachowuj kompatybilność migracji i testuj ją w `LibraryDbMigrationTest.kt`!
+- `data/LibraryBackup.kt` — **manifest JSON wersja 9** (akceptuje `1..9` przy przywracaniu; obejmuje prefy aplikacji + `reading_alchemy`, `companion_evolution`, `reading_expeditions`, `sanctuary_events`, `hero_profile` oraz tabele DB w tym `book_characters`).
 - `data/EncryptedBackup.kt`, `data/WebDavBackup.kt`, `data/WebDavAutoSync.kt` — szyfrowane archiwa i synchronizacja WebDAV.
 - `data/PixelQuoteCardExporter.kt` — eksport kart cytatów `1080×1350` PNG dopasowanych do `AppUiSkin`, udostępnianie przez `FileProvider` (`res/xml/file_paths.xml`).
 - `data/BuiltinOfflineLexicon.kt` — wbudowany dwujęzyczny słownik offline PL/EN (baza pod przyszły Grimuar Słów/SRS).
@@ -111,7 +116,5 @@ Po weryfikacji zaktualizuj **`CHANGELOG.md`** i **`STATUS.md`** po polsku, wypch
 
 ---
 
-## 6. Planowana mapa drogowa (`v0.50+`)
-- **`v0.50` — Mistrzowski Czytnik i Wiedza:** Grimuar Słów (fiszki powtórkowe SRS/Anki bazujące na `BuiltinOfflineLexicon` i słowach zapisywanych w czytniku), Księga Postaci (*Dramatis Personae*) per książka oraz opcjonalna linijka skupienia / tryb Bionic Reading w EPUB.
-- **`v0.51` — Ekosystem Androida i Słuchowisko:** Pikselowy widżet ekranu głównego `4×2` (`AppWidget` z towarzyszem, bieżącą książką i serią dni) oraz tryb słuchowiska TTS w tle (`MediaSession`, timer snu, miks z `AmbientSoundscape`).
-- **`v0.52` — Eksport Bohatera Czytelnika:** Karta Bohatera `16-bit PNG` podsumowująca statystyki sezonu, ewolucję towarzysza i trofea bestiariusza.
+## 6. Planowana mapa drogowa (`v0.51+`)
+- **`v0.51` — Słuchowisko i Fiszki SRS:** Rozbudowa Grimuaru Słów (fiszki powtórkowe SRS/Anki bazujące na `BuiltinOfflineLexicon`) oraz tryb słuchowiska TTS w tle (`MediaSession`, timer snu, miks z `AmbientSoundscape`).

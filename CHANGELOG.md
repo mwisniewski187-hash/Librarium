@@ -1,5 +1,39 @@
 # Historia zmian Librarium
 
+## 0.50.0-jubilee-flagship — Widżety 4×2 i 2×2, Księga Postaci (Dramatis Personae), Tryb Skupienia (Bionic Reading + Linijka), Karta Bohatera 16-bit PNG i Backup v9 (11.12.2026)
+
+### Najważniejsze nowości (`versionCode = 50`)
+1. **Widżety Ekranu Głównego `4×2` i `2×2` (`LibrariumLargeWidgetProvider`, `LibrariumCompactWidgetProvider`, `PixelWidgetRenderer.kt`, `AndroidManifest.xml`, `SettingsStudio.kt`, `MainActivity.kt`, `ReaderScreen.kt`):**
+   - Dwa pikselowe widżety ekranu głównego spójne z 4 Światami RPG (`AppUiSkin`, 4×4 Bayer dither, złote nity, brak antyaliasingu): **`4×2` („Towarzysz i Tom”)** z portretem towarzysza, tytułem bieżącej księgi, 12-segmentowym paskiem postępu, serią dni i celem dziennym oraz **`2×2` („Zwierzak + Seria Dni”)**.
+   - Obsługa `EXTRA_WIDGET_BOOK_ID` w `MainActivity.onCreate` / `onNewIntent` (`android:launchMode="singleTop"`), otwierająca wskazaną książkę bezpośrednio w `ReaderScreen`.
+   - Sekcja **„Widżety Ekranu Głównego (4×2 i 2×2)”** w `Ustawienia -> Wygląd` z podglądem `PixelWidgetRenderer.renderCompanionBitmap` i przyciskami przypięcia (`LibrariumWidgets.requestPinWidget`), oraz automatyczne odświeżanie `LibrariumWidgets.refreshAll(context)` przy zapisie postępu, zmianie motywu/skórki, zmianie towarzysza i ukończeniu tomu.
+2. **Księga Postaci — *Dramatis Personae* (`LibraryDb.kt`, `DramatisPersonaeDialog.kt`, `ReaderScreen.kt`, `LibraryOrganizer.kt`, `MainActivity.kt`):**
+   - Migracja SQLite **v10 → v11**: tabela `book_characters` + indeks `idx_book_characters_book`, model `BookCharacterEntry`, metody `charactersForBook`, `upsertCharacter`, `deleteCharacter`, `characterCountForBook`, `allCharactersSnapshot` oraz kaskadowe usuwanie przy usunięciu książki (`deleteBook`).
+   - Okno `DramatisPersonaeDialog` / `DramatisPersonaePanel` / `CharacterEditorDialog` z 4 kategoriami (*Postać*, *Frakcja*, *Miejsce*, *Artefakt*), pikselowymi herbami 12×12 w 8 kolorach RPG, wyszukiwarką, filtrowaniem oraz edycją rozdziału pierwszego pojawienia.
+   - Integracja w **Czytniku** (akcja **„Postacie”** + przycisk **„+ Postać”** na dolnym pasku zaznaczenia EPUB przekazujący `prefillName`) oraz w **`BookOrganizerDialog`** (akcja **„Postacie”** przy książce na półce).
+3. **Tryb Skupienia: Bionic Reading EPUB i Linijka Czytania EPUB/PDF (`ReadingFocusTools.kt`, `ReadingRulerOverlay.kt`, `ReaderScreen.kt`, `SettingsStudio.kt`):**
+   - Deterministyczny procesor HTML `BionicHtmlProcessor.apply` (`Wył.` / `Lekki` / `Średni` / `Mocny`) z obsługą polskich znaków diakrytycznych, pomijaniem `head`/`script`/`style`/`code`/`pre`/`svg`, komentarzy, atrybutów i encji HTML, zintegrowany w pipeline EPUB (`marker` z zachowaniem `restoreScroll`).
+   - Nakładka `ReadingRulerOverlay` nad obszarem treści EPUB i PDF (przyciemnione pasy `25..75%`, przezroczysta szczelina `48..140 dp`, boczny pikselowy uchwyt pionowy nieblokujący zaznaczania tekstu ani stref dotykowych).
+   - Panel `FocusToolsSheetSection` pod akcją **„Skupienie”** w czytniku, w oknie typografii EPUB oraz w `Ustawienia -> Czytanie`, z zapisem w `ReadingFocusPrefs`.
+4. **Karta Bohatera 16-bit PNG `1080×1350` (`PixelHeroCardExporter.kt`, `HeroCardDialog.kt`, `ReadingClubPanel.kt`, `SettingsStudio.kt`, `MainActivity.kt`, `res/xml/file_paths.xml`):**
+   - Renderowanie `1080×1350` PNG z ditherem Bayera 2×2, podwójną schodkową złotą ramką dla 4 `AppUiSkin`, przydomkiem (`HeroProfilePrefs`, limit 28 znaków), poziomem `LVL X`, rangą, portretem towarzysza z ekwipunkiem/ewolucją/aurą, 4 paskami atrybutów (`WIS/STA/FOC/ERU`), kaflami statystyk i 4 pieczęciami Bestiariusza Bossów.
+   - Modal `HeroCardDialog` z podglądem 4:5, edycją przydomka, udostępnianiem `ACTION_SEND` (`image/png`) przez `FileProvider` (`shared_hero_cards/`) i zapisem `CreateDocument("image/png")`; dostępny z **Klubu RPG** (`ReadingClubPanel` / `ReadingClubScreen`) i **`Ustawienia -> Statystyki`**.
+5. **Backup JSON v9, Wersjonowanie i Zestaw Bazowy `edition50`:**
+   - Wersja manifestu `LibraryBackup` podbita z `8` na **`9`** (akceptuje `1..9`): eksport i scalanie `book_characters` (mapowanie `book_id` + bezpieczna deduplikacja) oraz `hero_profile` + test round-trip v9 w `LibraryBackupTest.kt`.
+   - Podbicie wersji do `versionCode = 50`, `versionName = "0.50.0-jubilee-flagship"`, `LIBRARIUM • v0.50` (`EditorialChrome.kt`, `PixelUiSkinTest.kt`), stopka `"Librarium 0.50 · Jubileuszowa Edycja"` (`SettingsStudio.kt`), `scripts/verify_visual.py` oraz `app/src/test/snapshots/edition50/` (`edition50.sha256`).
+
+### Zweryfikowana jakość (`11.12.2026`, lokalny build Windows)
+- `gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:recordRoborazziDebug`: **BUILD SUCCESSFUL**
+- Testy jednostkowe JVM / Robolectric: **62 pliki XML, 252 testy — 252 PASS**, `0` failures, `0` errors, `0` skipped
+- Android Lint (`lint-results-debug.xml`): **0 błędów, 0 ostrzeżeń** (`LINT issues: 0`) oraz **0 ostrzeżeń kompilatora Kotlin**
+- Roborazzi (`scripts/verify_visual.py` + `edition50.sha256`): **15/15 PASS** (20 wygenerowanych plików PNG, zestaw `edition50/` zweryfikowany wizualnie)
+- APK debug (`app/build/outputs/apk/debug/app-debug.apk`): **67 268 918 B**, SHA-256 `a765a9c779e990dd7daa56453ae62bc91d16d2b7fae4992fab0242be5b74395f`, `apksigner verify`: **Verifies** (v2 scheme, `CN=Android Debug`, cert SHA-256 `891b599e78b4bb53ef0bdada4d459432081021f237d7064d69510faab463b170`)
+
+### Elementy `NOT TESTED`
+- Fizyczny tablet ~13″ i telefon (przypinanie widżetów `4×2` / `2×2` na launcherze i powrót do księgi przez `EXTRA_WIDGET_BOOK_ID`, płynność linijki czytania nad WebView/PDF, Bionic Reading na realnych plikach EPUB, Księga Postaci `+ Postać` z zaznaczenia EPUB, eksport/udostępnianie Karty Bohatera PNG `1080×1350`, ewolucja towarzysza, wyprawy, okładki 16-bit i dźwięki `AudioTrack`).
+- Żywe logowanie do Z-Library, pobieranie z kluczem członkowskim Anna’s Archive, pomiary luster w sieci na żywo i bramki Cloudflare.
+- Żywa synchronizacja WebDAV z serwerem, migracja SQLite `v10 -> v11` i przywracanie backupu v9 z danymi produkcyjnymi na urządzeniu oraz podpis release keystore.
+
 ## 0.49.0-evolution-expedition — Ewolucja Towarzysza 2.0, Wyprawy Czytelnicze, Okładki 16-bit SNES/GBA, Bestiariusz 4 Bossów i Zdarzenie w Sanktuarium (07.12.2026)
 
 ### Najważniejsze nowości (`versionCode = 49`)

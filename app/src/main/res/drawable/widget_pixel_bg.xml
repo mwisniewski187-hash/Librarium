@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Outer crisp dark outline -->
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#FF0E0906" />
+            <corners android:radius="0dp" />
+        </shape>
+    </item>
+    <!-- 16-bit gold/brass outer frame -->
+    <item
+        android:bottom="2dp"
+        android:left="2dp"
+        android:right="2dp"
+        android:top="2dp">
+        <shape android:shape="rectangle">
+            <solid android:color="#FFC9984D" />
+            <corners android:radius="0dp" />
+        </shape>
+    </item>
+    <!-- Inner dark oak bevel -->
+    <item
+        android:bottom="4dp"
+        android:left="4dp"
+        android:right="4dp"
+        android:top="4dp">
+        <shape android:shape="rectangle">
+            <solid android:color="#FF563B24" />
+            <corners android:radius="0dp" />
+        </shape>
+    </item>
+    <!-- RPG card surface fill -->
+    <item
+        android:bottom="5dp"
+        android:left="5dp"
+        android:right="5dp"
+        android:top="5dp">
+        <shape android:shape="rectangle">
+            <solid android:color="#FF1E1712" />
+            <corners android:radius="0dp" />
+        </shape>
+    </item>
+</layer-list>

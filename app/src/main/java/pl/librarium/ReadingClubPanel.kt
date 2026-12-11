@@ -35,7 +35,8 @@ internal fun ReadingClubPanel(
     selectedPetLevel: Int,
     reducedMotion: Boolean,
     modifier: Modifier = Modifier,
-    latestBookTitle: String = ""
+    latestBookTitle: String = "",
+    onOpenHeroCard: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
@@ -168,6 +169,13 @@ internal fun ReadingClubPanel(
                 onClick = { open = true },
                 icon = PixelIconKind.SCROLL,
                 primary = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            PixelRpgButton(
+                text = "Karta Bohatera PNG",
+                onClick = onOpenHeroCard,
+                icon = PixelIconKind.CROWN,
+                primary = false,
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -569,7 +577,8 @@ internal fun ReadingClubScreen(
     onStateChanged: () -> Unit = {},
     onUnlockOrSelectTheme: ((Int) -> Unit)? = null,
     activeThemeId: Int = 0,
-    latestBookTitle: String = ""
+    latestBookTitle: String = "",
+    onOpenHeroCard: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
@@ -791,6 +800,14 @@ internal fun ReadingClubScreen(
                         }
                     },
                     onToggleSleep = { sleeping = !sleeping }
+                )
+
+                PixelRpgButton(
+                    text = "Karta Bohatera PNG",
+                    onClick = onOpenHeroCard,
+                    icon = PixelIconKind.CROWN,
+                    primary = false,
+                    modifier = Modifier.fillMaxWidth()
                 )
 
                 if (toast.isNotBlank()) {

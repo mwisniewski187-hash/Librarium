@@ -96,10 +96,12 @@ import kotlinx.coroutines.withContext
 import pl.librarium.data.BookImporter
 import pl.librarium.data.BookReview
 import pl.librarium.data.CatalogWishlistItem
+import pl.librarium.data.HeroProfilePrefs
 import pl.librarium.data.LibraryBackup
 import pl.librarium.data.LibraryDb
 import pl.librarium.data.LocalBook
 import pl.librarium.data.LocalCoverThumbnails
+import pl.librarium.data.PixelHeroCardExporter
 import pl.librarium.data.PixelQuoteCardExporter
 import pl.librarium.data.ReaderNote
 import pl.librarium.data.ReadingInsights
@@ -126,6 +128,8 @@ import pl.librarium.reader.MultiFormatConverter
 import pl.librarium.reader.PixelSfxEngine
 import pl.librarium.reader.ReaderScreen
 import pl.librarium.reader.SfxTone
+import pl.librarium.widget.EXTRA_WIDGET_BOOK_ID
+import pl.librarium.widget.LibrariumWidgets
 import java.time.LocalDate
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -245,8 +249,15 @@ private fun saveRecentCatalogQuery(prefs: SharedPreferences, rawQuery: String): 
 }
 
 class MainActivity : ComponentActivity() {
+    private var widgetLaunchBookId by mutableStateOf<String?>(null)
+    private var widgetLaunchSeq by mutableIntStateOf(0)
+
+    private fun extractWidgetBookId(intent: Intent?): String? =
+        intent?.getStringExtra(EXTRA_WIDGET_BOOK_ID)?.trim()?.takeIf { it.isNotEmpty() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        widgetLaunchBookId = extractWidgetBookId(intent)
         val db = LibraryDb(this)
         setContent {
             val settings = remember { getSharedPreferences("settings", MODE_PRIVATE) }
@@ -260,6 +271,7 @@ class MainActivity : ComponentActivity() {
                     onDarkMode = {
                         dark.value = it
                         settings.edit { putBoolean("darkUi", it) }
+                        LibrariumWidgets.refreshAll(this)
                     },
                     uiPalette = uiPalette,
                     onUiPalette = {
@@ -269,20 +281,34 @@ class MainActivity : ComponentActivity() {
                         if (ReadingRewards.isThemeUnlocked(this, it, level)) {
                             uiPalette = it
                             settings.edit { putInt("uiPalette", uiPalette) }
+                            LibrariumWidgets.refreshAll(this)
                         }
                     },
                     uiSkin = uiSkin,
                     onUiSkin = { next ->
                         uiSkin = next
                         UiSkinStore.save(this, next)
+                        LibrariumWidgets.refreshAll(this)
                     },
                     onReloadTheme = {
                         dark.value = settings.getBoolean("darkUi", false)
                         uiPalette = settings.getInt("uiPalette", 0).coerceIn(0, 11)
                         uiSkin = UiSkinStore.load(this)
-                    }
+                    },
+                    pendingWidgetBookId = widgetLaunchBookId,
+                    widgetLaunchSeq = widgetLaunchSeq,
+                    onConsumeWidgetBookId = { widgetLaunchBookId = null }
                 )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractWidgetBookId(intent)?.let { bookId ->
+            widgetLaunchBookId = bookId
+            widgetLaunchSeq++
         }
     }
 }
@@ -478,7 +504,10 @@ private fun LibrariumApp(
     onUiPalette: (Int) -> Unit,
     uiSkin: AppUiSkin,
     onUiSkin: (AppUiSkin) -> Unit,
-    onReloadTheme: () -> Unit = {}
+    onReloadTheme: () -> Unit = {},
+    pendingWidgetBookId: String? = null,
+    widgetLaunchSeq: Int = 0,
+    onConsumeWidgetBookId: () -> Unit = {}
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
@@ -508,6 +537,8 @@ private fun LibrariumApp(
     var celebrateXpMinutes by remember { mutableIntStateOf(0) }
     var quoteCardPreview by remember { mutableStateOf<Pair<ReaderNote, LocalBook?>?>(null) }
     var pendingPngNote by remember { mutableStateOf<Pair<ReaderNote, LocalBook?>?>(null) }
+    var showHeroCardDialog by remember { mutableStateOf(false) }
+    var heroNicknameVersion by remember { mutableIntStateOf(0) }
     var reading by remember { mutableStateOf<LocalBook?>(null) }
     var message by remember { mutableStateOf("") }
     var zDomain by remember {
@@ -543,6 +574,15 @@ private fun LibrariumApp(
             liveRpgBanner = ""
         }
     }
+    LaunchedEffect(pendingWidgetBookId, widgetLaunchSeq) {
+        val targetId = pendingWidgetBookId ?: return@LaunchedEffect
+        val matched = books.firstOrNull { it.id == targetId }
+            ?: db.allBooks().firstOrNull { it.id == targetId }
+        if (matched != null) {
+            reading = matched
+        }
+        onConsumeWidgetBookId()
+    }
     var dictionaryCount by remember { mutableIntStateOf(db.dictionarySize()) }
     fun refresh() {
         val prevLevel = ReadingRewards.progress(rewardedSeconds).level
@@ -561,6 +601,7 @@ private fun LibrariumApp(
         dictionaryCount = db.dictionarySize()
         stateRevision++
         onReloadTheme()
+        LibrariumWidgets.refreshAll(context)
     }
     fun celebrateBookFinished(target: LocalBook, awardedFinish: Boolean, playVictorySfx: Boolean = true) {
         if (playVictorySfx) {
@@ -581,6 +622,7 @@ private fun LibrariumApp(
         bookToCelebrate = target
         celebrateSparks = finishSparks
         celebrateXpMinutes = finishXp
+        LibrariumWidgets.refreshAll(context)
     }
     fun updateZDomain(raw: String) {
         zDomain = raw
@@ -691,6 +733,39 @@ private fun LibrariumApp(
                     }.isSuccess
                 }
                 message = if (ok) "Zapisano kartę cytatu PNG." else "Nie udało się zapisać karty PNG."
+            }
+        }
+    }
+    val heroPngWriter = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("image/png")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val statuses = db.readingStatuses()
+                        val dailySeries = db.dailyReadingSeconds(30)
+                        val goalMinutes = context.getSharedPreferences(
+                            "reading_goals",
+                            android.content.Context.MODE_PRIVATE
+                        ).getInt("daily_minutes", 30).coerceAtLeast(1)
+                        val streakDays = ReadingInsights.from(dailySeries, goalMinutes).currentStreakDays
+                        val data = HeroProfilePrefs.buildHeroCardData(
+                            context = context,
+                            completedBooksCount = statuses.values.count { it == ReadingStatus.FINISHED },
+                            totalReadingSeconds = db.readingTimeSeconds(),
+                            activeSkin = uiSkin,
+                            streakDays = streakDays,
+                            totalBooksCount = books.size,
+                            notesCount = db.allReaderNotes().size
+                        )
+                        val pngBytes = PixelHeroCardExporter.exportPngBytes(data)
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(pngBytes)
+                        } ?: error("Nie można zapisać pliku")
+                    }.isSuccess
+                }
+                message = if (ok) "Zapisano Kartę Bohatera PNG." else "Nie udało się zapisać Karty Bohatera PNG."
             }
         }
     }
@@ -1030,6 +1105,7 @@ private fun LibrariumApp(
                             onChoosePet = { level ->
                                 if (ReadingRewards.choosePet(context, level, rewardLevel.level)) {
                                     selectedPetLevel = level
+                                    LibrariumWidgets.refreshAll(context)
                                 }
                             },
                             showCompanion = true,
@@ -1085,6 +1161,7 @@ private fun LibrariumApp(
                                     onChoosePet = { level ->
                                         if (ReadingRewards.choosePet(context, level, rewardLevel.level)) {
                                             selectedPetLevel = level
+                                            LibrariumWidgets.refreshAll(context)
                                         }
                                     },
                                     reducedMotion = reducedMotion,
@@ -1095,7 +1172,8 @@ private fun LibrariumApp(
                                     },
                                     activeThemeId = uiPalette,
                                     latestBookTitle = books.filter { it.lastReadAt > 0L }.maxByOrNull { it.lastReadAt }?.title
-                                        ?: books.firstOrNull()?.title.orEmpty()
+                                        ?: books.firstOrNull()?.title.orEmpty(),
+                                    onOpenHeroCard = { showHeroCardDialog = true }
                                 )
                             }
                         }
@@ -1251,7 +1329,8 @@ private fun LibrariumApp(
                                 bookToCelebrate = targetBook
                                 celebrateSparks = 0
                                 celebrateXpMinutes = 0
-                            }
+                            },
+                            onOpenHeroCard = { showHeroCardDialog = true }
                         )
                     }
 
@@ -1397,6 +1476,69 @@ private fun LibrariumApp(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                    }
+
+                    if (showHeroCardDialog) {
+                        val heroStatuses = remember(books, stateRevision) { db.readingStatuses() }
+                        val heroNotesCount = remember(books, stateRevision) { db.allReaderNotes().size }
+                        val heroDailySeries = remember(books, stateRevision) { db.dailyReadingSeconds(30) }
+                        val heroGoalMinutes = context.getSharedPreferences(
+                            "reading_goals",
+                            android.content.Context.MODE_PRIVATE
+                        ).getInt("daily_minutes", 30).coerceAtLeast(1)
+                        val heroStreakDays = remember(heroDailySeries, heroGoalMinutes) {
+                            ReadingInsights.from(heroDailySeries, heroGoalMinutes).currentStreakDays
+                        }
+                        val heroData = remember(
+                            heroNicknameVersion,
+                            rewardedSeconds,
+                            selectedPetLevel,
+                            uiSkin,
+                            books,
+                            stateRevision
+                        ) {
+                            HeroProfilePrefs.buildHeroCardData(
+                                context = context,
+                                completedBooksCount = heroStatuses.values.count { it == ReadingStatus.FINISHED },
+                                totalReadingSeconds = db.readingTimeSeconds(),
+                                activeSkin = uiSkin,
+                                streakDays = heroStreakDays,
+                                totalBooksCount = books.size,
+                                notesCount = heroNotesCount
+                            )
+                        }
+                        HeroCardDialog(
+                            data = heroData,
+                            onNicknameChange = { nextNick ->
+                                HeroProfilePrefs.setNickname(context, nextNick)
+                                heroNicknameVersion++
+                            },
+                            onSharePng = {
+                                scope.launch {
+                                    runCatching {
+                                        val uri = withContext(Dispatchers.IO) {
+                                            val file = PixelHeroCardExporter.writeTempShareFile(context, heroData)
+                                            PixelHeroCardExporter.shareUriForFile(context, file)
+                                        }
+                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "image/png"
+                                            putExtra(Intent.EXTRA_STREAM, uri)
+                                            putExtra(Intent.EXTRA_SUBJECT, "Karta Bohatera Librarium")
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        context.startActivity(
+                                            Intent.createChooser(shareIntent, "Udostępnij Kartę Bohatera PNG")
+                                        )
+                                    }.onFailure { err ->
+                                        message = "Nie udało się utworzyć karty PNG: ${err.message ?: "błąd"}"
+                                    }
+                                }
+                            },
+                            onSavePng = {
+                                heroPngWriter.launch("librarium-karta-bohatera.png")
+                            },
+                            onDismiss = { showHeroCardDialog = false }
+                        )
                     }
 
                     if (message.isNotEmpty()) {
@@ -2548,6 +2690,7 @@ internal fun LibraryScreen(
     var shelfMode by remember { mutableStateOf(ShelfDisplayMode.fromPrefs(libraryPrefs)) }
     var menuFor by remember { mutableStateOf<LocalBook?>(null) }
     var editingBook by remember { mutableStateOf<LocalBook?>(null) }
+    var dramatisBook by remember { mutableStateOf<LocalBook?>(null) }
     var confirmDelete by remember { mutableStateOf<LocalBook?>(null) }
     var showCollections by remember { mutableStateOf(false) }
     var showJournal by remember { mutableStateOf(false) }
@@ -3377,8 +3520,23 @@ internal fun LibraryScreen(
         },
         onExportQuoteCard = { note ->
             onExportQuoteCardPng(note, chosen)
+        },
+        onOpenCharacters = {
+            menuFor = null
+            dramatisBook = chosen
         }
     )
+
+    val activeDramatisBook = dramatisBook
+    if (activeDramatisBook != null) {
+        DramatisPersonaeDialog(
+            db = db,
+            bookId = activeDramatisBook.id,
+            bookTitle = activeDramatisBook.title,
+            currentChapter = activeDramatisBook.chapter,
+            onDismiss = { dramatisBook = null }
+        )
+    }
 
     val currentEdit = editingBook
     if (currentEdit != null) {

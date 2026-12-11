@@ -74,7 +74,19 @@ data class CatalogWishlistItem(
     val createdAt: Long
 )
 
-class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", null, 10) {
+/** Book-scoped character, faction, location, or artifact entry in Dramatis Personae. */
+data class BookCharacterEntry(
+    val id: Long,
+    val bookId: String,
+    val name: String,
+    val category: String,
+    val description: String,
+    val emblemColor: Int,
+    val firstChapter: Int,
+    val updatedAt: Long
+)
+
+class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", null, DB_VERSION) {
     private val contextFilesDir = context.applicationContext.filesDir
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE books (
@@ -101,6 +113,20 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
         createVocabFlashcards(db)
         createBookReviews(db)
         createCatalogWishlist(db)
+        createBookCharacters(db)
+    }
+
+    private fun createBookCharacters(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS book_characters (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            book_id TEXT NOT NULL,
+            name TEXT NOT NULL,
+            category TEXT NOT NULL DEFAULT 'character',
+            description TEXT NOT NULL DEFAULT '',
+            emblem_color INTEGER NOT NULL DEFAULT 0,
+            first_chapter INTEGER NOT NULL DEFAULT 0,
+            updated_at INTEGER NOT NULL)""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_book_characters_book ON book_characters(book_id)")
     }
 
     private fun createBookReviews(db: SQLiteDatabase) {
@@ -194,6 +220,9 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
         if (oldVersion < 10) {
             createBookReviews(db)
             createCatalogWishlist(db)
+        }
+        if (oldVersion < 11) {
+            createBookCharacters(db)
         }
     }
 
@@ -741,6 +770,101 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
     fun removeWishlistItem(id: Long): Boolean =
         writableDatabase.delete("catalog_wishlist", "id=?", arrayOf(id.toString())) == 1
 
+    fun charactersForBook(bookId: String): List<BookCharacterEntry> = readableDatabase.rawQuery(
+        """SELECT id, book_id, name, category, description, emblem_color, first_chapter, updated_at
+           FROM book_characters WHERE book_id=?
+           ORDER BY first_chapter ASC, name COLLATE NOCASE ASC, id ASC""",
+        arrayOf(bookId)
+    ).use { c ->
+        buildList {
+            while (c.moveToNext()) {
+                add(
+                    BookCharacterEntry(
+                        id = c.getLong(0),
+                        bookId = c.getString(1),
+                        name = c.getString(2),
+                        category = c.getString(3),
+                        description = c.getString(4),
+                        emblemColor = c.getInt(5),
+                        firstChapter = c.getInt(6),
+                        updatedAt = c.getLong(7)
+                    )
+                )
+            }
+        }
+    }
+
+    fun upsertCharacter(
+        bookId: String,
+        name: String,
+        category: String = "character",
+        description: String = "",
+        emblemColor: Int = 0,
+        firstChapter: Int = 0,
+        existingId: Long = 0L
+    ): Long {
+        val cleanBookId = bookId.trim()
+        val cleanName = name.trim().replace(Regex("\\s+"), " ").take(120)
+        if (cleanBookId.isEmpty() || cleanName.isEmpty()) return -1L
+        val cleanCategory = category.trim().lowercase(Locale.ROOT)
+            .takeIf { it in VALID_CHARACTER_CATEGORIES } ?: "character"
+        val cleanDescription = description.trim().take(2000)
+        val cleanEmblem = emblemColor.coerceIn(0, 7)
+        val cleanChapter = firstChapter.coerceAtLeast(0)
+        val values = ContentValues().apply {
+            put("book_id", cleanBookId)
+            put("name", cleanName)
+            put("category", cleanCategory)
+            put("description", cleanDescription)
+            put("emblem_color", cleanEmblem)
+            put("first_chapter", cleanChapter)
+            put("updated_at", System.currentTimeMillis())
+        }
+        if (existingId > 0L) {
+            val updated = writableDatabase.update(
+                "book_characters",
+                values,
+                "id=? AND book_id=?",
+                arrayOf(existingId.toString(), cleanBookId)
+            )
+            if (updated == 1) return existingId
+        }
+        return writableDatabase.insertOrThrow("book_characters", null, values)
+    }
+
+    fun deleteCharacter(id: Long) {
+        writableDatabase.delete("book_characters", "id=?", arrayOf(id.toString()))
+    }
+
+    fun characterCountForBook(bookId: String): Int = readableDatabase.rawQuery(
+        "SELECT COUNT(*) FROM book_characters WHERE book_id=?",
+        arrayOf(bookId)
+    ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+
+    fun allCharactersSnapshot(): List<BookCharacterEntry> = readableDatabase.rawQuery(
+        """SELECT id, book_id, name, category, description, emblem_color, first_chapter, updated_at
+           FROM book_characters
+           ORDER BY book_id ASC, first_chapter ASC, name COLLATE NOCASE ASC, id ASC""",
+        null
+    ).use { c ->
+        buildList {
+            while (c.moveToNext()) {
+                add(
+                    BookCharacterEntry(
+                        id = c.getLong(0),
+                        bookId = c.getString(1),
+                        name = c.getString(2),
+                        category = c.getString(3),
+                        description = c.getString(4),
+                        emblemColor = c.getInt(5),
+                        firstChapter = c.getInt(6),
+                        updatedAt = c.getLong(7)
+                    )
+                )
+            }
+        }
+    }
+
     fun findDuplicateBook(title: String, author: String = ""): LocalBook? =
         findDuplicateBook(allBooks(), title, author)
 
@@ -772,6 +896,7 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
             delete("reader_notes", "book_id=?", args)
             delete("reading_sessions", "book_id=?", args)
             delete("book_reviews", "book_id=?", args)
+            delete("book_characters", "book_id=?", args)
             delete("books", "id=?", args)
         }
 
@@ -786,6 +911,8 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
     }
 
     companion object {
+        const val DB_VERSION = 11
+        private val VALID_CHARACTER_CATEGORIES = listOf("character", "faction", "location", "artifact")
         private val COMBINING_MARKS_REGEX = Regex("\\p{Mn}+")
         private val NON_ALNUM_REGEX = Regex("[^\\p{L}\\p{Nd}]")
 

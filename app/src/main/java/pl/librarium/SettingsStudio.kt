@@ -5,6 +5,7 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -42,7 +43,10 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -63,11 +67,15 @@ import pl.librarium.network.CatalogCredentialsStore
 import pl.librarium.reader.AmbientSoundPreset
 import pl.librarium.reader.AmbientSoundscapePlayer
 import pl.librarium.reader.CustomFontLoader
+import pl.librarium.reader.FocusToolsSheetSection
 import pl.librarium.reader.PixelSfxEngine
 import pl.librarium.reader.ReaderTapZones
+import pl.librarium.reader.ReadingFocusPrefs
 import pl.librarium.reader.ReadingPalettes
 import pl.librarium.reader.SfxTone
 import pl.librarium.reader.TapAction
+import pl.librarium.widget.LibrariumWidgets
+import pl.librarium.widget.PixelWidgetRenderer
 import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -446,7 +454,8 @@ internal fun SettingsStudio(
     chronicleBooks: List<LocalBook> = emptyList(),
     chronicleReviews: Map<String, BookReview> = emptyMap(),
     onOpenBook: (LocalBook) -> Unit = {},
-    onEditReview: (LocalBook) -> Unit = {}
+    onEditReview: (LocalBook) -> Unit = {},
+    onOpenHeroCard: () -> Unit = {}
 ) {
     val ctx = LocalContext.current
     val prefs = remember(ctx) { ctx.getSharedPreferences("reader_settings", Context.MODE_PRIVATE) }
@@ -501,6 +510,8 @@ internal fun SettingsStudio(
         CustomFontLoader.availableFonts(ctx.filesDir)
     }
     var fontImportMessage by remember { mutableStateOf("") }
+    var focusConfig by remember(ctx) { mutableStateOf(ReadingFocusPrefs.load(ctx)) }
+    var widgetPinFeedback by remember { mutableStateOf("") }
     val fontPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -866,6 +877,21 @@ internal fun SettingsStudio(
                                 if (fontImportMessage.isNotBlank()) {
                                     Text(fontImportMessage, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
                                 }
+                            }
+                            StudioPanel(
+                                title = "Skupienie i czytanie",
+                                detail = "Bionic Reading w EPUB oraz pikselowa linijka czytania.",
+                                icon = PixelIconKind.CANDLE
+                            ) {
+                                FocusToolsSheetSection(
+                                    config = focusConfig,
+                                    showBionicControls = true,
+                                    onConfigChange = { next ->
+                                        focusConfig = next
+                                        ReadingFocusPrefs.save(ctx, next)
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
                             StudioPanel(
                                 title = "Oprawa strony i nastrój czytnika",
@@ -1430,6 +1456,98 @@ internal fun SettingsStudio(
                                     fontSize = 11.sp
                                 )
                                 StudioPagePreview(palette, font, leading, margin, adaptive || spread, customPalette)
+                            }
+                            StudioPanel(
+                                title = "Widżety Ekranu Głównego (4×2 i 2×2)",
+                                detail = "Pikselowy towarzysz, bieżąca książka i seria dni bezpośrednio na pulpicie.",
+                                icon = PixelIconKind.GRID
+                            ) {
+                                val widgetSnapshot = remember(ctx, uiSkin, rewardLevel.level, unlockedRevision) {
+                                    PixelWidgetRenderer.loadSnapshot(ctx)
+                                }
+                                val companionPreview = remember(
+                                    widgetSnapshot.pet,
+                                    widgetSnapshot.evolutionStage,
+                                    widgetSnapshot.accessoryId,
+                                    uiSkin
+                                ) {
+                                    PixelWidgetRenderer.renderCompanionBitmap(
+                                        pet = widgetSnapshot.pet,
+                                        evolutionStage = widgetSnapshot.evolutionStage,
+                                        accessoryId = widgetSnapshot.accessoryId,
+                                        skin = uiSkin,
+                                        sizePx = 128
+                                    ).asImageBitmap()
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Image(
+                                        bitmap = companionPreview,
+                                        contentDescription = "Podgląd towarzysza w widżecie",
+                                        contentScale = ContentScale.Fit,
+                                        filterQuality = FilterQuality.None,
+                                        modifier = Modifier
+                                            .size(64.dp)
+                                            .border(2.dp, MaterialTheme.colorScheme.outline)
+                                    )
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Text(
+                                            text = "${widgetSnapshot.pet.name} · ${widgetSnapshot.bookTitle}",
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 13.sp,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "Seria: ${widgetSnapshot.streakDays} dni · Dzisiaj: ${widgetSnapshot.todayMinutes}/${widgetSnapshot.dailyGoalMinutes} min",
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    PixelRpgButton(
+                                        text = "Przypnij 4×2",
+                                        icon = PixelIconKind.GRID,
+                                        primary = true,
+                                        onClick = {
+                                            val ok = LibrariumWidgets.requestPinWidget(ctx, compact = false)
+                                            widgetPinFeedback = if (ok) {
+                                                "Wysłano prośbę o przypięcie widżetu 4×2."
+                                            } else {
+                                                "Dodaj widżet Librarium 4×2 przez długie przytrzymanie pulpitu."
+                                            }
+                                        }
+                                    )
+                                    PixelRpgButton(
+                                        text = "Przypnij 2×2",
+                                        icon = PixelIconKind.COMPANION,
+                                        primary = false,
+                                        onClick = {
+                                            val ok = LibrariumWidgets.requestPinWidget(ctx, compact = true)
+                                            widgetPinFeedback = if (ok) {
+                                                "Wysłano prośbę o przypięcie widżetu 2×2."
+                                            } else {
+                                                "Dodaj widżet Librarium 2×2 przez długie przytrzymanie pulpitu."
+                                            }
+                                        }
+                                    )
+                                }
+                                if (widgetPinFeedback.isNotBlank()) {
+                                    Text(
+                                        text = widgetPinFeedback,
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                             }
                         }
 
@@ -2195,6 +2313,19 @@ internal fun SettingsStudio(
                                     onThemeUnlocked()
                                 }
                             )
+                            StudioPanel(
+                                title = "Karta Bohatera 16-bit",
+                                detail = "Eksportuj i udostępnij pikselową kartę statystyk sezonu (1080×1350 PNG).",
+                                icon = PixelIconKind.CROWN
+                            ) {
+                                PixelRpgButton(
+                                    text = "Karta Bohatera PNG",
+                                    onClick = onOpenHeroCard,
+                                    icon = PixelIconKind.CROWN,
+                                    primary = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                             if (chronicleBooks.isNotEmpty() || chronicleReviews.isNotEmpty()) {
                                 ReaderChroniclePanel(
                                     books = chronicleBooks,
@@ -2211,7 +2342,7 @@ internal fun SettingsStudio(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Librarium 0.49 · Ewolucja i Wyprawa",
+                            text = "Librarium 0.50 · Jubileuszowa Edycja",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
