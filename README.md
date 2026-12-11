@@ -1,138 +1,89 @@
-# Librarium — natywny czytnik EPUB/PDF na Androida
+<p align="center">
+  <img src="docs/assets/github-banner.png" alt="Librarium v0.50.0 — 16-bit Pixel-Art RPG E-Reader" width="100%" />
+</p>
 
-**Aktualny kod:** v0.13 Library Plus. **Plan następnych dużych wydań:** [Librarium 2.0 — ROADMAP 0.14–0.20](ROADMAP_LIBRARIUM_2_0.md). Etapy można śledzić w [GitHub Issues](https://github.com/mwisniewski187-hash/Librarium/issues). Funkcje opisane jako planowane NIE są jeszcze wdrożone. APK i testy są generowane w [Actions](https://github.com/mwisniewski187-hash/Librarium/actions). Test na fizycznym 13-calowym tablecie pozostaje odrębną weryfikacją.
+<p align="center">
+  <img src="docs/assets/librarium-icon-512.png" alt="Ikona Librarium 16-bit" width="84" />
+</p>
 
----
+<h1 align="center">Librarium — 16-bit Pixel-Art RPG Czytnik E-Booków (Android)</h1>
 
-## Historyczne opisy wersji (poniżej)
+<p align="center">
+  <img src="https://img.shields.io/badge/wersja-v0.50.0--jubilee--flagship-D8A648?style=for-the-badge" alt="Wersja v0.50.0" />
+  <img src="https://img.shields.io/badge/Android-API%2026--35%20(Jetpack%20Compose)-2E6B52?style=for-the-badge" alt="Android API 26-35" />
+  <img src="https://img.shields.io/badge/Testy-252%2F252%20PASS-214D3D?style=for-the-badge" alt="Testy 252/252" />
+  <img src="https://img.shields.io/badge/Android%20Lint-0%20ostrzeżeń-3B2D4A?style=for-the-badge" alt="Lint 0/0" />
+  <img src="https://img.shields.io/badge/Roborazzi-15%2F15%20PASS-59321F?style=for-the-badge" alt="Roborazzi 15/15" />
+</p>
 
-# Librarium 0.10 — Reader Experience (Android)
-
-Nowości: responsywne rozkładówki EPUB, własny profil typografii, przypisy bieżącego rozdziału w panelu bocznym, lokalne notatki z cytatami, słownik i tłumaczenie przez świadomie otwieraną zewnętrzną przeglądarkę oraz ręczne przycinanie marginesów PDF. Zachowano tryb skupienia i animacje stron.
-
-Szczegółowy zakres, bezpieczeństwo danych i ograniczenia: [READER_EXPERIENCE_010.md](READER_EXPERIENCE_010.md).
-
-Ostrzeżenie: build APK i testy JVM nie zastępują sprawdzenia działania WebView, PDF i migracji SQLite na rzeczywistym tablecie.
-
----
-
-# Librarium 0.8 — Atelier UI (projekt źródłowy Android)
-
-**Nowości:** odnowiony interfejs biblioteki i tryb ciemny, półka z filtrowaniem EPUB/PDF, siatka/lista, wyróżniona aktualnie czytana książka, nowe okładki zastępcze i system typografii. Podgląd stylistyki: `preview/atelier.html` — otwórz w przeglądarce. **Podgląd HTML nie jest aplikacją Android ani dowodem działania APK.**
-
-Najważniejsze ograniczenie: źródła i lokalne testy JVM są dostępne, ale APK nie zostało jeszcze skompilowane ani uruchomione w emulatorze. Uruchom workflow `.github/workflows/android-apk.yml` lub otwórz projekt w Android Studio, aby zweryfikować zgodność zależności.
-
-## Testy bez Android SDK
-
-```bash
-bash scripts/verify-core.sh
-```
-
-Pełna lista zmian: `CHANGELOG_v0.8.md`.
+**Librarium** to natywny czytnik e-booków na Androida (Kotlin + Jetpack Compose, *tablet-first* pod ekrany ~13″ oraz w pełni responsywny na telefon), zaprojektowany od podstaw w spójnym, autorskim stylu **16-bit Pixel-Art RPG**. Aplikacja działa **offline-first** (biblioteka, statystyki, baza SQLite, generator kart PNG i słownik działają bez sieci), oferując opcjonalne wyszukiwanie katalogów online i szyfrowane kopie zapasowe WebDAV.
 
 ---
 
-# Librarium 0.6 — tablet-first reader for Android
+## Galeria ekranów (`edition50` — natywne zrzuty Jetpack Compose)
 
-Natywna aplikacja Android (Kotlin + Jetpack Compose), zaprojektowana przede wszystkim do wygodnego czytania EPUB i PDF na 13-calowym tablecie. Biblioteka działa offline; internet wymagany jest tylko do wyszukiwania i pobierania książek.
+| Biblioteka & Biurko Skryby (Tablet) | Klub RPG, Sanktuarium i Karta Bohatera |
+| :---: | :---: |
+| ![Biblioteka Tablet](docs/screenshots/editorial_library_tablet.png) | ![Klub RPG Tablet](docs/screenshots/reading_club_tablet.png) |
 
-**Status (25 października 2026): źródła do kompilacji, nie zweryfikowany APK.** Zostały wykonane lokalne testy czystych modułów Kotlin/JVM, parsera EPUB, pozycjonowania, TTS i walidacji URL. W środowisku przygotowania nie ma Android SDK, Gradle ani sieciowego dostępu do repozytoriów Gradle/Google Maven. W konsekwencji **nie zbudowano APK, nie wykonano testów na tablecie, nie zweryfikowano integracji online**. Konfiguracja GitHub Actions podejmuje kompilację i publikuje APK tylko po pomyślnym buildzie.
+| Atlas Towarzyszy 16-bit (Ewolucja I–III) | Kuźnia Skryby — Ustawienia i Podgląd |
+| :---: | :---: |
+| ![Atlas Towarzyszy](docs/screenshots/companion_gallery_tablet.png) | ![Ustawienia Tablet](docs/screenshots/reader_studio_tablet.png) |
 
-## Aktualizacja 0.6
+| Świat Ametystowej Krypty | Świat Pustynnego Zwoju | Widok Mobilny |
+| :---: | :---: | :---: |
+| ![Ametyst](docs/screenshots/library_amethyst_tablet.png) | ![Pustynny](docs/screenshots/library_sand_tablet.png) | ![Telefon](docs/screenshots/editorial_library_phone.png) |
 
-- Tabletowy PDF: pojedyncza okładka po prawej oraz kolejne rozkładówki 2–3, 4–5 itd.; ograniczony pan po powiększeniu.
-- Cztery profile wyglądu tekstu i regulacja jasności wyłącznie dla okna czytnika (bez zmiany systemowej jasności urządzenia).
-- Zachowanie względnej pozycji także w trybie przewijania; ulepszona nawigacja z wyników wyszukiwania; niezależne zakładki.
-- Poprawny systemowy Wstecz, widoczność silników TTS na Androidzie 11+.
-- Szczegóły: `CHANGELOG_v0.6.md`; instrukcja testów: `BUILD_AND_TEST.md`.
+---
 
-## Główne funkcje zaimplementowane w kodzie
+## Główne funkcje (`v0.50.0-jubilee-flagship`)
 
-- Import niezaszyfrowanych EPUB i PDF przez systemowy wybór pliku, limit 150 MB, podstawowa weryfikacja formatów.
-- Offline biblioteka SQLite, siatka okładek na tablecie, wyszukiwanie tytułów, sortowanie, usuwanie, ostatnio czytane; automatyczny import prawdziwego EPUB testowego na pierwsze uruchomienie.
-- Wykrywanie duplikatów po SHA-256. Migracja bazy SQLite z wersji 1 → 3 bez kasowania istniejących książek.
-- EPUB: XHTML/CSS WebView z ograniczoną polityką zasobów, przewijanie i tryb stronicowany, rozkładówka dwustronicowa na szerokim ekranie (>= 840 dp), spis treści, wyszukiwanie w całej książce, zakładki, klawisze i gesty.
-- Zapis pozycji w postaci **ułamka rozdziału**, a nie wyłącznie numeru strony: po zmianie orientacji, marginesów lub fontu czytnik oblicza przybliżoną nową pozycję. Pozycja zakładki może również przechowywać ułamek rozdziału. Wyszukiwanie prowadzi do rozdziału, nie precyzyjnej lokalizacji wystąpienia.
-- Personalizacja: papier, sepia, ciemny motyw, fonty, interlinia, szerokość tekstu, marginesy, pełnoekranowy tryb skupienia; preferencje przypisane do książki.
-- PDF: natywny PdfRenderer, zoom/pan, dwie strony jednocześnie na szerokim ekranie, wybór numeru strony przez suwak.
-- Android TTS z podziałem długich rozdziałów na porcje, czas sesji czytelniczych oraz statystyki łączne.
-- Katalog Gutendex / Project Gutenberg z wyszukiwaniem i plikami do pobrania; eksperymentalny adapter Z-Library EAPI z konfigurowaną domeną (bez logowania i bez obchodzenia ograniczeń usługi).
-- Trwała kolejka pobrań `WorkManager 2.12.0`: próba odzyskania pracy po usunięciu Activity/rotacji/restartach procesu, warunek dostępności sieci, postęp, anulowanie, import pobranych plików. **Nie oznacza to, że wszystkie zadania będą działały w każdych warunkach po wymuszonym zatrzymaniu aplikacji.**
-- Kontrola HTTPS, hosta źródła i przekierowań, limit wielkości odpowiedzi API oraz pobieranych plików.
-- Cache bitmap okładek o budżecie pamięci 24 MB.
+### 1. Czytnik wieloformatowy i Tryb Skupienia
+- **Obsługiwane formaty:** `EPUB`, `PDF`, `CBZ`, `FB2`, `MOBI`, `TXT` (dwustronicowe rozkładówki na tablecie, kotwice akapitowe, OCR dla skanów PDF offline przez ML Kit, własne fonty `.ttf`/`.otf`).
+- **Tryb Skupienia (`v0.50.0`):**
+  - **Bionic Reading (EPUB):** 3 poziomy siły pogrubienia początków słów (`Lekki`, `Średni`, `Mocny`) z pełnym wsparciem polskich znaków diakrytycznych i nienaruszaniem tagów `<script>`, `<style>`, `<code>` czy encji HTML.
+  - **Linijka Czytania (EPUB & PDF):** przesuwana pionowo pikselowa szczelina lektury z regulacją wysokości (`48–140 dp`) i przyciemnienia (`25–75%`), nieblokująca zaznaczania tekstu.
+- **Audio i Atmosfera:** synteza mowy TTS, miksowane pejzaże dźwiękowe (`AmbientSoundscape`) oraz 8-bitowe dźwięki chiptune PCM (`PixelSfxEngine`).
 
-## Ograniczenia
+### 2. Świat Pixel-Art RPG, Towarzysz 2.0 i Wyprawy
+- **4 światy stylistyczne `AppUiSkin`:** spójne pikselowe ramki `PixelPanelSurface`, siatki tła, schodkowe przyciski i nity narożne.
+- **16-bit Pixelizacja Okładek (`v0.49.0`):** filtr SNES/GBA (`48 px` + dithering 2×2 Bayera + pikselowy grzbiet księgi) z 1-tap przełącznikiem `16-bit / Oryg.` i bezstratnym cache `_px16.png`.
+- **Towarzysz 2.0 (8 pupili, 3 stadia ewolucji):** awanse więzi (`I · Młody Uczeń` → `II · Strażnik Pergaminu` → `III · Arcymistrz Biblioteki`), nakładki 32×32 (szalik gildii, zwój, korona, skrzydła), pokój w Sanktuarium oraz codzienne zdarzenia RPG (Kupiec, Skrzynia Run, Zagadka Mędrca).
+- **Wyprawy Czytelnicze (Dungeon Focus Timer):** sesje `15 / 25 / 45 min` lub `Do końca rozdziału` ze zwijaną listwą trasy w Czytniku i dialogiem **„SKRZYNIA WYPRAWY!”**.
+- **Pracownia Alchemii i Bestiariusz:** warzenie 4 eliksirów za Iskry (`Tarcza Serii`, `2× XP`, `+50% Iskier`, `Ostrze na Bossów`) oraz Bestiariusz 4 Bossów z indywidualnymi sprite'ami 24×24 (*Golem Rozproszenia*, *Smok Prokrastynacji*, *Arcymag Zapomnienia*, *Lewiatan Bezsenności*).
 
-1. **Brak zweryfikowanego APK**. Dopiero kompilacja w CI/Android Studio pokaże ewentualne błędy integracji bibliotek.
-2. EPUB korzysta z własnego parsera + WebView, a **nie Readium**. Niektóre zaawansowane publikacje EPUB3, layout CSS i odnośniki mogą nie działać poprawnie. Dwustronicowe stronicowanie wymaga testów na docelowym tablecie.
-3. Dokładna pozycja tekstu może się nieznacznie zmienić po reflow. Wyszukiwanie w całym EPUB zwraca fragmenty i indeksy rozdziałów.
-4. PDF nie ma reflow, adnotacji rysikiem ani OCR. Renderowanie rozkładówki jest oparte na dwóch bitmapach.
-5. Z-Library to nieoficjalny, **nieprzetestowany** adapter. Nie ma logowania ani gwarancji wyszukiwania/pobierania. API musi rzeczywiście zwracać bezpośrednie linki HTTPS. Nie ma obchodzenia DRM/CAPTCHA, limitów ani prawa autorskiego.
-6. Nie ma jeszcze synchronizacji kont, OPDS, trwałych odręcznych notatek czy pełnego silnika zakładek CFI.
+### 3. Wiedza, Kronika i Karty 16-bit PNG
+- **Księga Postaci (*Dramatis Personae* — `v0.50.0`):** wpisy per książka w 4 kategoriach (`Postać`, `Frakcja`, `Miejsce`, `Artefakt`), 8-kolorowy pikselowy herb, rozdział pierwszego pojawienia, wyszukiwarka i akcja **„+ Postać”** prosto z zaznaczenia w EPUB.
+- **Ekran Zwycięstwa i Kronika Czytelnika:** oceny `1–5` kryształów, recenzje, oś ukończonych tomów oraz słownik offline + fiszki.
+- **Eksport Kart 16-bit PNG (`1080×1350`):**
+  - **Karty Cytatów PNG** bezpośrednio z Czytnika, Notatnika i Organizera.
+  - **Karta Bohatera Czytelnika PNG (`v0.50.0`):** podgląd na żywo, edytowalny przydomek, portret towarzysza, 4 atrybuty RPG, statystyki i 4 pieczęcie bossów — eksport przez `FileProvider` lub zapis SAF.
 
-## Budowa APK w GitHub Actions — bez lokalnego Android Studio
+### 4. Ekosystem Androida, Katalogi 3.0 i Kopie Zapasowe
+- **Dwa Pikselowe Widżety Ekranu Głównego (`v0.50.0`):** `4×2` (*Towarzysz i Aktualny Tom*) oraz `2×2` (*Zwierzak + Seria Dni*) z 1-tap powrotem prosto do czytanej książki i przypinaniem z poziomu `Ustawienia -> Wygląd`.
+- **Katalogi 3.0:** wyszukiwanie OPDS + katalogi sieciowe, wykrywanie duplikatów (`✓ MASZ NA PÓŁCE`), lista życzeń **„Poszukiwane Zwoje”** i historia zapytań.
+- **Trwałość danych:** lokalna baza **SQLite v11**, kopia zapasowa **JSON v9** (z kompatybilnością `1..9`), szyfrowane archiwa oraz WebDAV Auto-Sync.
 
-1. Rozpakuj paczkę ZIP. Repozytorium Git powinno zawierać **zawartość katalogu `Librarium` w katalogu głównym**, np. pliki `settings.gradle.kts`, `app`, `.github`.
-2. Utwórz prywatne repozytorium GitHub. Z wnętrza katalogu `Librarium` wykonaj:
+---
 
-   ```bash
-   git init
-   git add .
-   git commit -m "Librarium 0.6"
-   git branch -M main
-   git remote add origin https://github.com/TWOJ_LOGIN/librarium.git
-   git push -u origin main
-   ```
+## Budowanie lokalne i bramka jakości
 
-3. GitHub → repozytorium → **Actions → Build Librarium APK → Run workflow** (lub poczekaj na workflow wywołany push).
-4. Jeśli zadanie *Compile, unit tests and static analysis* zakończy się powodzeniem, w dolnej części podsumowania pobierz artefakt **`librarium-debug-apk`**, rozpakuj i zainstaluj `app-debug.apk` na tablecie. Nie instaluj aplikacji wrażliwych na dane, dopóki nie przejdzie testów bezpieczeństwa i użyteczności.
-5. Przy nieudanym buildzie otwórz log błędu. Nie będzie artefaktu APK, dopóki błędy nie zostaną naprawione.
+Projekt używa **JDK 17**, **Gradle 8.11.1** i **Android SDK 35** (`minSdk = 26`, `targetSdk = 35`):
 
-Workflow wykorzystuje **Gradle 8.11.1 / Android Gradle Plugin 8.9.2 / Kotlin 2.2.21 / JDK 17 / Android SDK 35**. Kotlin 2.2.21 jest deklarowaną przez JetBrains kombinacją kompatybilną z AGP 8.9 i Gradle 8.11.1. Compose BOM to 2025.04.01; nowe API Compose wymagające wyższych SDK nie są używane.
-
-**Android Studio:** otwórz folder projektu `Librarium`, skonfiguruj SDK 35 / Gradle 8.11.1 / JDK 17. Archiwum nie zawiera binarnego `gradle-wrapper.jar`; lokalnie potrzebna jest dystrybucja Gradle. W trybie offline Gradle nie pobierze zależności.
-
-## Testy lokalne JVM
-
-```bash
-bash scripts/verify-core.sh
+```powershell
+gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:recordRoborazziDebug
+python scripts/verify_visual.py
+apksigner verify --verbose --print-certs app\build\outputs\apk\debug\app-debug.apk
 ```
 
-Wymagane `kotlinc` i `kotlin`. Testuje parser EPUB na prawdziwym pliku, spis treści i wyszukiwanie, podstawy paginacji i przepływu, reguły rozkładówki, lokalizator pozycji, TTS oraz politykę publicznych HTTPS URL. Testy nie obejmują Android SDK, Compose, Workerów ani sieci. W GitHub CI dodano `testDebugUnitTest`, `lintDebug` i `assembleDebug`.
+Dodatkowe dokumenty techniczne:
+- Historia zmian: [CHANGELOG.md](CHANGELOG.md)
+- Szczegółowy status i metryki weryfikacji: [STATUS.md](STATUS.md)
+- Ściąga architektoniczna dla agentów: [AGENTS.md](AGENTS.md)
 
-## Struktura
+---
 
-```
-app/src/main/java/pl/librarium/
-  MainActivity.kt               UI biblioteki, dostawcy, pobrania, ustawienia
-  data/LibraryDb.kt             SQLite schema 3, zakładki, statystyki
-  data/BookImporter.kt          EPUB/PDF import, walidacja, SHA-256
-  network/RemoteCatalog.kt      Gutendex/Z-Library EAPI, pobieranie
-  network/BookDownloadWorker.kt WorkManager download/autoimport
-  network/SafeSourceUrl.kt      kontrola HTTPS, hostów i przekierowań
-  reader/EpubArchive.kt         odczyt ZIP/OPF/spine/nav/search
-  reader/ReaderScreen.kt        EPUB paginacja, TTS, PDF i dialogi
-  reader/ReadingPosition.kt     zapis pozycji odporny na reflow
-  reader/PageLayout.kt          wybór jednej/dwóch stron
-  reader/SpeechChunks.kt        porcjowanie TTS
-.github/workflows/android-apk.yml
-scripts/verify-core.sh
-preview/                        archiwalne podglądy HTML (nie są aplikacją Android)
-samples/Witaj_w_Librarium.epub
-```
+## Status weryfikacji i `NOT TESTED`
 
-## Źródła technologiczne
-
-- [Dokumentacja WorkManager](https://developer.android.com/jetpack/androidx/releases/work)
-- [Kotlin/Gradle/AGP compatibility](https://kotlinlang.org/docs/gradle-configure-project.html)
-- [Gutendex](https://gutendex.com/)
-- [Nieoficjalna dokumentacja EAPI Z-Library](https://github.com/baroxyton/zlibrary-eapi-documentation)
-
-Wersja 0.4 to kolejny etap rozwoju rzeczywistego kodu Android, **nie potwierdzona produkcyjna aplikacja**. Następny etap prac: przeprowadzenie faktycznej kompilacji, naprawa błędów CI, przetestowanie gestów/rozkładówek na 13-calowym tablecie, następnie przejście na stabilny silnik EPUB (np. Readium) i dalszy QA.
-
-## Wersja 0.5 — dodatkowe funkcje
-Czytnik EPUB wyświetla orientacyjny czas pozostały do końca książki, na podstawie liczby słów i tempa 220 słów/min. Szczegóły: `CHANGELOG_v0.5.md`. Workflow zachowuje raporty błędów budowy jako artefakt `librarium-build-diagnostics`. APK nadal nie zostało skompilowane w tym środowisku.
-
-
-## Reader Studio 0.9
-Nowy podgląd: `preview/index.html`; opis zmian: `CHANGELOG_v0.9.md`; instrukcja: `READER_STUDIO_09.md`. Kompilacja Android APK nie została zweryfikowana w tym środowisku.
+- **Zweryfikowano automatycznie:** kompilacja APK debug, **252/252** testy jednostkowe/Robolectric (`62` pliki XML), **0 błędów i 0 ostrzeżeń** Android Lint oraz kompilatora Kotlin, **15/15 PASS** natywnych zrzutów Compose Roborazzi (`edition50.sha256`), podpis APK v2 (`apksigner verify`) oraz zielone workflow GitHub Actions CI.
+- **`NOT TESTED` (poza zasięgiem testów automatycznych):** uruchomienie na fizycznym tablecie ~13″ i telefonie, przypinanie i działanie widżetów `4×2` / `2×2` na prawdziwym launcherze Androida, płynność przeciągania Linijki Czytania i odsłuch AudioTrack na urządzeniu, udostępnianie PNG przez systemowy arkusz `FileProvider`, migracja SQLite `v10 → v11` z rzeczywistą bazą użytkownika, logowanie/pobieranie z zewnętrznych kont Z-Library/Anna’s Archive, realny serwer WebDAV oraz podpis produkcyjny (*release keystore*).

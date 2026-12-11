@@ -21,13 +21,16 @@
 5. **Backup JSON v9, Wersjonowanie i Zestaw Bazowy `edition50`:**
    - Wersja manifestu `LibraryBackup` podbita z `8` na **`9`** (akceptuje `1..9`): eksport i scalanie `book_characters` (mapowanie `book_id` + bezpieczna deduplikacja) oraz `hero_profile` + test round-trip v9 w `LibraryBackupTest.kt`.
    - Podbicie wersji do `versionCode = 50`, `versionName = "0.50.0-jubilee-flagship"`, `LIBRARIUM • v0.50` (`EditorialChrome.kt`, `PixelUiSkinTest.kt`), stopka `"Librarium 0.50 · Jubileuszowa Edycja"` (`SettingsStudio.kt`), `scripts/verify_visual.py`, `app/src/test/snapshots/edition50/` (`edition50.sha256`) oraz deterministyczne `ReadingGame.fixedHourOfDayForTests` w testach Roborazzi (odporność na strefę UTC na CI).
+6. **Prezentacja GitHub i nowa 16-bitowa ikona aplikacji (`ic_logo.xml`, `README.md`, `docs/`):**
+   - Zastąpiono starą wektorową ikonę z pasków spójną 16-bitową ikoną RPG grimoire (`app/src/main/res/drawable/ic_logo.xml`) oraz wygenerowano `docs/assets/librarium-icon-512.png`, baner `docs/assets/github-banner.png` (`1280×640`) i galerię natywnych zrzutów `docs/screenshots/*.png`.
+   - Przepisano główny `README.md` pod `v0.50.0-jubilee-flagship`, połączono PR #26 do `main` i opublikowano GitHub Release `v0.50.0`.
 
 ### Zweryfikowana jakość (`11.12.2026`, lokalny build Windows)
 - `gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:recordRoborazziDebug`: **BUILD SUCCESSFUL**
 - Testy jednostkowe JVM / Robolectric: **62 pliki XML, 252 testy — 252 PASS**, `0` failures, `0` errors, `0` skipped
 - Android Lint (`lint-results-debug.xml`): **0 błędów, 0 ostrzeżeń** (`LINT issues: 0`) oraz **0 ostrzeżeń kompilatora Kotlin**
 - Roborazzi (`scripts/verify_visual.py` + `edition50.sha256`): **15/15 PASS** (20 wygenerowanych plików PNG, zestaw `edition50/` zweryfikowany wizualnie)
-- APK debug (`app/build/outputs/apk/debug/app-debug.apk`): **67 268 284 B**, SHA-256 `8922a85dd977822e08bb8b63edb5bbc2b3b34fb6f816c00fb274d42a70662677`, `apksigner verify`: **Verifies** (v2 scheme, `CN=Android Debug`, cert SHA-256 `891b599e78b4bb53ef0bdada4d459432081021f237d7064d69510faab463b170`)
+- APK debug (`app/build/outputs/apk/debug/app-debug.apk`): **67 268 284 B**, SHA-256 `c1880382cd37b45aa472909973662060546b4dd09207f0938982efb6996daf83`, `apksigner verify`: **Verifies** (v2 scheme, `CN=Android Debug`, cert SHA-256 `891b599e78b4bb53ef0bdada4d459432081021f237d7064d69510faab463b170`)
 
 ### Elementy `NOT TESTED`
 - Fizyczny tablet ~13″ i telefon (przypinanie widżetów `4×2` / `2×2` na launcherze i powrót do księgi przez `EXTRA_WIDGET_BOOK_ID`, płynność linijki czytania nad WebView/PDF, Bionic Reading na realnych plikach EPUB, Księga Postaci `+ Postać` z zaznaczenia EPUB, eksport/udostępnianie Karty Bohatera PNG `1080×1350`, ewolucja towarzysza, wyprawy, okładki 16-bit i dźwięki `AudioTrack`).
