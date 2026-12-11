@@ -10,6 +10,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,27 +23,20 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DownloadDone
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -50,8 +44,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,6 +57,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.launch
+import pl.librarium.LocalUiSkin
+import pl.librarium.PixelIcon16
+import pl.librarium.PixelIconKind
+import pl.librarium.PixelPanelSurface
+import pl.librarium.PixelRpgButton
+import pl.librarium.PixelRpgIconButton
+import pl.librarium.PixelSegmentedProgress
 import java.io.File
 import java.net.URI
 import java.util.Locale
@@ -287,17 +288,21 @@ fun InAppCatalogSheet(
         }
     }
 
+    val skin = LocalUiSkin.current
+    val scheme = MaterialTheme.colorScheme
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
+        PixelPanelSurface(
             modifier = Modifier
                 .fillMaxWidth(0.96f)
-                .fillMaxHeight(0.92f)
-                .clip(RoundedCornerShape(20.dp)),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp
+                .fillMaxHeight(0.92f),
+            skin = skin,
+            containerColor = scheme.surface,
+            borderColor = scheme.outline,
+            shadowColor = scheme.onBackground.copy(alpha = 0.36f)
         ) {
             Column(Modifier.fillMaxSize()) {
                 // Top navigation & URL bar
@@ -305,16 +310,60 @@ fun InAppCatalogSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    IconButton(onClick = { webViewRef?.goBack() }, enabled = canGoBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Wstecz")
+                    IconButton(
+                        onClick = { webViewRef?.goBack() },
+                        enabled = canGoBack,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .background(scheme.surfaceVariant.copy(alpha = if (canGoBack) 1f else 0.50f))
+                            .border(
+                                1.5.dp,
+                                if (canGoBack) scheme.outline else scheme.outline.copy(alpha = 0.45f)
+                            )
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Wstecz",
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
-                    IconButton(onClick = { webViewRef?.goForward() }, enabled = canGoForward) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Dalej")
+                    IconButton(
+                        onClick = { webViewRef?.goForward() },
+                        enabled = canGoForward,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .background(scheme.surfaceVariant.copy(alpha = if (canGoForward) 1f else 0.50f))
+                            .border(
+                                1.5.dp,
+                                if (canGoForward) scheme.outline else scheme.outline.copy(alpha = 0.45f)
+                            )
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.ArrowForward,
+                            contentDescription = "Dalej",
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
-                    IconButton(onClick = { webViewRef?.reload() }, enabled = safeInitialUrl.isNotBlank()) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Odśwież")
+                    val refreshEnabled = safeInitialUrl.isNotBlank()
+                    IconButton(
+                        onClick = { webViewRef?.reload() },
+                        enabled = refreshEnabled,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .background(scheme.surfaceVariant.copy(alpha = if (refreshEnabled) 1f else 0.50f))
+                            .border(
+                                1.5.dp,
+                                if (refreshEnabled) scheme.outline else scheme.outline.copy(alpha = 0.45f)
+                            )
+                    ) {
+                        Icon(
+                            Icons.Rounded.Refresh,
+                            contentDescription = "Odśwież",
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                     Column(
                         modifier = Modifier
@@ -323,93 +372,108 @@ fun InAppCatalogSheet(
                     ) {
                         Text(
                             text = pageTitle.ifBlank { title },
+                            fontFamily = FontFamily.Monospace,
                             fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
+                            color = scheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Rounded.Lock,
-                                contentDescription = null,
-                                modifier = Modifier.size(11.dp),
-                                tint = MaterialTheme.colorScheme.primary
+                            PixelIcon16(
+                                kind = PixelIconKind.LOCK,
+                                tint = scheme.primary,
+                                secondaryTint = scheme.tertiary,
+                                modifier = Modifier.size(11.dp)
                             )
                             Spacer(Modifier.width(4.dp))
                             Text(
                                 text = currentUrl.ifBlank { "HTTPS" },
+                                fontFamily = FontFamily.Monospace,
                                 fontSize = 10.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = scheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                     if (importedSuccess) {
-                        FilledTonalButton(
+                        PixelRpgButton(
+                            text = "Gotowe",
                             onClick = onDismiss,
+                            icon = PixelIconKind.CHECKLIST,
+                            primary = true,
                             modifier = Modifier.padding(end = 4.dp)
-                        ) {
-                            Icon(Icons.Rounded.DownloadDone, null, Modifier.size(15.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Gotowe", fontSize = 11.sp)
-                        }
+                        )
                     }
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Zamknij")
-                    }
+                    PixelRpgIconButton(
+                        icon = PixelIconKind.CLOSE,
+                        contentDescription = "Zamknij",
+                        onClick = onDismiss
+                    )
                 }
 
                 // "Pobierz do biblioteki" status banner
                 val bannerColor = when {
-                    bannerIsError -> MaterialTheme.colorScheme.errorContainer
-                    importedSuccess -> MaterialTheme.colorScheme.primaryContainer
-                    else -> MaterialTheme.colorScheme.secondaryContainer
+                    bannerIsError -> scheme.errorContainer
+                    importedSuccess -> scheme.primaryContainer
+                    else -> scheme.secondaryContainer
                 }
                 val bannerContentColor = when {
-                    bannerIsError -> MaterialTheme.colorScheme.onErrorContainer
-                    importedSuccess -> MaterialTheme.colorScheme.onPrimaryContainer
-                    else -> MaterialTheme.colorScheme.onSecondaryContainer
+                    bannerIsError -> scheme.onErrorContainer
+                    importedSuccess -> scheme.onPrimaryContainer
+                    else -> scheme.onSecondaryContainer
                 }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(bannerColor)
+                        .border(1.dp, scheme.outlineVariant)
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
                         text = bannerText,
                         color = bannerContentColor,
+                        fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     if (downloading) {
-                        LinearProgressIndicator(
-                            progress = { downloadProgress.coerceIn(0f, 1f) },
+                        PixelSegmentedProgress(
+                            fraction = downloadProgress.coerceIn(0f, 1f),
+                            segments = 16,
+                            activeColor = scheme.primary,
+                            trackColor = scheme.surfaceVariant,
+                            borderColor = scheme.outline,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(4.dp)
+                                .height(14.dp)
                         )
                     } else if (pageProgress in 1..99) {
-                        LinearProgressIndicator(
-                            progress = { pageProgress / 100f },
+                        PixelSegmentedProgress(
+                            fraction = pageProgress / 100f,
+                            segments = 16,
+                            activeColor = scheme.primary,
+                            trackColor = scheme.surfaceVariant,
+                            borderColor = scheme.outline,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(2.dp)
+                                .height(14.dp)
                         )
                     }
                 }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                HorizontalDivider(thickness = 2.dp, color = scheme.outlineVariant)
 
                 if (safeInitialUrl.isBlank()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
-                            "Adres katalogu musi być publicznym adresem HTTPS.",
-                            color = MaterialTheme.colorScheme.error,
+                            text = "Adres katalogu musi być publicznym adresem HTTPS.",
+                            fontFamily = FontFamily.Monospace,
+                            color = scheme.error,
                             fontSize = 13.sp
                         )
                     }

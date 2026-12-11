@@ -35,7 +35,8 @@ internal fun ReadingClubPanel(
     reducedMotion: Boolean,
     modifier: Modifier = Modifier,
     latestBookTitle: String = "",
-    onOpenHeroCard: () -> Unit = {}
+    onOpenHeroCard: () -> Unit = {},
+    onOpenVocabGrimoire: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
@@ -174,6 +175,13 @@ internal fun ReadingClubPanel(
                 text = "Karta Bohatera PNG",
                 onClick = onOpenHeroCard,
                 icon = PixelIconKind.CROWN,
+                primary = false,
+                modifier = Modifier.fillMaxWidth()
+            )
+            PixelRpgButton(
+                text = "Grimuar Słów (SRS)",
+                onClick = onOpenVocabGrimoire,
+                icon = PixelIconKind.DICTIONARY,
                 primary = false,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -577,7 +585,8 @@ internal fun ReadingClubScreen(
     onUnlockOrSelectTheme: ((Int) -> Unit)? = null,
     activeThemeId: Int = 0,
     latestBookTitle: String = "",
-    onOpenHeroCard: () -> Unit = {}
+    onOpenHeroCard: () -> Unit = {},
+    onOpenVocabGrimoire: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
@@ -805,6 +814,14 @@ internal fun ReadingClubScreen(
                     text = "Karta Bohatera PNG",
                     onClick = onOpenHeroCard,
                     icon = PixelIconKind.CROWN,
+                    primary = false,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                PixelRpgButton(
+                    text = "Grimuar Słów (SRS)",
+                    onClick = onOpenVocabGrimoire,
+                    icon = PixelIconKind.DICTIONARY,
                     primary = false,
                     modifier = Modifier.fillMaxWidth()
                 )

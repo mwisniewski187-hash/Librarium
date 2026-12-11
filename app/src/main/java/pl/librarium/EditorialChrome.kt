@@ -1012,7 +1012,7 @@ private fun SidebarCompanionShowcase(
             )
             Spacer(Modifier.height(5.dp))
             Text(
-                "LIBRARIUM • v0.50",
+                "LIBRARIUM • v0.51",
                 fontFamily = FontFamily.Monospace,
                 color = rail.accent.copy(alpha = 0.88f),
                 letterSpacing = 0.8.sp,

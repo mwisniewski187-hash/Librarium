@@ -68,7 +68,7 @@ object ReadingNoteExport {
                 val book = names[note.bookId]
                 appendLine()
                 appendLine(book?.title ?: "Nieznana książka")
-                if (!book?.author.isNullOrBlank()) appendLine("Autor: ${book!!.author}")
+                book?.author?.takeIf { it.isNotBlank() }?.let { appendLine("Autor: $it") }
                 appendLine("Rozdział ${note.chapter + 1} · ${Instant.ofEpochMilli(note.createdAt).atZone(ZoneId.systemDefault()).format(dateFormat)}")
                 if (note.quote.isNotBlank()) appendLine("Cytat: ${note.quote}")
                 if (note.comment.isNotBlank()) appendLine("Notatka: ${note.comment}")

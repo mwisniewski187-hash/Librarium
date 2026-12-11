@@ -341,7 +341,7 @@ class LibraryBackupTest {
             assertTrue(rewards.has("boss_damage_map"))
             assertTrue(rewards.has("defeated_bosses"))
         }
-        assertEquals(9, manifestVersion)
+        assertEquals(10, manifestVersion)
 
         clearData()
 
@@ -446,7 +446,7 @@ class LibraryBackupTest {
             val entry = zip.nextEntry
             assertNotNull(entry)
             val manifest = JSONObject(String(zip.readBytes(), Charsets.UTF_8))
-            assertEquals(9, manifest.getInt("version"))
+            assertEquals(10, manifest.getInt("version"))
             assertTrue(manifest.getJSONObject("tables").has("book_reviews"))
             assertTrue(manifest.getJSONObject("tables").has("catalog_wishlist"))
             assertTrue(manifest.getJSONObject("preferences").has("reading_alchemy"))
@@ -561,7 +561,7 @@ class LibraryBackupTest {
             val entry = zip.nextEntry
             assertNotNull(entry)
             val manifest = JSONObject(String(zip.readBytes(), Charsets.UTF_8))
-            assertEquals(9, manifest.getInt("version"))
+            assertEquals(10, manifest.getInt("version"))
             val prefs = manifest.getJSONObject("preferences")
             assertTrue(prefs.has("companion_evolution"))
             assertTrue(prefs.has("reading_expeditions"))
@@ -634,7 +634,7 @@ class LibraryBackupTest {
             val entry = zip.nextEntry
             assertNotNull(entry)
             val manifest = JSONObject(String(zip.readBytes(), Charsets.UTF_8))
-            assertEquals(9, manifest.getInt("version"))
+            assertEquals(10, manifest.getInt("version"))
             assertTrue(manifest.getJSONObject("tables").has("book_characters"))
             assertTrue(manifest.getJSONObject("preferences").has("hero_profile"))
         }
@@ -662,6 +662,82 @@ class LibraryBackupTest {
             manager.restoreFrom(ByteArrayInputStream(backup.toByteArray()))
             assertEquals(2, restored.charactersForBook(restoredBook.id).size)
             assertEquals("Mistrz Lektury", HeroProfilePrefs.nickname(context))
+        }
+        File(book.filePath).delete()
+        clearData()
+    }
+
+    @Test fun v10FlashcardsRoundTripAndMergePreservesMastery() {
+        val (db, book) = sample()
+        val idEpopeja = db.saveFlashcard("Epopeja", "Rozbudowany utwór epicki pisany wierszem", "Pan Tadeusz")
+        val idSonet = db.saveFlashcard("Sonet", "Utwór poetycki złożony z 14 wersów", "Sonety krymskie")
+        assertTrue(idEpopeja > 0L && idSonet > 0L)
+        assertTrue(db.reviewFlashcardGraded(idEpopeja, FlashcardReviewGrade.GOOD, nowMillis = 1_000_000L))
+        assertTrue(db.reviewFlashcardGraded(idEpopeja, FlashcardReviewGrade.EASY, nowMillis = 2_000_000L))
+        assertTrue(db.reviewFlashcardGraded(idSonet, FlashcardReviewGrade.GOOD, nowMillis = 3_000_000L))
+
+        val exportedEpopeja = db.allFlashcardsSnapshot().first { it.term.equals("Epopeja", ignoreCase = true) }
+        val exportedSonet = db.allFlashcardsSnapshot().first { it.term.equals("Sonet", ignoreCase = true) }
+        assertEquals(3, exportedEpopeja.mastery)
+        assertEquals(1, exportedSonet.mastery)
+
+        val backup = ByteArrayOutputStream()
+        assertEquals(1, LibraryBackup(context, db).exportTo(backup))
+        db.close()
+
+        ZipInputStream(ByteArrayInputStream(backup.toByteArray())).use { zip ->
+            val entry = zip.nextEntry
+            assertNotNull(entry)
+            val manifest = JSONObject(String(zip.readBytes(), Charsets.UTF_8))
+            assertEquals(10, manifest.getInt("version"))
+            assertTrue(manifest.getJSONObject("tables").has("vocab_flashcards"))
+            assertEquals(2, manifest.getJSONObject("tables").getJSONArray("vocab_flashcards").length())
+        }
+
+        clearData()
+
+        LibraryDb(context).use { restored ->
+            val manager = LibraryBackup(context, restored)
+            val result = manager.restoreFrom(ByteArrayInputStream(backup.toByteArray()))
+            assertEquals(1, result.booksAdded)
+
+            val restoredCards = restored.allFlashcardsSnapshot()
+            assertEquals(2, restoredCards.size)
+            val restoredEpopeja = restoredCards.first { it.term.equals("Epopeja", ignoreCase = true) }
+            val restoredSonet = restoredCards.first { it.term.equals("Sonet", ignoreCase = true) }
+            assertEquals(exportedEpopeja.definition, restoredEpopeja.definition)
+            assertEquals(exportedEpopeja.bookTitle, restoredEpopeja.bookTitle)
+            assertEquals(3, restoredEpopeja.mastery)
+            assertEquals(exportedEpopeja.nextReviewAt, restoredEpopeja.nextReviewAt)
+            assertEquals(1, restoredSonet.mastery)
+
+            // Repeat restore stays idempotent without duplicating cards.
+            manager.restoreFrom(ByteArrayInputStream(backup.toByteArray()))
+            assertEquals(2, restored.flashcardCount())
+
+            // Case-insensitive merge:
+            // 1) Local "epopeja" downgraded to mastery=0 and earlier nextReviewAt -> backup upgrades to mastery=3 & higher nextReviewAt.
+            assertTrue(restored.reviewFlashcardGraded(restoredEpopeja.id, FlashcardReviewGrade.AGAIN, nowMillis = 500L))
+            // 2) Local "SONET" upgraded to mastery=5 and higher nextReviewAt + custom definition -> backup preserves local higher state.
+            val sonetIdAfterUpgrade = restored.saveFlashcard("SONET", "Lokalna rozszerzona definicja sonetu", "Sonety krymskie")
+            assertEquals(restoredSonet.id, sonetIdAfterUpgrade)
+            restored.writableDatabase.execSQL(
+                "UPDATE vocab_flashcards SET mastery = 5, next_review_at = 9999999999999 WHERE id = ?",
+                arrayOf(restoredSonet.id.toString())
+            )
+
+            manager.restoreFrom(ByteArrayInputStream(backup.toByteArray()))
+            val mergedCards = restored.allFlashcardsSnapshot()
+            assertEquals(2, mergedCards.size)
+
+            val mergedEpopeja = mergedCards.first { it.term.equals("epopeja", ignoreCase = true) }
+            assertEquals(3, mergedEpopeja.mastery)
+            assertEquals(exportedEpopeja.nextReviewAt, mergedEpopeja.nextReviewAt)
+
+            val mergedSonet = mergedCards.first { it.term.equals("sonet", ignoreCase = true) }
+            assertEquals(5, mergedSonet.mastery)
+            assertEquals(9999999999999L, mergedSonet.nextReviewAt)
+            assertEquals("Lokalna rozszerzona definicja sonetu", mergedSonet.definition)
         }
         File(book.filePath).delete()
         clearData()

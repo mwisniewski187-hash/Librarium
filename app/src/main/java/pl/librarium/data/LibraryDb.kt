@@ -56,6 +56,14 @@ data class VocabFlashcard(
     val createdAt: Long = 0L
 )
 
+/** SM-2 spaced-repetition self-assessment grade for vocabulary flashcards. */
+enum class FlashcardReviewGrade(val id: Int, val labelPl: String) {
+    AGAIN(0, "Powtórz"),
+    HARD(1, "Trudne"),
+    GOOD(2, "Dobre"),
+    EASY(3, "Łatwe")
+}
+
 /** Local rating and chronicle note recorded when a book is completed. */
 data class BookReview(
     val bookId: String,
@@ -597,13 +605,14 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
         val cleanBook = bookTitle.trim().take(200)
         if (cleanTerm.isBlank() || cleanDef.isBlank()) return -1L
         val now = System.currentTimeMillis()
-        val existingId = readableDatabase.rawQuery(
-            "SELECT id FROM vocab_flashcards WHERE term=? LIMIT 1",
+        val existing = readableDatabase.rawQuery(
+            "SELECT id, definition FROM vocab_flashcards WHERE term=? COLLATE NOCASE LIMIT 1",
             arrayOf(cleanTerm)
-        ).use { c -> if (c.moveToFirst()) c.getLong(0) else null }
-        if (existingId != null) {
+        ).use { c -> if (c.moveToFirst()) c.getLong(0) to c.getString(1) else null }
+        if (existing != null) {
+            val (existingId, existingDef) = existing
             val values = ContentValues().apply {
-                put("definition", cleanDef)
+                put("definition", cleanDef.ifBlank { existingDef })
                 if (cleanBook.isNotEmpty()) put("book_title", cleanBook)
             }
             writableDatabase.update("vocab_flashcards", values, "id=?", arrayOf(existingId.toString()))
@@ -620,44 +629,85 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
         return writableDatabase.insertOrThrow("vocab_flashcards", null, values)
     }
 
-    fun flashcards(): List<VocabFlashcard> = readableDatabase.rawQuery(
-        "SELECT id, term, definition, book_title, mastery, next_review_at, created_at FROM vocab_flashcards ORDER BY next_review_at ASC, created_at DESC",
-        null
-    ).use { c ->
-        buildList {
-            while (c.moveToNext()) {
-                add(
-                    VocabFlashcard(
-                        id = c.getLong(0),
-                        term = c.getString(1),
-                        definition = c.getString(2),
-                        bookTitle = c.getString(3),
-                        mastery = c.getInt(4),
-                        nextReviewAt = c.getLong(5),
-                        createdAt = c.getLong(6)
+    private fun queryFlashcards(
+        selection: String? = null,
+        selectionArgs: Array<String>? = null
+    ): List<VocabFlashcard> {
+        val whereClause = if (selection != null) " WHERE $selection" else ""
+        return readableDatabase.rawQuery(
+            "SELECT id, term, definition, book_title, mastery, next_review_at, created_at FROM vocab_flashcards$whereClause ORDER BY next_review_at ASC, created_at DESC, id DESC",
+            selectionArgs
+        ).use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                    add(
+                        VocabFlashcard(
+                            id = c.getLong(0),
+                            term = c.getString(1),
+                            definition = c.getString(2),
+                            bookTitle = c.getString(3),
+                            mastery = c.getInt(4),
+                            nextReviewAt = c.getLong(5),
+                            createdAt = c.getLong(6)
+                        )
                     )
-                )
+                }
             }
         }
     }
 
-    fun reviewFlashcard(id: Long, remembered: Boolean, nowMillis: Long = System.currentTimeMillis()): Boolean {
+    fun flashcards(): List<VocabFlashcard> = queryFlashcards()
+
+    fun allFlashcardsSnapshot(): List<VocabFlashcard> = queryFlashcards()
+
+    fun dueFlashcards(nowMillis: Long = System.currentTimeMillis()): List<VocabFlashcard> =
+        queryFlashcards("next_review_at <= ?", arrayOf(nowMillis.toString()))
+
+    fun dueFlashcardCount(nowMillis: Long = System.currentTimeMillis()): Int = readableDatabase.rawQuery(
+        "SELECT COUNT(*) FROM vocab_flashcards WHERE next_review_at <= ?",
+        arrayOf(nowMillis.toString())
+    ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+
+    fun reviewFlashcardGraded(
+        id: Long,
+        grade: FlashcardReviewGrade,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Boolean {
         val currentMastery = readableDatabase.rawQuery(
             "SELECT mastery FROM vocab_flashcards WHERE id=? LIMIT 1",
             arrayOf(id.toString())
-        ).use { c -> if (c.moveToFirst()) c.getInt(0) else return false }
-        val nextMastery = if (remembered) (currentMastery + 1).coerceAtMost(5) else 0
-        val intervalMs = if (remembered) {
-            val days = when (nextMastery) {
-                1 -> 1L
-                2 -> 3L
-                3 -> 7L
-                4 -> 14L
-                else -> 30L
+        ).use { c -> if (c.moveToFirst()) c.getInt(0).coerceIn(0, 5) else return false }
+
+        val nextMastery: Int
+        val intervalMs: Long
+        when (grade) {
+            FlashcardReviewGrade.AGAIN -> {
+                nextMastery = 0
+                intervalMs = 10L * 60_000L
             }
-            days * 86_400_000L
-        } else {
-            10L * 60_000L
+            FlashcardReviewGrade.HARD -> {
+                nextMastery = currentMastery.coerceAtLeast(1).coerceAtMost(5)
+                intervalMs = if (nextMastery == 1) {
+                    12L * 3_600_000L
+                } else {
+                    maxOf(1L, goodIntervalDays(nextMastery) / 2L) * 86_400_000L
+                }
+            }
+            FlashcardReviewGrade.GOOD -> {
+                nextMastery = (currentMastery + 1).coerceAtMost(5)
+                intervalMs = goodIntervalDays(nextMastery) * 86_400_000L
+            }
+            FlashcardReviewGrade.EASY -> {
+                nextMastery = (currentMastery + 2).coerceAtMost(5)
+                val easyDays = when (nextMastery) {
+                    1 -> 4L
+                    2 -> 7L
+                    3 -> 14L
+                    4 -> 30L
+                    else -> 60L
+                }
+                intervalMs = easyDays * 86_400_000L
+            }
         }
         val values = ContentValues().apply {
             put("mastery", nextMastery)
@@ -665,6 +715,21 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "librarium.db", nu
         }
         return writableDatabase.update("vocab_flashcards", values, "id=?", arrayOf(id.toString())) == 1
     }
+
+    private fun goodIntervalDays(mastery: Int): Long = when (mastery) {
+        1 -> 1L
+        2 -> 3L
+        3 -> 7L
+        4 -> 14L
+        else -> 30L
+    }
+
+    fun reviewFlashcard(id: Long, remembered: Boolean, nowMillis: Long = System.currentTimeMillis()): Boolean =
+        reviewFlashcardGraded(
+            id = id,
+            grade = if (remembered) FlashcardReviewGrade.GOOD else FlashcardReviewGrade.AGAIN,
+            nowMillis = nowMillis
+        )
 
     fun deleteFlashcard(id: Long): Boolean =
         writableDatabase.delete("vocab_flashcards", "id=?", arrayOf(id.toString())) == 1

@@ -301,7 +301,7 @@ class PixelUiSkinComposeTest {
         rule.onNodeWithText("Ustawienia").assertExists()
         rule.onNodeWithText("Librarium").assertExists()
         rule.onNodeWithText("CYFROWA BIBLIOTEKA").assertExists()
-        rule.onNodeWithText("LIBRARIUM • v0.50").assertExists()
+        rule.onNodeWithText("LIBRARIUM • v0.51").assertExists()
         rule.onNodeWithText("EXP").assertExists()
         rule.onNodeWithText("MANA").assertExists()
         rule.onNodeWithText("42").assertExists()

@@ -1,5 +1,6 @@
 package pl.librarium
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +38,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import pl.librarium.data.HeroCardData
 import pl.librarium.data.HeroProfilePrefs
 import pl.librarium.data.PixelHeroCardExporter
@@ -67,12 +73,56 @@ internal fun HeroCardDialog(
     val previewData = remember(data, nicknameDraft) {
         data.copy(nickname = nicknameDraft.trim().take(HeroProfilePrefs.MAX_NICKNAME_LENGTH))
     }
-    val previewBitmap = remember(previewData) {
-        PixelHeroCardExporter.renderHeroCardBitmap(
-            data = previewData,
-            width = 540,
-            height = 675
-        ).asImageBitmap()
+    val initialPreviewData = remember { previewData }
+    var activeBitmap by remember {
+        mutableStateOf<Bitmap?>(
+            runCatching {
+                PixelHeroCardExporter.renderHeroCardBitmap(
+                    data = initialPreviewData,
+                    width = 280,
+                    height = 350
+                )
+            }.getOrNull()
+        )
+    }
+
+    LaunchedEffect(previewData) {
+        delay(150)
+        val rendered = withContext(Dispatchers.Default) {
+            val bitmap = runCatching {
+                PixelHeroCardExporter.renderHeroCardBitmap(
+                    data = previewData,
+                    width = 540,
+                    height = 675
+                )
+            }.getOrNull()
+            if (bitmap != null && !isActive) {
+                if (!bitmap.isRecycled) bitmap.recycle()
+                null
+            } else {
+                bitmap
+            }
+        }
+        if (rendered != null) {
+            if (isActive) {
+                activeBitmap = rendered
+            } else if (!rendered.isRecycled) {
+                rendered.recycle()
+            }
+        }
+    }
+
+    val bitmapForDisposal = activeBitmap
+    DisposableEffect(bitmapForDisposal) {
+        onDispose {
+            if (bitmapForDisposal != null && !bitmapForDisposal.isRecycled) {
+                bitmapForDisposal.recycle()
+            }
+        }
+    }
+
+    val previewImageBitmap = remember(activeBitmap) {
+        activeBitmap?.takeUnless { it.isRecycled }?.asImageBitmap()
     }
 
     Dialog(
@@ -153,15 +203,25 @@ internal fun HeroCardDialog(
                             .fillMaxWidth()
                             .aspectRatio(4f / 5f)
                             .align(Alignment.CenterHorizontally)
-                            .border(2.dp, Color(0xFFE5BC54))
+                            .border(2.dp, Color(0xFFE5BC54)),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Image(
-                            bitmap = previewBitmap,
-                            contentDescription = "Podgląd karty bohatera",
-                            contentScale = ContentScale.Fit,
-                            filterQuality = FilterQuality.None,
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        if (previewImageBitmap != null) {
+                            Image(
+                                bitmap = previewImageBitmap,
+                                contentDescription = "Podgląd karty bohatera",
+                                contentScale = ContentScale.Fit,
+                                filterQuality = FilterQuality.None,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Text(
+                                text = "Brak podglądu karty",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 12.sp,
+                                color = colors.onSurfaceVariant
+                            )
+                        }
                     }
                 }
 
