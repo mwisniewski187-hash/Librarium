@@ -1,5 +1,43 @@
 # Historia zmian Librarium
 
+## 0.51.0-polish-master-reader — Bugfixy pamięci i UI 16-bit, Grimuar Słów 2.0 (SM-2 + Anki TSV), Słuchowisko TTS 2.0, Testy E2E i `DESIGN_SYSTEM_RULES.md` (11.12.2026)
+
+### Najważniejsze nowości i poprawki (`versionCode = 51`)
+1. **Poprawki pamięci, wydajności i bezpieczeństwa typów (`MainActivity.kt`, `HeroCardDialog.kt`, `SettingsStudio.kt`, `ReaderScreen.kt`, `LibraryBackup.kt`, `ReadingNoteExport.kt`):**
+   - **Bugfix #1:** `MainActivity` przechowuje referencję `libraryDb: LibraryDb?` i bezpiecznie zamyka ją w `onDestroy()` (`libraryDb?.close(); libraryDb = null`).
+   - **Bugfix #2:** bezpieczny recykling bitmap podglądu w `HeroCardDialog` (debounce `150 ms` na `Dispatchers.Default` z bezpiecznym anulowaniem i zwalnianiem porzuconych `Bitmap` w `DisposableEffect`) oraz w `SettingsStudio` (recykling bitmapy podglądu widżetu w `DisposableEffect` z guardem `isRecycled` bez wywołania `recycle()` na aktywnie rysowanym `ImageBitmap`).
+   - **Bugfix #3:** debounce zapisu `ReadingFocusPrefs.save(context, focusConfig)` podczas przesuwania Linijki Czytania (`LaunchedEffect(book.id, focusConfig)` z `delay(250L)` + zapis końcowy `latestFocusConfig` w `DisposableEffect`).
+   - **Bugfix #4:** poprawiony `BackHandler` w `ReaderScreen` — domyka kolejno otwarte nakładki i okna (`selectionSnippet`, `showVocabGrimoire`, `showSleepTimerDialog`, `showFlashcardQuiz`, `showDictionary`, `showDramatisDialog`, `showExpeditionPicker`, `showFocusToolsDialog`, `showFocusTimerDialog`, `showNoteEditor`, `showFootnote`, `showAppearance`, `showSearch`, `showBookmarks`, `showNotes`, `showToc`, `showPdfThumbnails`, `showPdfJump`, `showPdfCrop`, `showPdfOcr`, `showCbzJump`, `focusMode`) przed wyjściem z czytnika; przy wyjściu zatrzymuje `tts?.stop()`, ustawia `speaking = false`, resetuje `AmbientSoundscapePlayer.setDucking(false)`, zapisuje pozycję i odświeża widżety.
+   - **Bugfix #5:** usunięcie wszystkich operatorów `!!` w `LibraryBackup.kt` (zastąpione bezpiecznymi `val` i `IOException`) oraz w `ReadingNoteExport.kt` (`book?.author?.takeIf { it.isNotBlank() }`).
+   - **Limit bajtkodu JVM w `ReaderScreen.kt`:** wydzielono prywatne komponenty Compose (`ReaderBookViewport`, `ReaderTopBar`, `ReaderBottomBar`, `ReaderAppearanceDialog`, `ReaderNotesSidePanel`, `ReaderNoteEditorDialog`, `ReaderSearchDialog`, `ReaderTocDialog`, `ReaderBookmarksDialogs`, `ReaderPdfCropDialog`, `ReaderPdfOcrPanel`, `ReaderFocusToolsDialog`, `ReaderFocusTimerDialog`, `ReaderFootnoteDialog`, `ReaderDictionaryDialog`, `ReaderFlashcardQuizDialog`) z pojedynczymi dyspozytorami akcji, utrzymując kompilację bez ostrzeżeń.
+2. **100% Spójność 16-bit Pixel-Art RPG (`ReaderSidePanel.kt`, `PdfThumbnailNavigator.kt`, `InAppCatalogSheet.kt`):**
+   - Przepisano `ReaderSidePanel`, `PdfThumbnailNavigator` i `InAppCatalogSheet` na natywne komponenty 16-bit (`LocalUiSkin`, `PixelPanelSurface`, `PixelIcon16`, `FontFamily.Monospace`, `PixelRpgButton`, `PixelRpgIconButton`, `PixelSegmentedProgress`), eliminując pozostałe karty `RoundedCornerShape` / `AlertDialog` i zastępując nieskończony `CircularProgressIndicator` statycznym wskaźnikiem `PixelIcon16(HOURGLASS)` + `"..."` (zgodnym z `reducedMotion`).
+3. **Grimuar Słów 2.0 — Powtórki SM-2, Eksport Anki TSV i Backup JSON v10 (`LibraryDb.kt`, `VocabGrimoireDialog.kt`, `LibraryBackup.kt`, `MainActivity.kt`, `ReadingClubPanel.kt`, `ReaderScreen.kt`):**
+   - Rozbudowano `LibraryDb` (`DB_VERSION = 11`) o 4-stopniową ocenę SM-2 (`FlashcardReviewGrade`: `AGAIN`, `HARD`, `GOOD`, `EASY`), `reviewFlashcardGraded(...)`, `dueFlashcards(...)`, `dueFlashcardCount(...)`, `allFlashcardsSnapshot()` oraz aktualizację definicji przy `COLLATE NOCASE` z zachowaniem postępu SRS.
+   - Nowe okno `VocabGrimoireDialog` z trybem **Pojedynku Powtórkowego** (odsłanianie definicji, 4 oceny SM-2, dźwięki `PixelSfxEngine`, nagroda `+2 Iskry, +5 Więzi` co 3 fiszki), wyszukiwaniem, dodawaniem i usuwaniem fiszek w talii oraz eksportem do **Anki TSV** (`VocabTsvExporter.exportTsv` + `CreateDocument("text/tab-separated-values")`).
+   - Integracja w **Bibliotece** (pigułka **„Grimuar · N”** w pasku półki), **Klubie RPG** (przycisk **„Grimuar Słów (SRS)”**), i **Czytniku** (przycisk **„Otwórz Grimuar”** w oknie Słownika).
+   - Podbicie manifestu `LibraryBackup` z `9` na **`10`** (akceptuje `1..10`) z idempotentnym eksportem i scalaniem `vocab_flashcards` po `term COLLATE NOCASE`.
+4. **Tryb Słuchowiska TTS 2.0 — Timer Snu i Auto-Ducking Ambientu (`AmbientSoundscape.kt`, `TtsAudiobookControls.kt`, `ReaderScreen.kt`):**
+   - Dodano bezpieczne przyciszenie tła w `AmbientSoundscapePlayer` (`setDucking(enabled)`, `isDucked()`, `DUCK_ATTENUATION = 0.55f`, aktualizacja wzmocnienia `AudioTrack` na żywo bez nadpisywania `SharedPreferences`).
+   - Nowe komponenty `TtsAudiobookMiniBar` (Play/Pauza, cykliczna zmiana prędkości `0.8× / 1.0× / 1.2× / 1.5×`, pigułka `⏱ ...`, odznaka `Ambient -40%`, Stop) oraz `SleepTimerPickerDialog` (`OFF`, `15 min`, `30 min`, `45 min`, `60 min`, `Koniec rozdziału`).
+   - W `ReaderScreen` spięto 1-sekundowe odliczanie timera snu oraz wyzwalanie `END_OF_CHAPTER` w `markChapterCompleted`, zatrzymanie TTS i `AmbientSoundscapePlayer.stop()`, reset duckingu oraz zapis pozycji po wygaśnięciu.
+5. **Nowe testy E2E/UI, `DESIGN_SYSTEM_RULES.md` i wersjonowanie `edition51`:**
+   - Utworzono dokumentację systemu projektowego [`DESIGN_SYSTEM_RULES.md`](DESIGN_SYSTEM_RULES.md) (7 sekcji pokrytych zweryfikowanymi symbolami).
+   - Dodano zestawy testowe [`FullUiUxAuditTest.kt`](app/src/test/java/pl/librarium/FullUiUxAuditTest.kt) (8 testów E2E, w tym renderowanie 16-bit `ReaderSidePanel` i `PdfThumbnailNavigator`), [`VocabGrimoireTest.kt`](app/src/test/java/pl/librarium/VocabGrimoireTest.kt) (5 testów) oraz [`TtsAudiobookControlsTest.kt`](app/src/test/java/pl/librarium/reader/TtsAudiobookControlsTest.kt) (7 testów); zaktualizowano [`LibraryBackupTest.kt`](app/src/test/java/pl/librarium/data/LibraryBackupTest.kt) pod manifest `v10`.
+   - Podbicie wersji do `versionCode = 51`, `versionName = "0.51.0-polish-master-reader"`, `LIBRARIUM • v0.51` (`EditorialChrome.kt`, `PixelUiSkinTest.kt`), stopka `"Librarium 0.51 · Mistrzowski Czytnik"` (`SettingsStudio.kt`), `scripts/verify_visual.py` oraz zestaw bazowy `app/src/test/snapshots/edition51/` (`edition51.sha256`).
+
+### Zweryfikowana jakość (`11.12.2026`, lokalny build Windows)
+- `gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:recordRoborazziDebug`: **BUILD SUCCESSFUL**
+- Testy jednostkowe JVM / Robolectric: **65 plików XML, 273 testy — 273 PASS**, `0` failures, `0` errors, `0` skipped
+- Android Lint (`lint-results-debug.xml`): **0 błędów, 0 ostrzeżeń** (`LINT issues: 0`) oraz **0 ostrzeżeń kompilatora Kotlin**
+- Roborazzi (`scripts/verify_visual.py` + `edition51.sha256`): **15/15 PASS** (20 wygenerowanych plików PNG, zestaw `edition51/` zweryfikowany wizualnie)
+- APK debug (`app/build/outputs/apk/debug/app-debug.apk`): **65 861 365 B**, SHA-256 `86c67c2362ef5da3702892855c2d718bf099f15c1291bcee8b3b32aa072451ac`, `apksigner verify`: **Verifies** (v2 scheme, `CN=Android Debug`, cert SHA-256 `891b599e78b4bb53ef0bdada4d459432081021f237d7064d69510faab463b170`)
+
+### Elementy `NOT TESTED`
+- Fizyczny tablet ~13″ i telefon (odsłuch `AudioTrack` przy auto-duckingu TTS + ambientu i timerze snu na żywo, przeciąganie Linijki Czytania nad WebView/PDF, `BackHandler` z wieloma nakładkami, eksport Anki `.tsv` przez SAF, Bionic Reading na realnych plikach EPUB, widżety `4×2` / `2×2`, Karta Bohatera PNG, okładki 16-bit i dźwięki SFX).
+- Żywe logowanie do Z-Library, pobieranie z kluczem członkowskim Anna’s Archive, pomiary luster w sieci na żywo i bramki Cloudflare.
+- Żywa synchronizacja WebDAV z serwerem, przywracanie backupu `v10` z fiszkami SRS na urządzeniu z danymi użytkownika oraz podpis release keystore.
+
 ## 0.50.0-jubilee-flagship — Widżety 4×2 i 2×2, Księga Postaci (Dramatis Personae), Tryb Skupienia (Bionic Reading + Linijka), Karta Bohatera 16-bit PNG i Backup v9 (11.12.2026)
 
 ### Najważniejsze nowości (`versionCode = 50`)

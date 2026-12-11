@@ -147,11 +147,13 @@ object AmbientSoundscapePlayer {
     private const val KEY_PRESET = "ambient_preset"
     private const val KEY_VOLUME = "ambient_volume"
     private const val DEFAULT_VOLUME = 0.45f
+    private const val DUCK_ATTENUATION = 0.55f
     private const val SAMPLE_RATE = 22050
     private const val CHUNK_SAMPLES = 2205
 
     private val lock = Any()
     private val playing = AtomicBoolean(false)
+    private val ducked = AtomicBoolean(false)
 
     @Volatile
     private var activePreset: AmbientSoundPreset = AmbientSoundPreset.OFF
@@ -161,6 +163,14 @@ object AmbientSoundscapePlayer {
 
     @Volatile
     private var workerThread: Thread? = null
+
+    @Volatile
+    private var activeTrack: AudioTrack? = null
+
+    internal fun effectiveGain(volume: Float, isDucked: Boolean): Float {
+        val clamped = volume.coerceIn(0f, 1f)
+        return (if (isDucked) clamped * DUCK_ATTENUATION else clamped).coerceIn(0f, 1f)
+    }
 
     fun start(context: Context, preset: AmbientSoundPreset, volume: Float) {
         val clampedVolume = volume.coerceIn(0f, 1f)
@@ -178,6 +188,7 @@ object AmbientSoundscapePlayer {
                 stopInternalLocked()
                 return
             }
+            applyTrackGainLocked()
             if (playing.get() && workerThread?.isAlive == true) {
                 return
             }
@@ -204,8 +215,31 @@ object AmbientSoundscapePlayer {
             activeVolume = clamped
             if (clamped <= 0f) {
                 stopInternalLocked()
+            } else {
+                applyTrackGainLocked()
             }
         }
+    }
+
+    /**
+     * Toggles live TTS auto-ducking attenuation (`volume * 0.55f` when enabled)
+     * without overwriting the user's saved volume in SharedPreferences.
+     */
+    fun setDucking(enabled: Boolean) {
+        ducked.set(enabled)
+        synchronized(lock) {
+            applyTrackGainLocked()
+        }
+    }
+
+    fun isDucked(): Boolean = ducked.get()
+
+    internal fun currentEffectiveGain(): Float = effectiveGain(activeVolume, ducked.get())
+
+    private fun applyTrackGainLocked() {
+        val track = activeTrack ?: return
+        val gain = effectiveGain(activeVolume, ducked.get())
+        runCatching { track.setVolume(gain) }
     }
 
     fun stop() {
@@ -275,6 +309,14 @@ object AmbientSoundscapePlayer {
                 return
             }
 
+            synchronized(lock) {
+                if (!playing.get()) {
+                    return
+                }
+                activeTrack = track
+                applyTrackGainLocked()
+            }
+
             val playStarted = runCatching { track.play() }.isSuccess
             if (!playStarted) {
                 playing.set(false)
@@ -290,7 +332,7 @@ object AmbientSoundscapePlayer {
                     preset = preset,
                     sampleCount = CHUNK_SAMPLES,
                     sampleRate = SAMPLE_RATE,
-                    volume = vol,
+                    volume = 1f,
                     sampleOffset = sampleOffset
                 )
                 sampleOffset += CHUNK_SAMPLES.toLong()
@@ -303,6 +345,11 @@ object AmbientSoundscapePlayer {
             playing.set(false)
         } finally {
             playing.set(false)
+            synchronized(lock) {
+                if (activeTrack === track) {
+                    activeTrack = null
+                }
+            }
             runCatching { track?.pause() }
             runCatching { track?.flush() }
             runCatching { track?.stop() }

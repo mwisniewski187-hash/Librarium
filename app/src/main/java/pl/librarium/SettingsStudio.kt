@@ -30,6 +30,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -1465,7 +1466,7 @@ internal fun SettingsStudio(
                                 val widgetSnapshot = remember(ctx, uiSkin, rewardLevel.level, unlockedRevision) {
                                     PixelWidgetRenderer.loadSnapshot(ctx)
                                 }
-                                val companionPreview = remember(
+                                val companionPreviewBitmap = remember(
                                     widgetSnapshot.pet,
                                     widgetSnapshot.evolutionStage,
                                     widgetSnapshot.accessoryId,
@@ -1477,22 +1478,34 @@ internal fun SettingsStudio(
                                         accessoryId = widgetSnapshot.accessoryId,
                                         skin = uiSkin,
                                         sizePx = 128
-                                    ).asImageBitmap()
+                                    )
+                                }
+                                DisposableEffect(companionPreviewBitmap) {
+                                    onDispose {
+                                        if (!companionPreviewBitmap.isRecycled) {
+                                            companionPreviewBitmap.recycle()
+                                        }
+                                    }
+                                }
+                                val companionPreview = remember(companionPreviewBitmap) {
+                                    companionPreviewBitmap.takeUnless { it.isRecycled }?.asImageBitmap()
                                 }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Image(
-                                        bitmap = companionPreview,
-                                        contentDescription = "Podgląd towarzysza w widżecie",
-                                        contentScale = ContentScale.Fit,
-                                        filterQuality = FilterQuality.None,
-                                        modifier = Modifier
-                                            .size(64.dp)
-                                            .border(2.dp, MaterialTheme.colorScheme.outline)
-                                    )
+                                    if (companionPreview != null) {
+                                        Image(
+                                            bitmap = companionPreview,
+                                            contentDescription = "Podgląd towarzysza w widżecie",
+                                            contentScale = ContentScale.Fit,
+                                            filterQuality = FilterQuality.None,
+                                            modifier = Modifier
+                                                .size(64.dp)
+                                                .border(2.dp, MaterialTheme.colorScheme.outline)
+                                        )
+                                    }
                                     Column(
                                         modifier = Modifier.weight(1f),
                                         verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -2342,7 +2355,7 @@ internal fun SettingsStudio(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Librarium 0.50 · Jubileuszowa Edycja",
+                            text = "Librarium 0.51 · Mistrzowski Czytnik",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant

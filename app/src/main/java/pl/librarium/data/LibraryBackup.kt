@@ -33,6 +33,14 @@ import java.util.zip.ZipOutputStream
 class LibraryBackup(private val context: Context, private val helper: LibraryDb) {
     data class RestoreResult(val booksAdded: Int, val booksReused: Int, val notesAdded: Int, val shelvesAdded: Int)
     private data class BookEntry(val id: String, val name: String, val sha: String, val size: Long)
+    private data class ExistingFlashcardRow(
+        val id: Long,
+        val definition: String,
+        val bookTitle: String,
+        val mastery: Int,
+        val nextReviewAt: Long,
+        val createdAt: Long
+    )
     private val names = listOf("books", "bookmarks", "reader_notes", "reading_sessions", "collections", "collection_books", "book_tags", "dictionary_entries")
     private val supportedFormats = setOf("epub", "pdf", "cbz")
     private val allowedSettingsKeys = setOf(
@@ -119,7 +127,7 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
                 .put("entry", name).put("size", file.length()).put("sha256", sha256(file)))
             files += file to name
         }
-        val manifest = JSONObject().put("app", "Librarium").put("version", 9)
+        val manifest = JSONObject().put("app", "Librarium").put("version", 10)
             .put("exportedAt", System.currentTimeMillis()).put("tables", snapshot)
             .put("files", list).put("preferences", savePreferences())
         val bytes = manifest.toString().toByteArray(Charsets.UTF_8)
@@ -153,12 +161,12 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
                     if (count > 2501 || entry.isDirectory) throw IOException("Nieprawidłowa liczba elementów kopii")
                     if (count == 1) {
                         if (entry.name != "manifest.json") throw IOException("Brak nagłówka Librarium")
-                        manifest = JSONObject(String(readBounded(zip, manifestLimit), Charsets.UTF_8))
-                        val m = manifest!!
-                        if (m.optString("app") != "Librarium" || m.optInt("version") !in 1..9)
+                        val parsedManifest = JSONObject(String(readBounded(zip, manifestLimit), Charsets.UTF_8))
+                        manifest = parsedManifest
+                        if (parsedManifest.optString("app") != "Librarium" || parsedManifest.optInt("version") !in 1..10)
                             throw IOException("Nieobsługiwana wersja kopii")
-                        val files = m.getJSONArray("files")
-                        val bookRows = m.getJSONObject("tables").getJSONArray("books")
+                        val files = parsedManifest.getJSONArray("files")
+                        val bookRows = parsedManifest.getJSONObject("tables").getJSONArray("books")
                         if (files.length() > 2500 || files.length() != bookRows.length())
                             throw IOException("Niespójny spis plików")
                         val bookIds = mutableSetOf<String>()
@@ -266,10 +274,12 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
                 if (format !in supportedFormats ||
                     !item.name.endsWith("." + format)) throw IOException("Błędny format")
                 val id = UUID.randomUUID().toString()
-                val target = File(context.filesDir, "books/" + id + "." + format)
-                if (!target.parentFile!!.exists() && !target.parentFile!!.mkdirs())
+                val booksDir = File(context.filesDir, "books")
+                if (!booksDir.exists() && !booksDir.mkdirs())
                     throw IOException("Nie można zapisać plików")
-                files[item.name]!!.copyTo(target, overwrite = false)
+                val target = File(booksDir, "$id.$format")
+                val stagedFile = files[item.name] ?: throw IOException("Brak pliku książki w archiwum: ${item.name}")
+                stagedFile.copyTo(target, overwrite = false)
                 created += target
                 val value = contentValues(row).apply {
                     put("id", id)
@@ -335,14 +345,15 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
                     val term = row.optString("term").trim().take(120)
                     val definition = row.optString("definition").trim().take(1800)
                     if (term.isBlank() || definition.isBlank()) continue
-                    sql.insertWithOnConflict("vocab_flashcards", null, ContentValues().apply {
-                        put("term", term)
-                        put("definition", definition)
-                        put("book_title", row.optString("book_title").trim().take(240))
-                        put("mastery", row.optInt("mastery", 0).coerceAtLeast(0))
-                        put("next_review_at", row.optLong("next_review_at", 0L).coerceAtLeast(0L))
-                        put("created_at", row.optLong("created_at", System.currentTimeMillis()).coerceAtLeast(0L))
-                    }, SQLiteDatabase.CONFLICT_IGNORE)
+                    mergeFlashcardRow(
+                        sql = sql,
+                        term = term,
+                        definition = definition,
+                        bookTitle = row.optString("book_title").trim().take(200),
+                        mastery = row.optInt("mastery", 0).coerceAtLeast(0),
+                        nextReviewAt = row.optLong("next_review_at", 0L).coerceAtLeast(0L),
+                        createdAt = row.optLong("created_at", System.currentTimeMillis()).coerceAtLeast(0L)
+                    )
                 }
             }
             for (table in listOf("bookmarks", "reader_notes", "reading_sessions")) {
@@ -452,6 +463,73 @@ class LibraryBackup(private val context: Context, private val helper: LibraryDb)
         }
         restorePreferences(preferences, idMap)
         return RestoreResult(added, reused, notes, shelves)
+    }
+
+    private fun mergeFlashcardRow(
+        sql: SQLiteDatabase,
+        term: String,
+        definition: String,
+        bookTitle: String,
+        mastery: Int,
+        nextReviewAt: Long,
+        createdAt: Long
+    ) {
+        val existing = sql.rawQuery(
+            "SELECT id, definition, book_title, mastery, next_review_at, created_at FROM vocab_flashcards WHERE term=? COLLATE NOCASE LIMIT 1",
+            arrayOf(term)
+        ).use { c ->
+            if (c.moveToFirst()) {
+                ExistingFlashcardRow(
+                    id = c.getLong(0),
+                    definition = c.getString(1),
+                    bookTitle = c.getString(2),
+                    mastery = c.getInt(3),
+                    nextReviewAt = c.getLong(4),
+                    createdAt = c.getLong(5)
+                )
+            } else {
+                null
+            }
+        }
+        if (existing == null) {
+            sql.insertWithOnConflict("vocab_flashcards", null, ContentValues().apply {
+                put("term", term)
+                put("definition", definition)
+                put("book_title", bookTitle)
+                put("mastery", mastery)
+                put("next_review_at", nextReviewAt)
+                put("created_at", createdAt)
+            }, SQLiteDatabase.CONFLICT_IGNORE)
+            return
+        }
+        val mergedMastery = maxOf(existing.mastery, mastery)
+        val mergedNextReviewAt = maxOf(existing.nextReviewAt, nextReviewAt)
+        val mergedDef = existing.definition.ifBlank { definition }
+        val mergedBook = existing.bookTitle.ifBlank { bookTitle }
+        val mergedCreatedAt = when {
+            existing.createdAt <= 0L -> createdAt
+            createdAt <= 0L -> existing.createdAt
+            else -> minOf(existing.createdAt, createdAt)
+        }
+        if (mergedMastery != existing.mastery ||
+            mergedNextReviewAt != existing.nextReviewAt ||
+            mergedDef != existing.definition ||
+            mergedBook != existing.bookTitle ||
+            mergedCreatedAt != existing.createdAt
+        ) {
+            sql.update(
+                "vocab_flashcards",
+                ContentValues().apply {
+                    put("definition", mergedDef)
+                    put("book_title", mergedBook)
+                    put("mastery", mergedMastery)
+                    put("next_review_at", mergedNextReviewAt)
+                    put("created_at", mergedCreatedAt)
+                },
+                "id=?",
+                arrayOf(existing.id.toString())
+            )
+        }
     }
 
     private fun hasTable(db: SQLiteDatabase, tableName: String): Boolean =

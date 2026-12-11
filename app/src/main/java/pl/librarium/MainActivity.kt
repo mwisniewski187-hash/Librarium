@@ -249,6 +249,7 @@ private fun saveRecentCatalogQuery(prefs: SharedPreferences, rawQuery: String): 
 }
 
 class MainActivity : ComponentActivity() {
+    private var libraryDb: LibraryDb? = null
     private var widgetLaunchBookId by mutableStateOf<String?>(null)
     private var widgetLaunchSeq by mutableIntStateOf(0)
 
@@ -258,7 +259,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         widgetLaunchBookId = extractWidgetBookId(intent)
+        libraryDb?.close()
         val db = LibraryDb(this)
+        libraryDb = db
         setContent {
             val settings = remember { getSharedPreferences("settings", MODE_PRIVATE) }
             val dark = remember { mutableStateOf(settings.getBoolean("darkUi", false)) }
@@ -310,6 +313,12 @@ class MainActivity : ComponentActivity() {
             widgetLaunchBookId = bookId
             widgetLaunchSeq++
         }
+    }
+
+    override fun onDestroy() {
+        libraryDb?.close()
+        libraryDb = null
+        super.onDestroy()
     }
 }
 
@@ -538,6 +547,8 @@ private fun LibrariumApp(
     var quoteCardPreview by remember { mutableStateOf<Pair<ReaderNote, LocalBook?>?>(null) }
     var pendingPngNote by remember { mutableStateOf<Pair<ReaderNote, LocalBook?>?>(null) }
     var showHeroCardDialog by remember { mutableStateOf(false) }
+    var showVocabGrimoire by remember { mutableStateOf(false) }
+    var pendingAnkiTsv by remember { mutableStateOf("") }
     var heroNicknameVersion by remember { mutableIntStateOf(0) }
     var reading by remember { mutableStateOf<LocalBook?>(null) }
     var message by remember { mutableStateOf("") }
@@ -766,6 +777,24 @@ private fun LibrariumApp(
                     }.isSuccess
                 }
                 message = if (ok) "Zapisano Kartę Bohatera PNG." else "Nie udało się zapisać Karty Bohatera PNG."
+            }
+        }
+    }
+    val ankiTsvWriter = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/tab-separated-values")
+    ) { uri ->
+        val tsv = pendingAnkiTsv
+        pendingAnkiTsv = ""
+        if (uri != null) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(tsv.toByteArray(Charsets.UTF_8))
+                        } ?: error("Nie można zapisać pliku")
+                    }.isSuccess
+                }
+                message = if (ok) "Wyeksportowano talię Anki (.tsv)." else "Nie udało się zapisać pliku Anki TSV."
             }
         }
     }
@@ -1133,7 +1162,10 @@ private fun LibrariumApp(
                             },
                             onExportQuoteCardPng = { note, noteBook ->
                                 quoteCardPreview = note to noteBook
-                            }
+                            },
+                            dueFlashcardCount = remember(books, stateRevision) { db.dueFlashcardCount() },
+                            totalFlashcardCount = remember(books, stateRevision) { db.flashcardCount() },
+                            onOpenVocabGrimoire = { showVocabGrimoire = true }
                         )
                         Tab.COMPANION -> {
                             val statuses = remember(books) { db.readingStatuses() }
@@ -1173,7 +1205,8 @@ private fun LibrariumApp(
                                     activeThemeId = uiPalette,
                                     latestBookTitle = books.filter { it.lastReadAt > 0L }.maxByOrNull { it.lastReadAt }?.title
                                         ?: books.firstOrNull()?.title.orEmpty(),
-                                    onOpenHeroCard = { showHeroCardDialog = true }
+                                    onOpenHeroCard = { showHeroCardDialog = true },
+                                    onOpenVocabGrimoire = { showVocabGrimoire = true }
                                 )
                             }
                         }
@@ -1538,6 +1571,28 @@ private fun LibrariumApp(
                                 heroPngWriter.launch("librarium-karta-bohatera.png")
                             },
                             onDismiss = { showHeroCardDialog = false }
+                        )
+                    }
+
+                    if (showVocabGrimoire) {
+                        VocabGrimoireDialog(
+                            db = db,
+                            onExportAnkiTsv = { tsv ->
+                                pendingAnkiTsv = tsv
+                                ankiTsvWriter.launch("librarium-grimuar-anki.tsv")
+                            },
+                            onAwardReviewReward = { sparks, bondXp ->
+                                val selectedPet = ReadingRewards.petForLevel(selectedPetLevel)
+                                ReadingGame.awardBonusSparks(context, sparks)
+                                CompanionEvolution.awardBondXp(context, selectedPet.unlockLevel, bondXp)
+                                LibrariumWidgets.refreshAll(context)
+                                stateRevision++
+                                liveRpgBanner = "✦ Grimuar Słów: +$sparks iskier · +$bondXp więzi"
+                            },
+                            onDismiss = {
+                                showVocabGrimoire = false
+                                stateRevision++
+                            }
                         )
                     }
 
@@ -2654,7 +2709,10 @@ internal fun LibraryScreen(
     bookReviews: Map<String, BookReview> = emptyMap(),
     onBookFinishedCelebrate: (LocalBook, Boolean) -> Unit = { _, _ -> },
     onEditReview: (LocalBook) -> Unit = {},
-    onExportQuoteCardPng: (ReaderNote, LocalBook?) -> Unit = { _, _ -> }
+    onExportQuoteCardPng: (ReaderNote, LocalBook?) -> Unit = { _, _ -> },
+    dueFlashcardCount: Int = 0,
+    totalFlashcardCount: Int = 0,
+    onOpenVocabGrimoire: () -> Unit = {}
 ) {
     val wide = LocalConfiguration.current.screenWidthDp >= 840
     var filter by remember { mutableStateOf("") }
@@ -2937,6 +2995,19 @@ internal fun LibraryScreen(
                             onClick = { showJournal = true },
                             icon = PixelIconKind.SCROLL,
                             primary = false
+                        )
+                        val grimoireDueCount = remember(books, dueFlashcardCount, totalFlashcardCount) {
+                            db.dueFlashcardCount()
+                        }
+                        val grimoireTotalCount = remember(books, dueFlashcardCount, totalFlashcardCount) {
+                            db.flashcardCount()
+                        }
+                        val grimoirePillCount = if (grimoireDueCount > 0) grimoireDueCount else grimoireTotalCount
+                        PixelRpgChip(
+                            label = "Grimuar · $grimoirePillCount",
+                            selected = grimoireDueCount > 0,
+                            onClick = onOpenVocabGrimoire,
+                            leadingIcon = PixelIconKind.DICTIONARY
                         )
                     }
                     if (multiSelect) {
